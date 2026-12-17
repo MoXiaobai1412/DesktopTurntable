@@ -1,0 +1,766 @@
+using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Text;
+using System.Text;
+using System.Windows.Forms;
+
+namespace DesktopTurntable
+{
+    public enum OverlayState
+    {
+        Hidden,
+        Loading,
+        PageLoading,
+        Ready,
+        Empty,
+        Error
+    }
+
+    /// <summary>
+    /// Full-screen dimmed overlay with the wheel. Created and painted on the wheel thread only.
+    /// It never occupies the mouse (WS_EX_TRANSPARENT); the low-level hook in WheelController drives it.
+    /// </summary>
+    public sealed class WheelForm : Form
+    {
+        private const int WS_EX_NOACTIVATE = 0x08000000;
+        private const int WS_EX_TOOLWINDOW = 0x00000080;
+        private const int WS_EX_LAYERED = 0x00080000;
+        private const int WS_EX_TRANSPARENT = 0x00000020;
+        private const float TargetOpacity = 0.88f;
+        private const int RevealDurationMs = 320;
+        private const int VeilFadeMs = 150;
+        private const float RingDelayStep = 0.10f;
+        private const float RevealStartScale = 0.40f;
+
+        private readonly string _fontName = "Microsoft YaHei UI";
+        private Rectangle _monitorBounds;
+        private float _dpi = 1f;
+        private OverlayState _state = OverlayState.Hidden;
+        private string _folderName = "";
+        private FolderCatalog _catalog;
+        private LoadedPage _page;
+        private WheelLayout _layout;
+        private int _pageIndex;
+        private int _hoverIndex = -1;
+        private float _centerX;
+        private float _centerY;
+        private Font _labelFont;
+        private Font _labelHoverFont;
+        private float _labelFontPx;
+        private float _labelHoverFontPx;
+        private bool _animating;
+        private int _animStartTick;
+        private float _animT = 1f;
+        private int _veilStartTick;
+
+        public WheelForm()
+        {
+            AutoScaleMode = AutoScaleMode.None;
+            BackColor = Color.FromArgb(28, 30, 34);
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.Manual;
+            TopMost = true;
+            Opacity = TargetOpacity;
+            Text = "DesktopTurntable Overlay";
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.Opaque, true);
+            UpdateStyles();
+        }
+
+        protected override bool ShowWithoutActivation
+        {
+            get { return true; }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                if (_labelFont != null)
+                {
+                    _labelFont.Dispose();
+                    _labelFont = null;
+                }
+                if (_labelHoverFont != null)
+                {
+                    _labelHoverFont.Dispose();
+                    _labelHoverFont = null;
+                }
+            }
+            base.Dispose(disposing);
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.ExStyle |= WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_TRANSPARENT;
+                return cp;
+            }
+        }
+
+        /// <summary>Forces handle creation at idle time so first activation has no handle-creation delay.</summary>
+        public void Prepare()
+        {
+            if (!IsHandleCreated)
+            {
+                IntPtr unused = Handle;
+            }
+        }
+
+        public WheelLayout CurrentLayout { get { return _layout; } }
+        public LoadedPage Page { get { return _page; } }
+
+        public void ShowOverlay(Rectangle monitorBounds, float dpiScale, string folderName, float centerX, float centerY)
+        {
+            _monitorBounds = monitorBounds;
+            _dpi = dpiScale <= 0f ? 1f : dpiScale;
+            _folderName = folderName ?? "";
+            _centerX = centerX;
+            _centerY = centerY;
+            _state = OverlayState.Loading;
+            _catalog = null;
+            _page = null;
+            _layout = null;
+            _pageIndex = 0;
+            _hoverIndex = -1;
+            _animating = false;
+            _animT = 1f;
+            _veilStartTick = Environment.TickCount;
+            Opacity = 0.0;
+
+            Prepare();
+            Bounds = monitorBounds;
+            if (!Visible) Show();
+            Native.SetWindowPos(Handle, Native.HWND_TOPMOST, monitorBounds.Left, monitorBounds.Top, monitorBounds.Width, monitorBounds.Height, Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
+            Invalidate();
+        }
+
+        public void HideOverlay()
+        {
+            if (Visible) Hide();
+            _state = OverlayState.Hidden;
+            _catalog = null;
+            _page = null;
+            _layout = null;
+            _folderName = "";
+            _hoverIndex = -1;
+            _animating = false;
+            _animT = 1f;
+            _veilStartTick = 0;
+        }
+
+        public void SetPageData(FolderCatalog catalog, LoadedPage page, int pageIndex)
+        {
+            _catalog = catalog;
+            _page = page;
+            _pageIndex = pageIndex;
+            _hoverIndex = -1;
+            Rectangle bounds = new Rectangle(0, 0, Math.Max(1, _monitorBounds.Width), Math.Max(1, _monitorBounds.Height));
+            int itemCount = page == null ? 0 : page.Items.Count;
+            _layout = WheelLayout.Build(bounds, _dpi, _centerX, _centerY, itemCount, pageIndex, catalog == null ? 0 : catalog.PageCount, catalog == null ? 0 : catalog.TotalCount);
+            if (catalog != null && catalog.TotalCount == 0) _state = OverlayState.Empty;
+            else _state = OverlayState.Ready;
+            _animStartTick = Environment.TickCount;
+            _animT = 0f;
+            _animating = _state == OverlayState.Ready && _layout != null && _layout.Items.Count > 0;
+            if (!_animating) _animT = 1f;
+            Invalidate();
+        }
+
+        public void SetPageLoading(FolderCatalog catalog, int pageIndex)
+        {
+            _catalog = catalog;
+            _page = null;
+            _layout = null;
+            _pageIndex = pageIndex;
+            _hoverIndex = -1;
+            _animating = false;
+            _animT = 1f;
+            _state = OverlayState.PageLoading;
+            Invalidate();
+        }
+
+        public void SetError(string folderName)
+        {
+            if (!string.IsNullOrEmpty(folderName)) _folderName = folderName;
+            _catalog = null;
+            _page = null;
+            _layout = null;
+            _hoverIndex = -1;
+            _animating = false;
+            _animT = 1f;
+            _state = OverlayState.Error;
+            Invalidate();
+        }
+
+        public void SetHover(int index)
+        {
+            if (index != _hoverIndex)
+            {
+                _hoverIndex = index;
+                Invalidate();
+            }
+        }
+
+        private static float EaseOutCubic(float t)
+        {
+            if (t <= 0f) return 0f;
+            if (t >= 1f) return 1f;
+            float u = 1f - t;
+            return 1f - u * u * u;
+        }
+
+        /// <summary>
+        /// Drives the two short opening animations: the veil fades in, then the items burst out of
+        /// the folder icon at the wheel centre and settle on their ring slots (ease-out).
+        /// </summary>
+        public void AdvanceAnimation(int nowTick)
+        {
+            if (_veilStartTick != 0)
+            {
+                float vt = (float)unchecked(nowTick - _veilStartTick) / VeilFadeMs;
+                if (vt >= 1f)
+                {
+                    if (Opacity != TargetOpacity) Opacity = TargetOpacity;
+                    _veilStartTick = 0;
+                }
+                else
+                {
+                    if (vt < 0f) vt = 0f;
+                    float o = TargetOpacity * EaseOutCubic(vt);
+                    if (o < 0.01f) o = 0.01f;
+                    Opacity = o;
+                }
+            }
+            if (_animating)
+            {
+                float t = (float)unchecked(nowTick - _animStartTick) / RevealDurationMs;
+                if (t < 0f) t = 0f;
+                _animT = t >= 1f ? 1f : t;
+                if (_animT >= 1f) _animating = false;
+                Invalidate();
+            }
+        }
+
+        private float RingProgress(int ring, float t)
+        {
+            if (t >= 1f) return 1f;
+            float delay = ring * RingDelayStep;
+            return EaseOutCubic((t - delay) / (1f - delay));
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            // Painted entirely in OnPaint.
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            int w = ClientSize.Width;
+            int h = ClientSize.Height;
+            if (w <= 0 || h <= 0) return;
+
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.InterpolationMode = InterpolationMode.Bilinear;
+            g.PixelOffsetMode = PixelOffsetMode.Half;
+            g.CompositingQuality = CompositingQuality.HighSpeed;
+            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+
+            // Plain uniform dim: the form's Opacity does the veiling, nothing else to draw.
+            g.Clear(BackColor);
+
+            float cx = _layout != null ? _layout.CenterX : _centerX;
+            float cy = _layout != null ? _layout.CenterY : _centerY;
+
+            if (_state == OverlayState.Ready && _layout != null && _page != null)
+            {
+                DrawWheel(g, cx, cy);
+            }
+            else
+            {
+                DrawCenterState(g, cx, cy);
+            }
+            DrawTitle(g, w);
+            DrawHint(g, w, h);
+        }
+
+        private void DrawWheel(Graphics g, float cx, float cy)
+        {
+            WheelLayout L = _layout;
+            if (L == null || L.RingCount <= 0) return;
+            float dpi = _dpi;
+            double[] fractions = WheelLayout.GetRadiiFractions(L.RingCount);
+            bool animating = _animating && _animT < 1f;
+            float t = animating ? _animT : 1f;
+
+            // Thin guide circles ripple out from the folder icon together with their ring.
+            using (Pen guide = new Pen(Color.FromArgb(30, 255, 255, 255), Math.Max(1f, dpi)))
+            {
+                for (int r = 0; r < L.RingCount; r++)
+                {
+                    float s = animating ? RingProgress(r, t) : 1f;
+                    if (s <= 0.001f) continue;
+                    float radius = (float)(fractions[r] * L.Rmax) * s;
+                    g.DrawEllipse(guide, cx - radius, cy - radius, radius * 2f, radius * 2f);
+                }
+            }
+
+            using (SolidBrush normalFill = new SolidBrush(Color.FromArgb(25, 255, 255, 255)))
+            using (Pen normalPen = new Pen(Color.FromArgb(40, 255, 255, 255), 1.0f * dpi))
+            using (SolidBrush hoverFill = new SolidBrush(Color.FromArgb(58, 245, 196, 92)))
+            using (Pen hoverPen = new Pen(Color.FromArgb(255, 250, 206, 110), 2.0f * dpi))
+            {
+                for (int i = 0; i < L.Items.Count; i++)
+                {
+                    PlacedItem p = L.Items[i];
+                    WheelItem item = (p.ItemIndex >= 0 && p.ItemIndex < _page.Items.Count) ? _page.Items[p.ItemIndex] : null;
+                    // Opening reveal: each ring slides radially out of the centre, inner ring first.
+                    float s = animating ? RingProgress(p.Ring, t) : 1f;
+                    float x = cx + (p.X - cx) * s;
+                    float y = cy + (p.Y - cy) * s;
+                    float shrink = animating ? (RevealStartScale + (1f - RevealStartScale) * s) : 1f;
+                    bool hover = i == _hoverIndex && !animating;
+                    float tileR = L.IconPx * (hover ? WheelLayout.HoverTileRadiusFactor : WheelLayout.TileRadiusFactor);
+
+                    if (hover)
+                    {
+                        g.FillEllipse(hoverFill, x - tileR, y - tileR, tileR * 2f, tileR * 2f);
+                        g.DrawEllipse(hoverPen, x - tileR, y - tileR, tileR * 2f, tileR * 2f);
+                        float iconSize = L.IconPx * WheelLayout.IconTileScale * WheelLayout.HoverIconScale;
+                        if (item != null && item.Icon != null)
+                        {
+                            g.DrawImage(item.Icon, new RectangleF(x - iconSize * 0.5f, y - iconSize * 0.5f, iconSize, iconSize));
+                        }
+                        else
+                        {
+                            DrawFallbackGlyph(g, item == null ? "?" : item.Name, new RectangleF(x - iconSize * 0.5f, y - iconSize * 0.5f, iconSize, iconSize));
+                        }
+                        DrawItemLabel(g, item == null ? "" : item.Name, x, y, L.IconPx, true);
+                        continue;
+                    }
+
+                    int spriteIdx = p.ItemIndex;
+                    Bitmap sprite = (_page.Sprites != null && spriteIdx >= 0 && spriteIdx < _page.Sprites.Length) ? _page.Sprites[spriteIdx] : null;
+                    if (sprite != null)
+                    {
+                        if (!animating)
+                        {
+                            int sx = (int)Math.Round(x - sprite.Width * 0.5f);
+                            int sy = (int)Math.Round(y - WheelLayout.SpriteTileOffsetY(L.IconPx, dpi));
+                            g.DrawImageUnscaled(sprite, sx, sy);
+                        }
+                        else
+                        {
+                            // Scale the finished sprite up from RevealStartScale while it flies out of the hub.
+                            float sw = sprite.Width * shrink;
+                            float sh = sprite.Height * shrink;
+                            float sx = x - sw * 0.5f;
+                            float sy = y - WheelLayout.SpriteTileOffsetY(L.IconPx, dpi) * shrink;
+                            g.DrawImage(sprite, new RectangleF(sx, sy, sw, sh));
+                        }
+                        continue;
+                    }
+
+                    float tr = WheelLayout.TileRadius(L.IconPx) * shrink;
+                    g.FillEllipse(normalFill, x - tr, y - tr, tr * 2f, tr * 2f);
+                    g.DrawEllipse(normalPen, x - tr, y - tr, tr * 2f, tr * 2f);
+                    if (item != null && item.Icon != null)
+                    {
+                        float iconSize = item.Icon.Width * shrink;
+                        if (!animating)
+                        {
+                            int ix = (int)Math.Round(x - iconSize * 0.5f);
+                            int iy = (int)Math.Round(y - iconSize * 0.5f);
+                            g.DrawImageUnscaled(item.Icon, ix, iy);
+                        }
+                        else
+                        {
+                            g.DrawImage(item.Icon, new RectangleF(x - iconSize * 0.5f, y - iconSize * 0.5f, iconSize, iconSize));
+                        }
+                    }
+                    else
+                    {
+                        float iconSize = L.IconPx * WheelLayout.IconTileScale * shrink;
+                        DrawFallbackGlyph(g, item == null ? "?" : item.Name, new RectangleF(x - iconSize * 0.5f, y - iconSize * 0.5f, iconSize, iconSize));
+                    }
+                    if (!animating) DrawItemLabel(g, item == null ? "" : item.Name, x, y, L.IconPx, false);
+                }
+            }
+
+            // Hub: flat dark disc with the folder icon. Drawn last so items appear to emerge from it.
+            float hub = L.HubRadius;
+            if (hub > 4f)
+            {
+                using (SolidBrush hb = new SolidBrush(Color.FromArgb(214, 22, 24, 29)))
+                {
+                    g.FillEllipse(hb, cx - hub, cy - hub, hub * 2f, hub * 2f);
+                }
+                using (Pen pen = new Pen(Color.FromArgb(70, 255, 255, 255), 1.2f * dpi))
+                {
+                    g.DrawEllipse(pen, cx - hub, cy - hub, hub * 2f, hub * 2f);
+                }
+                float folderSize = hub * 0.95f;
+                if (_page != null && _page.FolderIcon != null)
+                {
+                    InterpolationMode savedMode = g.InterpolationMode;
+                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    g.DrawImage(_page.FolderIcon, new RectangleF(cx - folderSize * 0.5f, cy - folderSize * 0.5f, folderSize, folderSize));
+                    g.InterpolationMode = savedMode;
+                }
+                else
+                {
+                    DrawFolderGlyph(g, cx, cy, hub * 0.85f, Color.FromArgb(220, 245, 190, 80));
+                }
+            }
+        }
+
+        private void EnsureLabelFonts()
+        {
+            float fontPx = WheelLayout.LabelFontPx(_dpi);
+            if (_labelFont == null || Math.Abs(_labelFontPx - fontPx) > 0.01f)
+            {
+                if (_labelFont != null) _labelFont.Dispose();
+                _labelFont = new Font(_fontName, fontPx, FontStyle.Regular, GraphicsUnit.Pixel);
+                _labelFontPx = fontPx;
+            }
+            float hoverPx = fontPx + 0.5f * _dpi;
+            if (_labelHoverFont == null || Math.Abs(_labelHoverFontPx - hoverPx) > 0.01f)
+            {
+                if (_labelHoverFont != null) _labelHoverFont.Dispose();
+                _labelHoverFont = new Font(_fontName, hoverPx, FontStyle.Bold, GraphicsUnit.Pixel);
+                _labelHoverFontPx = hoverPx;
+            }
+        }
+
+        /// <summary>Draws an item's name under its tile (used for the hovered item and as sprite fallback).</summary>
+        private void DrawItemLabel(Graphics g, string name, float itemX, float itemY, int iconPx, bool hover)
+        {
+            if (string.IsNullOrEmpty(name)) return;
+            EnsureLabelFonts();
+            float dpi = _dpi;
+            float tileR = WheelLayout.TileRadius(iconPx);
+            float maxW = WheelLayout.LabelMaxWidth(iconPx, dpi);
+            float labelH = WheelLayout.LabelHeight(dpi);
+            float top = itemY + tileR + WheelLayout.LabelGap(dpi);
+            Font font = hover ? _labelHoverFont : _labelFont;
+            using (SolidBrush b = new SolidBrush(hover ? Color.FromArgb(255, 255, 216, 128) : Color.FromArgb(238, 246, 248, 253)))
+            using (StringFormat sf = new StringFormat(StringFormat.GenericTypographic))
+            {
+                sf.Alignment = StringAlignment.Center;
+                sf.LineAlignment = StringAlignment.Center;
+                sf.Trimming = StringTrimming.EllipsisCharacter;
+                sf.FormatFlags |= StringFormatFlags.NoWrap;
+                g.DrawString(name, font, b, new RectangleF(itemX - maxW * 0.5f, top, maxW, labelH), sf);
+            }
+        }
+
+        private void DrawCenterState(Graphics g, float cx, float cy)
+        {
+            float dpi = _dpi;
+            if (_state == OverlayState.Loading || _state == OverlayState.PageLoading)
+            {
+                // Static folder glyph; no spinner.
+                DrawFolderGlyph(g, cx, cy, 40f * dpi, Color.FromArgb(170, 255, 255, 255));
+            }
+            else if (_state == OverlayState.Empty)
+            {
+                float r = 68f * dpi;
+                using (Pen p = new Pen(Color.FromArgb(34, 255, 255, 255), 1.4f * dpi))
+                {
+                    p.DashStyle = DashStyle.Dash;
+                    g.DrawEllipse(p, cx - r, cy - r, r * 2f, r * 2f);
+                }
+                float folderSize = 84f * dpi;
+                if (_page != null && _page.FolderIcon != null)
+                {
+                    g.DrawImage(_page.FolderIcon, new RectangleF(cx - folderSize * 0.5f, cy - folderSize * 0.5f, folderSize, folderSize));
+                }
+                else
+                {
+                    DrawFolderGlyph(g, cx, cy, 56f * dpi, Color.FromArgb(180, 245, 190, 80));
+                }
+            }
+            else if (_state == OverlayState.Error)
+            {
+                float r = 44f * dpi;
+                using (SolidBrush b = new SolidBrush(Color.FromArgb(150, 60, 34, 34)))
+                {
+                    g.FillEllipse(b, cx - r, cy - r, r * 2f, r * 2f);
+                }
+                using (Pen p = new Pen(Color.FromArgb(220, 255, 150, 130), 2f * dpi))
+                {
+                    g.DrawEllipse(p, cx - r, cy - r, r * 2f, r * 2f);
+                }
+                using (Font f = new Font(_fontName, 38f * dpi, FontStyle.Bold, GraphicsUnit.Pixel))
+                using (SolidBrush tb = new SolidBrush(Color.FromArgb(235, 255, 200, 190)))
+                using (StringFormat sf = new StringFormat())
+                {
+                    sf.Alignment = StringAlignment.Center;
+                    sf.LineAlignment = StringAlignment.Center;
+                    g.DrawString("!", f, tb, new RectangleF(cx - r, cy - r, r * 2f, r * 2f), sf);
+                }
+            }
+        }
+
+        private static string FirstGlyph(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return "?";
+            int i = 0;
+            while (i < name.Length && (name[i] == '.' || char.IsWhiteSpace(name[i]))) i++;
+            if (i >= name.Length) return "?";
+            string s = name.Substring(i, 1);
+            return s.ToUpperInvariant();
+        }
+
+        private void DrawFallbackGlyph(Graphics g, string name, RectangleF target)
+        {
+            using (Font f = new Font(_fontName, Math.Max(10f, target.Height * 0.40f), FontStyle.Bold, GraphicsUnit.Pixel))
+            using (SolidBrush b = new SolidBrush(Color.FromArgb(230, 255, 255, 255)))
+            using (StringFormat sf = new StringFormat())
+            {
+                sf.Alignment = StringAlignment.Center;
+                sf.LineAlignment = StringAlignment.Center;
+                sf.FormatFlags = StringFormatFlags.NoWrap;
+                g.DrawString(FirstGlyph(name), f, b, target, sf);
+            }
+        }
+
+        private void DrawFolderGlyph(Graphics g, float cx, float cy, float size, Color color)
+        {
+            float w = Math.Max(12f, size);
+            float h = Math.Max(10f, size * 0.78f);
+            float left = cx - w * 0.5f;
+            float top = cy - h * 0.5f + h * 0.08f;
+            float r = Math.Max(3f, w * 0.10f);
+            using (GraphicsPath body = new GraphicsPath())
+            {
+                float tabW = w * 0.42f;
+                float tabH = h * 0.22f;
+                body.StartFigure();
+                body.AddArc(left, top, r * 2f, r * 2f, 180f, 90f);
+                body.AddLine(left + r, top, left + tabW, top);
+                body.AddLine(left + tabW, top, left + tabW + h * 0.10f, top + tabH);
+                body.AddLine(left + tabW + h * 0.10f, top + tabH, left + w - r, top + tabH);
+                body.AddArc(left + w - r * 2f, top + tabH, r * 2f, r * 2f, 270f, 90f);
+                body.AddLine(left + w, top + tabH + r, left + w, top + h - r);
+                body.AddArc(left + w - r * 2f, top + h - r * 2f, r * 2f, r * 2f, 0f, 90f);
+                body.AddLine(left + w - r, top + h, left + r, top + h);
+                body.AddArc(left, top + h - r * 2f, r * 2f, r * 2f, 90f, 90f);
+                body.CloseFigure();
+                using (SolidBrush fill = new SolidBrush(Color.FromArgb(color.A / 3, color.R, color.G, color.B)))
+                {
+                    g.FillPath(fill, body);
+                }
+                using (Pen pen = new Pen(color, Math.Max(1.5f, size * 0.045f)))
+                {
+                    pen.LineJoin = LineJoin.Round;
+                    g.DrawPath(pen, body);
+                }
+            }
+        }
+
+        private string BuildTitleSuffix()
+        {
+            if (_state == OverlayState.Loading) return "正在读取…";
+            if (_state == OverlayState.Error) return "读取失败";
+            if (_catalog == null) return "";
+            StringBuilder sb = new StringBuilder();
+            if (_catalog.PageCount > 1)
+            {
+                int p = Math.Max(0, Math.Min(_pageIndex, _catalog.PageCount - 1)) + 1;
+                sb.Append("第 ").Append(p).Append("/").Append(_catalog.PageCount).Append(" 页");
+                sb.Append("  ·  ");
+            }
+            sb.Append(_catalog.TotalCount).Append(" 项");
+            if (_layout != null && _layout.RingCount > 0)
+            {
+                sb.Append("  ·  ").Append(_layout.RingCount).Append(" 层");
+            }
+            if (_state == OverlayState.PageLoading) sb.Append("  ·  加载中");
+            return sb.ToString();
+        }
+
+        private void DrawTitle(Graphics g, int w)
+        {
+            float dpi = _dpi;
+            string name = string.IsNullOrEmpty(_folderName) ? "桌面转盘" : _folderName;
+            string suffix = BuildTitleSuffix();
+            string text = string.IsNullOrEmpty(suffix) ? name : name + "   " + suffix;
+            float maxTextW = Math.Max(40f, w - 100f * dpi);
+            float padX = 22f * dpi;
+            float pillH = 42f * dpi;
+
+            using (Font font = new Font(_fontName, 15f * dpi, FontStyle.Bold, GraphicsUnit.Pixel))
+            using (StringFormat measureFmt = new StringFormat(StringFormat.GenericTypographic))
+            using (StringFormat drawFmt = new StringFormat(StringFormat.GenericTypographic))
+            {
+                measureFmt.FormatFlags |= StringFormatFlags.NoWrap;
+                SizeF measured = g.MeasureString(text, font, 100000, measureFmt);
+                float tw = Math.Min(measured.Width + 8f * dpi, maxTextW);
+                bool trimmed = measured.Width + 8f * dpi > maxTextW;
+                float pillW = tw + padX * 2f;
+                float x = (w - pillW) * 0.5f;
+                float y = 12f * dpi;
+                RectangleF pill = new RectangleF(x, y, pillW, pillH);
+
+                using (GraphicsPath path = RoundRect(pill, pillH * 0.5f))
+                {
+                    using (SolidBrush b = new SolidBrush(Color.FromArgb(235, 14, 16, 21)))
+                    {
+                        g.FillPath(b, path);
+                    }
+                    using (Pen p = new Pen(Color.FromArgb(38, 255, 255, 255), 1f * dpi))
+                    {
+                        g.DrawPath(p, path);
+                    }
+                }
+
+                drawFmt.LineAlignment = StringAlignment.Center;
+                drawFmt.FormatFlags = StringFormatFlags.NoWrap;
+                drawFmt.Trimming = StringTrimming.EllipsisCharacter;
+                drawFmt.Alignment = trimmed ? StringAlignment.Near : StringAlignment.Center;
+                RectangleF textRect = new RectangleF(x + padX, y, tw, pillH);
+                using (SolidBrush tb = new SolidBrush(Color.FromArgb(246, 246, 248, 252)))
+                {
+                    g.DrawString(text, font, tb, textRect, drawFmt);
+                }
+            }
+        }
+
+        private string DefaultHint()
+        {
+            switch (_state)
+            {
+                case OverlayState.Loading: return "正在展开文件夹…";
+                case OverlayState.PageLoading: return "正在翻页…";
+                case OverlayState.Error: return "无法读取此文件夹，松开退出";
+                case OverlayState.Empty: return "空文件夹，松开退出";
+                case OverlayState.Ready:
+                    if (_catalog != null && _catalog.PageCount > 1)
+                        return "拖动到图标上，松开启动  ·  其他位置松开退出  ·  滚轮翻页";
+                    return "拖动到图标上，松开启动  ·  其他位置松开退出";
+            }
+            return "";
+        }
+
+        private bool TryGetHoveredItem(out WheelItem item)
+        {
+            item = null;
+            if (_state != OverlayState.Ready || _layout == null || _page == null) return false;
+            if (_hoverIndex < 0 || _hoverIndex >= _layout.Items.Count) return false;
+            int idx = _layout.Items[_hoverIndex].ItemIndex;
+            if (idx < 0 || idx >= _page.Items.Count) return false;
+            item = _page.Items[idx];
+            return true;
+        }
+
+        private void DrawHint(Graphics g, int w, int h)
+        {
+            float dpi = _dpi;
+            bool hover = false;
+            string line1;
+            string line2 = null;
+            WheelItem hovered;
+            if (TryGetHoveredItem(out hovered))
+            {
+                hover = true;
+                line1 = hovered.Name;
+                line2 = (_catalog != null && _catalog.PageCount > 1)
+                    ? "松开启动  ·  拖到其他位置取消  ·  滚轮翻页"
+                    : "松开启动  ·  拖到其他位置取消";
+            }
+            else
+            {
+                line1 = DefaultHint();
+            }
+
+            float maxTextW = Math.Max(40f, w - 140f * dpi);
+            float padX = 24f * dpi;
+            float pillH = (hover ? 64f : 44f) * dpi;
+            float titleSize = (hover ? 15f : 13.5f) * dpi;
+            float subSize = 11.5f * dpi;
+
+            FontStyle titleStyle = hover ? FontStyle.Bold : FontStyle.Regular;
+            using (Font titleFont = new Font(_fontName, titleSize, titleStyle, GraphicsUnit.Pixel))
+            using (Font subFont = new Font(_fontName, subSize, FontStyle.Regular, GraphicsUnit.Pixel))
+            using (StringFormat measureFmt = new StringFormat(StringFormat.GenericTypographic))
+            using (StringFormat drawFmt = new StringFormat(StringFormat.GenericTypographic))
+            {
+                measureFmt.FormatFlags |= StringFormatFlags.NoWrap;
+                SizeF m1 = g.MeasureString(line1, titleFont, 100000, measureFmt);
+                SizeF m2 = hover && !string.IsNullOrEmpty(line2) ? g.MeasureString(line2, subFont, 100000, measureFmt) : SizeF.Empty;
+                float maxW = Math.Max(m1.Width, m2.Width) + 10f * dpi;
+                float tw = Math.Min(maxW, maxTextW);
+                bool trimmed = maxW > maxTextW;
+                float pillW = tw + padX * 2f;
+                float x = (w - pillW) * 0.5f;
+                float y = h - 22f * dpi - pillH;
+                RectangleF pill = new RectangleF(x, y, pillW, pillH);
+
+                using (GraphicsPath path = RoundRect(pill, hover ? 20f * dpi : pillH * 0.5f))
+                {
+                    using (SolidBrush b = new SolidBrush(Color.FromArgb(235, 14, 16, 21)))
+                    {
+                        g.FillPath(b, path);
+                    }
+                    using (Pen p = new Pen(Color.FromArgb(38, 255, 255, 255), 1f * dpi))
+                    {
+                        g.DrawPath(p, path);
+                    }
+                }
+
+                drawFmt.FormatFlags = StringFormatFlags.NoWrap;
+                drawFmt.Trimming = StringTrimming.EllipsisCharacter;
+                drawFmt.Alignment = trimmed ? StringAlignment.Near : StringAlignment.Center;
+
+                if (hover)
+                {
+                    drawFmt.LineAlignment = StringAlignment.Center;
+                    RectangleF r1 = new RectangleF(x + padX, y + 7f * dpi, tw, 27f * dpi);
+                    using (SolidBrush tb = new SolidBrush(Color.FromArgb(246, 246, 248, 252)))
+                    {
+                        g.DrawString(line1, titleFont, tb, r1, drawFmt);
+                    }
+                    if (!string.IsNullOrEmpty(line2))
+                    {
+                        RectangleF r2 = new RectangleF(x + padX, y + 34f * dpi, tw, 22f * dpi);
+                        using (SolidBrush sb = new SolidBrush(Color.FromArgb(235, 248, 202, 108)))
+                        {
+                            g.DrawString(line2, subFont, sb, r2, drawFmt);
+                        }
+                    }
+                }
+                else
+                {
+                    drawFmt.LineAlignment = StringAlignment.Center;
+                    RectangleF r1 = new RectangleF(x + padX, y, tw, pillH);
+                    using (SolidBrush tb = new SolidBrush(Color.FromArgb(225, 228, 233, 242)))
+                    {
+                        g.DrawString(line1, titleFont, tb, r1, drawFmt);
+                    }
+                }
+            }
+        }
+
+        private static GraphicsPath RoundRect(RectangleF r, float radius)
+        {
+            GraphicsPath p = new GraphicsPath();
+            float d = Math.Min(radius * 2f, Math.Min(r.Width, r.Height));
+            if (d <= 0.1f)
+            {
+                p.AddRectangle(r);
+                return p;
+            }
+            p.AddArc(r.X, r.Y, d, d, 180f, 90f);
+            p.AddArc(r.Right - d, r.Y, d, d, 270f, 90f);
+            p.AddArc(r.Right - d, r.Bottom - d, d, d, 0f, 90f);
+            p.AddArc(r.X, r.Bottom - d, d, d, 90f, 90f);
+            p.CloseFigure();
+            return p;
+        }
+    }
+}

@@ -1,0 +1,75 @@
+using System;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+namespace DesktopTurntable
+{
+    /// <summary>Per-user settings stored in HKCU; nothing is written outside HKCU.</summary>
+    internal static class AppSettings
+    {
+        private const string SettingsKey = @"Software\DesktopTurntable";
+        private const string EnabledValue = "Enabled";
+        private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+        private const string RunValue = "DesktopTurntable";
+
+        public static bool IsEnabled()
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(SettingsKey))
+                {
+                    if (key == null) return true;
+                    object value = key.GetValue(EnabledValue);
+                    if (value is int) return (int)value != 0;
+                }
+            }
+            catch { }
+            return true;
+        }
+
+        public static void SetEnabled(bool enabled)
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(SettingsKey))
+                {
+                    if (key != null) key.SetValue(EnabledValue, enabled ? 1 : 0, RegistryValueKind.DWord);
+                }
+            }
+            catch (Exception ex) { AppLog.Error("Save enabled setting failed", ex); }
+        }
+
+        public static bool IsAutoStart()
+        {
+            try
+            {
+                string expected = "\"" + Application.ExecutablePath + "\"";
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(RunKey))
+                {
+                    if (key == null) return false;
+                    object value = key.GetValue(RunValue);
+                    string existing = value as string;
+                    return existing != null && string.Equals(existing.Trim(), expected, StringComparison.OrdinalIgnoreCase);
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        public static void SetAutoStart(bool enabled)
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(RunKey))
+                {
+                    if (key == null) return;
+                    if (enabled)
+                        key.SetValue(RunValue, "\"" + Application.ExecutablePath + "\"", RegistryValueKind.String);
+                    else if (key.GetValue(RunValue) != null)
+                        key.DeleteValue(RunValue, false);
+                }
+            }
+            catch (Exception ex) { AppLog.Error("Save auto-start setting failed", ex); }
+        }
+    }
+}

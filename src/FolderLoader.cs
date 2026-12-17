@@ -1,0 +1,366 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Drawing.Text;
+using System.IO;
+using System.Runtime.InteropServices;
+
+namespace DesktopTurntable
+{
+    public sealed class FolderEntry
+    {
+        public string Name;
+        public string FullPath;
+        public bool IsDirectory;
+    }
+
+    public sealed class FolderCatalog
+    {
+        public string FolderPath;
+        public string FolderName;
+        public readonly List<FolderEntry> Entries = new List<FolderEntry>();
+
+        /// <summary>Items per page for the wheel center that opened this folder (set by the controller).</summary>
+        public int PageCapacity;
+
+        public int TotalCount { get { return Entries.Count; } }
+
+        public int PageCount
+        {
+            get
+            {
+                if (Entries.Count == 0 || PageCapacity <= 0) return 0;
+                return (Entries.Count + PageCapacity - 1) / PageCapacity;
+            }
+        }
+
+        /// <summary>Enumerates visible entries of a folder, sorted folders-first then natural name order.</summary>
+        public static FolderCatalog Load(string folderPath)
+        {
+            FolderCatalog catalog = new FolderCatalog();
+            DirectoryInfo dir = new DirectoryInfo(folderPath);
+            catalog.FolderPath = dir.FullName;
+            catalog.FolderName = dir.Name;
+            FileSystemInfo[] infos = dir.GetFileSystemInfos();
+            for (int i = 0; i < infos.Length; i++)
+            {
+                FileSystemInfo info = infos[i];
+                FileAttributes attrs;
+                try { attrs = info.Attributes; }
+                catch { continue; }
+                if ((attrs & (FileAttributes.Hidden | FileAttributes.System)) != 0) continue;
+                FolderEntry entry = new FolderEntry();
+                entry.Name = info.Name;
+                entry.FullPath = info.FullName;
+                entry.IsDirectory = (attrs & FileAttributes.Directory) != 0;
+                catalog.Entries.Add(entry);
+            }
+            catalog.Entries.Sort(CompareEntries);
+            return catalog;
+        }
+
+        private static int CompareEntries(FolderEntry a, FolderEntry b)
+        {
+            if (a.IsDirectory != b.IsDirectory) return a.IsDirectory ? -1 : 1;
+            int c = Native.StrCmpLogicalW(a.Name, b.Name);
+            if (c != 0) return c;
+            return string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    public sealed class WheelItem
+    {
+        public FolderEntry Entry;
+        public Bitmap Icon;
+
+        public WheelItem(FolderEntry entry, Bitmap icon)
+        {
+            Entry = entry;
+            Icon = icon;
+        }
+
+        public string Name { get { return Entry.Name; } }
+        public string FullPath { get { return Entry.FullPath; } }
+    }
+
+    public sealed class LoadedPage : IDisposable
+    {
+        public int PageIndex;
+        public int RingCount;
+        public int IconPx;
+        public Bitmap FolderIcon;
+        public Bitmap[] Sprites;
+        public readonly List<WheelItem> Items = new List<WheelItem>();
+
+        public void Dispose()
+        {
+            for (int i = 0; i < Items.Count; i++)
+            {
+                if (Items[i].Icon != null)
+                {
+                    Items[i].Icon.Dispose();
+                    Items[i].Icon = null;
+                }
+            }
+            Items.Clear();
+            if (Sprites != null)
+            {
+                for (int i = 0; i < Sprites.Length; i++)
+                {
+                    if (Sprites[i] != null)
+                    {
+                        Sprites[i].Dispose();
+                        Sprites[i] = null;
+                    }
+                }
+                Sprites = null;
+            }
+            if (FolderIcon != null)
+            {
+                FolderIcon.Dispose();
+                FolderIcon = null;
+            }
+        }
+    }
+
+    /// <summary>Extracts shell icons (jumbo when available) and resizes them once to their display size.</summary>
+    public static class IconExtractor
+    {
+        private static readonly object SyncRoot = new object();
+
+        public static LoadedPage LoadPage(FolderCatalog catalog, int pageIndex, WheelGeometry geometry, bool includeFolderIcon)
+        {
+            LoadedPage page = new LoadedPage();
+            page.PageIndex = pageIndex;
+            int capacity = geometry == null ? 0 : geometry.PageCapacity;
+            if (capacity < 1) capacity = 1;
+            int start = pageIndex * capacity;
+            int count = catalog.Entries.Count - start;
+            if (count > capacity) count = capacity;
+            if (count < 0) count = 0;
+            float dpiScale = geometry == null ? 1f : geometry.DpiScale;
+
+            page.RingCount = geometry == null ? WheelLayout.GetRingCount(count) : WheelLayout.GetRingCountForCount(geometry.Width, geometry.Height, dpiScale, geometry.CenterX, geometry.CenterY, count);
+            page.IconPx = count > 0 ? WheelLayout.GetIconPx(page.RingCount, dpiScale) : 0;
+            // Extract at the size the icon is actually drawn (including the hover enlargement).
+            int sourceSize = Math.Max(16, (int)Math.Round(page.IconPx * WheelLayout.IconTileScale * WheelLayout.HoverIconScale));
+
+            lock (SyncRoot)
+            {
+                IImageList list = AcquireImageList();
+                try
+                {
+                    for (int i = 0; i < count; i++)
+                    {
+                        FolderEntry entry = catalog.Entries[start + i];
+                        Bitmap icon = null;
+                        try { icon = Extract(list, entry.FullPath, sourceSize); }
+                        catch { icon = null; }
+                        page.Items.Add(new WheelItem(entry, icon));
+                    }
+                    if (includeFolderIcon)
+                    {
+                        try { page.FolderIcon = Extract(list, catalog.FolderPath, 256); }
+                        catch { page.FolderIcon = null; }
+                    }
+                }
+                finally
+                {
+                    if (list != null)
+                    {
+                        try { Marshal.ReleaseComObject(list); }
+                        catch { }
+                    }
+                }
+            }
+            try { BuildSprites(page, dpiScale); }
+            catch { page.Sprites = null; }
+            return page;
+        }
+
+        /// <summary>Composites each item's tile, icon and name label once so the per-frame paint only blits finished sprites.</summary>
+        private static void BuildSprites(LoadedPage page, float dpiScale)
+        {
+            int n = page.Items.Count;
+            if (n == 0)
+            {
+                page.Sprites = new Bitmap[0];
+                return;
+            }
+            int iconSize = page.IconPx;
+            float tileR = WheelLayout.TileRadius(iconSize);
+            float pad = WheelLayout.SpritePadding(dpiScale);
+            float gap = WheelLayout.LabelGap(dpiScale);
+            float labelH = WheelLayout.LabelHeight(dpiScale);
+            float labelMaxW = WheelLayout.LabelMaxWidth(iconSize, dpiScale);
+            int sw;
+            int sh;
+            WheelLayout.GetSpriteSize(iconSize, dpiScale, out sw, out sh);
+            float cx = sw * 0.5f;
+            float cy = WheelLayout.SpriteTileOffsetY(iconSize, dpiScale);
+            float labelY = cy + tileR + gap;
+            float labelX = cx - labelMaxW * 0.5f;
+            Bitmap[] sprites = new Bitmap[n];
+            try
+            {
+                using (Font fallbackFont = new Font("Microsoft YaHei UI", Math.Max(10f, iconSize * 0.40f), FontStyle.Bold, GraphicsUnit.Pixel))
+                using (Font labelFont = new Font("Microsoft YaHei UI", WheelLayout.LabelFontPx(dpiScale), FontStyle.Regular, GraphicsUnit.Pixel))
+                using (SolidBrush fallbackBrush = new SolidBrush(Color.FromArgb(230, 255, 255, 255)))
+                using (SolidBrush labelBrush = new SolidBrush(Color.FromArgb(238, 246, 248, 253)))
+                using (StringFormat sf = new StringFormat())
+                using (StringFormat labelFmt = new StringFormat(StringFormat.GenericTypographic))
+                using (SolidBrush fill = new SolidBrush(Color.FromArgb(25, 255, 255, 255)))
+                using (Pen pen = new Pen(Color.FromArgb(40, 255, 255, 255), Math.Max(1f, dpiScale)))
+                {
+                    sf.Alignment = StringAlignment.Center;
+                    sf.LineAlignment = StringAlignment.Center;
+                    sf.FormatFlags = StringFormatFlags.NoWrap;
+                    labelFmt.Alignment = StringAlignment.Center;
+                    labelFmt.LineAlignment = StringAlignment.Center;
+                    labelFmt.Trimming = StringTrimming.EllipsisCharacter;
+                    labelFmt.FormatFlags |= StringFormatFlags.NoWrap;
+                    for (int i = 0; i < n; i++)
+                    {
+                        WheelItem item = page.Items[i];
+                        Bitmap sprite = new Bitmap(sw, sh, PixelFormat.Format32bppPArgb);
+                        sprites[i] = sprite;
+                        using (Graphics g = Graphics.FromImage(sprite))
+                        {
+                            g.SmoothingMode = SmoothingMode.AntiAlias;
+                            g.PixelOffsetMode = PixelOffsetMode.Half;
+                            g.CompositingQuality = CompositingQuality.HighQuality;
+                            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                            g.Clear(Color.Transparent);
+                            g.FillEllipse(fill, cx - tileR, cy - tileR, tileR * 2f, tileR * 2f);
+                            g.DrawEllipse(pen, cx - tileR, cy - tileR, tileR * 2f, tileR * 2f);
+                            float drawIcon = iconSize * WheelLayout.IconTileScale;
+                            if (item.Icon != null)
+                            {
+                                g.DrawImage(item.Icon, new RectangleF(cx - drawIcon * 0.5f, cy - drawIcon * 0.5f, drawIcon, drawIcon));
+                            }
+                            else
+                            {
+                                string glyph = FirstGlyph(item.Name);
+                                g.DrawString(glyph, fallbackFont, fallbackBrush, new RectangleF(cx - drawIcon * 0.5f, cy - drawIcon * 0.5f, drawIcon, drawIcon), sf);
+                            }
+                            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                            g.DrawString(item.Name, labelFont, labelBrush, new RectangleF(labelX, labelY, labelMaxW, labelH), labelFmt);
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                page.Sprites = null;
+                for (int i = 0; i < sprites.Length; i++)
+                {
+                    if (sprites[i] != null) sprites[i].Dispose();
+                }
+                throw;
+            }
+            page.Sprites = sprites;
+        }
+
+        private static string FirstGlyph(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return "?";
+            int i = 0;
+            while (i < name.Length && (name[i] == '.' || char.IsWhiteSpace(name[i]))) i++;
+            if (i >= name.Length) return "?";
+            return name.Substring(i, 1).ToUpperInvariant();
+        }
+
+        private static IImageList AcquireImageList()
+        {
+            try
+            {
+                Guid iid = Native.IID_IImageList;
+                IImageList list;
+                int hr = Native.SHGetImageList(Native.SHIL_JUMBO, ref iid, out list);
+                if (hr == 0 && list != null) return list;
+            }
+            catch { }
+            return null;
+        }
+
+        private static Bitmap Extract(IImageList list, string path, int size)
+        {
+            if (list != null)
+            {
+                Native.SHFILEINFO shfi = new Native.SHFILEINFO();
+                uint infoSize = (uint)Marshal.SizeOf(typeof(Native.SHFILEINFO));
+                IntPtr res = IntPtr.Zero;
+                try { res = Native.SHGetFileInfo(path, 0, ref shfi, infoSize, Native.SHGFI_SYSICONINDEX); }
+                catch { res = IntPtr.Zero; }
+                if (res != IntPtr.Zero)
+                {
+                    IntPtr hIcon = IntPtr.Zero;
+                    int hr = list.GetIcon(shfi.iIcon, Native.ILD_TRANSPARENT, out hIcon);
+                    if (hr == 0 && hIcon != IntPtr.Zero)
+                    {
+                        try
+                        {
+                            Bitmap bmp = FromHandle(hIcon, size);
+                            if (bmp != null) return bmp;
+                        }
+                        finally { Native.DestroyIcon(hIcon); }
+                    }
+                }
+            }
+
+            Native.SHFILEINFO info = new Native.SHFILEINFO();
+            uint infoSize2 = (uint)Marshal.SizeOf(typeof(Native.SHFILEINFO));
+            IntPtr ok = Native.SHGetFileInfo(path, 0, ref info, infoSize2, Native.SHGFI_ICON | Native.SHGFI_LARGEICON);
+            if (ok != IntPtr.Zero && info.hIcon != IntPtr.Zero)
+            {
+                try { return FromHandle(info.hIcon, size); }
+                finally { Native.DestroyIcon(info.hIcon); }
+            }
+            return null;
+        }
+
+        private static Bitmap FromHandle(IntPtr hIcon, int size)
+        {
+            try
+            {
+                using (Icon icon = Icon.FromHandle(hIcon))
+                using (Bitmap source = icon.ToBitmap())
+                {
+                    return Scale(source, size);
+                }
+            }
+            catch { return null; }
+        }
+
+        public static Bitmap Scale(Bitmap source, int size)
+        {
+            if (source == null || size < 1) return null;
+            Bitmap target = new Bitmap(size, size, PixelFormat.Format32bppPArgb);
+            try
+            {
+                target.SetResolution(96f, 96f);
+                using (Graphics g = Graphics.FromImage(target))
+                {
+                    g.Clear(Color.Transparent);
+                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    g.SmoothingMode = SmoothingMode.HighQuality;
+                    g.CompositingQuality = CompositingQuality.HighQuality;
+                    using (ImageAttributes attrs = new ImageAttributes())
+                    {
+                        attrs.SetWrapMode(WrapMode.TileFlipXY);
+                        g.DrawImage(source, new Rectangle(0, 0, size, size), 0, 0, source.Width, source.Height, GraphicsUnit.Pixel, attrs);
+                    }
+                }
+                return target;
+            }
+            catch
+            {
+                target.Dispose();
+                return null;
+            }
+        }
+    }
+}

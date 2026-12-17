@@ -1,0 +1,6 @@
+tests/bin/
+tests/out/
+*.old.exe
+*.pid
+*.user
+.vs/
