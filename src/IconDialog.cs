@@ -32,13 +32,14 @@ namespace DesktopTurntable
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = false;
-            ShowInTaskbar = false;
+            ShowInTaskbar = true;
+            ShowIcon = true;
             ClientSize = new Size(640, 520);
             Font = new Font("Microsoft YaHei UI", 9f);
             BackColor = Color.FromArgb(250, 250, 252);
 
             Label header = new Label();
-            header.Text = "输入或粘贴 SVG 代码，或选择一个 .svg 图片文件。该图标会用于桌面上此文件夹（或文件夹快捷方式）在转盘中的展示。";
+            header.Text = "输入或粘贴 SVG 代码，或选择一个 .svg 图片文件。保存后会同时替换它在桌面上显示的图标和转盘里的图标。";
             header.SetBounds(16, 12, 608, 40);
             Controls.Add(header);
 
@@ -112,7 +113,7 @@ namespace DesktopTurntable
 
             string existing = CustomIcons.ReadSvg(_sourcePath);
             if (!string.IsNullOrEmpty(existing)) _svgBox.Text = existing;
-            _defaultButton.Enabled = CustomIcons.HasCustomIcon(_sourcePath);
+            _defaultButton.Enabled = DesktopIconApplier.CanRestore(_sourcePath);
             UpdatePreview();
         }
 
@@ -139,6 +140,17 @@ namespace DesktopTurntable
             }
             using (IconDialog dlg = new IconDialog(folderPath, sourcePath))
             {
+                dlg.Shown += delegate
+                {
+                    try
+                    {
+                        dlg.WindowState = FormWindowState.Normal;
+                        dlg.Activate();
+                        dlg.BringToFront();
+                        Native.SetForegroundWindow(dlg.Handle);
+                    }
+                    catch { }
+                };
                 dlg.ShowDialog();
             }
         }
@@ -242,25 +254,46 @@ namespace DesktopTurntable
                 return;
             }
             test.Dispose();
-            if (!CustomIcons.SaveSvg(_sourcePath, text, out error))
+            if (!DesktopIconApplier.Apply(_sourcePath, text, out error))
             {
-                MessageBox.Show(this, error ?? "保存失败。", "桌面转盘", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(this, error ?? "保存失败。", "桌面转盘 · 更改图标", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
+            PromptExplorerRefresh();
             DialogResult = DialogResult.OK;
             Close();
         }
 
+        private void PromptExplorerRefresh()
+        {
+            if (!DesktopIconApplier.IsFolderTarget(_sourcePath)) return;
+            DialogResult answer = MessageBox.Show(this,
+                "图标已保存。\r\nWindows 不会主动刷新文件夹的桌面图标，需要重启“资源管理器”才能立即显示新图标。\r\n是否现在重启资源管理器？（会关闭已打开的文件资源管理器窗口）",
+                "桌面转盘 · 更改图标", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+            if (answer != DialogResult.Yes) return;
+            string restartError;
+            if (!DesktopIconApplier.RestartExplorer(out restartError))
+            {
+                MessageBox.Show(this, restartError ?? "重启资源管理器失败。", "桌面转盘 · 更改图标", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+
         private void OnRestoreDefault(object sender, EventArgs e)
         {
-            if (!CustomIcons.HasCustomIcon(_sourcePath))
+            if (!DesktopIconApplier.CanRestore(_sourcePath))
             {
                 _status.Text = "当前没有自定义图标。";
                 return;
             }
-            if (MessageBox.Show(this, "要恢复此文件夹的默认图标吗？", "桌面转盘", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+            if (MessageBox.Show(this, "要恢复此文件夹或快捷方式的默认图标吗？\r\n桌面上显示的图标和转盘里的图标都会恢复。", "桌面转盘 · 更改图标", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                 return;
-            CustomIcons.Remove(_sourcePath);
+            string error;
+            if (!DesktopIconApplier.Restore(_sourcePath, out error))
+            {
+                MessageBox.Show(this, error ?? "恢复默认图标失败。", "桌面转盘 · 更改图标", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
+            PromptExplorerRefresh();
             DialogResult = DialogResult.OK;
             Close();
         }

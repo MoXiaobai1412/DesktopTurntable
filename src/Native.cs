@@ -317,6 +317,22 @@ namespace DesktopTurntable
 
         [DllImport("kernel32.dll")]
         public static extern uint GetCurrentThreadId();
+
+        // ---- Shell notification / foreground ----
+        public const int SHCNE_UPDATEDIR = 0x00001000;
+        public const int SHCNE_UPDATEITEM = 0x00002000;
+        public const int SHCNE_ASSOCCHANGED = 0x08000000;
+        public const uint SHCNF_PATHW = 0x0005;
+        public const uint SHCNF_IDLIST = 0x0000;
+
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+        public static extern void SHChangeNotify(int wEventId, uint uFlags, string dwItem1, string dwItem2);
+
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode, EntryPoint = "SHChangeNotify")]
+        public static extern void SHChangeNotifyIdList(int wEventId, uint uFlags, IntPtr dwItem1, IntPtr dwItem2);
+
+        [DllImport("user32.dll")]
+        public static extern bool SetForegroundWindow(IntPtr hWnd);
     }
 
     [ComImport]

@@ -15,6 +15,34 @@ namespace DesktopTurntable
         {
             [PreserveSig]
             int GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszFile, int cch, IntPtr pfd, uint fFlags);
+            [PreserveSig]
+            int GetIDList(out IntPtr ppidl);
+            [PreserveSig]
+            int SetIDList(IntPtr pidl);
+            [PreserveSig]
+            int GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszName, int cch);
+            [PreserveSig]
+            int SetDescription([MarshalAs(UnmanagedType.LPWStr)] string pszName);
+            [PreserveSig]
+            int GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszDir, int cch);
+            [PreserveSig]
+            int SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string pszDir);
+            [PreserveSig]
+            int GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszArgs, int cch);
+            [PreserveSig]
+            int SetArguments([MarshalAs(UnmanagedType.LPWStr)] string pszArgs);
+            [PreserveSig]
+            int GetHotkey(out short pwHotkey);
+            [PreserveSig]
+            int SetHotkey(short wHotkey);
+            [PreserveSig]
+            int GetShowCmd(out int piShowCmd);
+            [PreserveSig]
+            int SetShowCmd(int iShowCmd);
+            [PreserveSig]
+            int GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszIconPath, int cch, out int piIcon);
+            [PreserveSig]
+            int SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string pszIconPath, int iIcon);
         }
 
         [ComImport]
@@ -28,6 +56,12 @@ namespace DesktopTurntable
             int IsDirty();
             [PreserveSig]
             int Load([MarshalAs(UnmanagedType.LPWStr)] string pszFileName, uint dwMode);
+            [PreserveSig]
+            int Save([MarshalAs(UnmanagedType.LPWStr)] string pszFileName, [MarshalAs(UnmanagedType.Bool)] bool fRemember);
+            [PreserveSig]
+            int SaveCompleted([MarshalAs(UnmanagedType.LPWStr)] string pszFileName);
+            [PreserveSig]
+            int GetCurFile([MarshalAs(UnmanagedType.LPWStr)] out string ppszFileName);
         }
 
         /// <summary>
@@ -94,6 +128,71 @@ namespace DesktopTurntable
                 }
             }
             return null;
+        }
+
+        /// <summary>Reads the icon location stored in a .lnk (empty location means the default icon).</summary>
+        public static bool TryGetIconLocation(string linkPath, out string location, out int index)
+        {
+            location = "";
+            index = 0;
+            object link = null;
+            try
+            {
+                Type type = Type.GetTypeFromCLSID(new Guid("00021401-0000-0000-C000-000000000046"));
+                if (type == null) return false;
+                link = Activator.CreateInstance(type);
+                IPersistFile file = (IPersistFile)link;
+                if (file.Load(linkPath, 0) != 0) return false;
+                IShellLinkW shellLink = (IShellLinkW)link;
+                StringBuilder sb = new StringBuilder(1024);
+                int iconIndex;
+                if (shellLink.GetIconLocation(sb, sb.Capacity, out iconIndex) != 0) return false;
+                location = sb.ToString();
+                index = iconIndex;
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+            finally
+            {
+                try
+                {
+                    if (link != null) Marshal.FinalReleaseComObject(link);
+                }
+                catch { }
+            }
+        }
+
+        /// <summary>Sets the icon location of a .lnk and saves it. An empty location restores the target's own icon.</summary>
+        public static bool SetIconLocation(string linkPath, string location, int index)
+        {
+            object link = null;
+            try
+            {
+                Type type = Type.GetTypeFromCLSID(new Guid("00021401-0000-0000-C000-000000000046"));
+                if (type == null) return false;
+                link = Activator.CreateInstance(type);
+                IPersistFile file = (IPersistFile)link;
+                if (file.Load(linkPath, 0) != 0) return false;
+                IShellLinkW shellLink = (IShellLinkW)link;
+                if (shellLink.SetIconLocation(location ?? "", index) != 0) return false;
+                if (file.Save(linkPath, true) != 0) return false;
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+            finally
+            {
+                try
+                {
+                    if (link != null) Marshal.FinalReleaseComObject(link);
+                }
+                catch { }
+            }
         }
     }
 }

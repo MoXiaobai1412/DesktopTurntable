@@ -21,6 +21,8 @@ namespace DesktopTurntable
         private const int MaxSvgChars = 800000;
         private const int MaxDepth = 48;
         private const int MaxElements = 6000;
+        [ThreadStatic]
+        private static int _renderNesting;
 
         public static Bitmap RenderFile(string path, int size)
         {
@@ -74,6 +76,12 @@ namespace DesktopTurntable
             }
             if (size < 8) size = 8;
             if (size > 1024) size = 1024;
+            if (_renderNesting > 8)
+            {
+                error = "SVG 嵌套层数过多。";
+                return null;
+            }
+            _renderNesting++;
             try
             {
                 XmlDocument doc = new XmlDocument();
@@ -109,6 +117,10 @@ namespace DesktopTurntable
             {
                 error = "无法解析 SVG：" + ex.Message;
                 return null;
+            }
+            finally
+            {
+                _renderNesting--;
             }
         }
 
@@ -162,8 +174,11 @@ namespace DesktopTurntable
 
         private sealed class PaintState
         {
-            public string Fill = "#000000";
+            public string Fill = "#FFFFFF";
             public string Stroke = null;
+            public string Color = "#FFFFFF";
+            public bool Visible = true;
+            public string ClipPath = null;
             public float StrokeWidth = 1f;
             public float FillOpacity = 1f;
             public float StrokeOpacity = 1f;
@@ -184,8 +199,20 @@ namespace DesktopTurntable
 
         private sealed class RenderContext
         {
+            private sealed class CssRule
+            {
+                public string[] Names;
+                public char[] Combinators;
+                public string Declarations;
+                public int Specificity;
+                public int Order;
+            }
+
             private readonly Dictionary<string, XmlElement> _byId = new Dictionary<string, XmlElement>(StringComparer.Ordinal);
-            private readonly Dictionary<string, string> _css = new Dictionary<string, string>(StringComparer.Ordinal);
+            private readonly Dictionary<XmlElement, XmlElement> _parentOf = new Dictionary<XmlElement, XmlElement>();
+            private readonly List<CssRule> _rules = new List<CssRule>();
+            private int _ruleOrder;
+            private string _activeColor = "#FFFFFF";
             private float _vbW = 100f;
             private float _vbH = 100f;
             private float _vbX;
@@ -210,7 +237,11 @@ namespace DesktopTurntable
                 for (XmlNode n = el.FirstChild; n != null; n = n.NextSibling)
                 {
                     XmlElement child = n as XmlElement;
-                    if (child != null) IndexIds(child);
+                    if (child != null)
+                    {
+                        _parentOf[child] = el;
+                        IndexIds(child);
+                    }
                 }
             }
 
@@ -231,30 +262,182 @@ namespace DesktopTurntable
                         {
                             string sel = parts[j].Trim();
                             if (sel.Length == 0) continue;
-                            // Only simple selectors are supported (tag, .class, #id); complex ones are ignored.
-                            if (sel.IndexOf(' ') >= 0 || sel.IndexOf('>') >= 0 || sel.IndexOf(':') >= 0 || sel.IndexOf('[') >= 0) continue;
-                            if (sel[0] == '.')
-                            {
-                                string key = "class:" + sel.Substring(1);
-                                string existing;
-                                _css[key] = _css.TryGetValue(key, out existing) ? existing + ";" + body : body;
-                            }
-                            else if (sel[0] == '#')
-                            {
-                                string key = "id:" + sel.Substring(1);
-                                string existing;
-                                _css[key] = _css.TryGetValue(key, out existing) ? existing + ";" + body : body;
-                            }
-                            else
-                            {
-                                string key = "tag:" + sel.ToLowerInvariant();
-                                string existing;
-                                _css[key] = _css.TryGetValue(key, out existing) ? existing + ";" + body : body;
-                            }
+                            if (sel[0] == '@') continue;
+                            if (sel.IndexOf(':') >= 0 || sel.IndexOf('[') >= 0 || sel.IndexOf(']') >= 0) continue;
+                            string[] names;
+                            char[] combs;
+                            int spec;
+                            if (!ParseSelector(sel, out names, out combs, out spec)) continue;
+                            CssRule rule = new CssRule();
+                            rule.Names = names;
+                            rule.Combinators = combs;
+                            rule.Declarations = body;
+                            rule.Specificity = spec;
+                            rule.Order = _ruleOrder++;
+                            _rules.Add(rule);
                         }
                     }
                 }
                 catch { }
+            }
+
+            private static bool ParseSelector(string sel, out string[] namesOut, out char[] combsOut, out int specificity)
+            {
+                List<string> names = new List<string>();
+                List<char> combs = new List<char>();
+                specificity = 0;
+                int pos = 0;
+                char pending = ' ';
+                int len = sel.Length;
+                while (pos < len)
+                {
+                    while (pos < len && char.IsWhiteSpace(sel[pos])) pos++;
+                    if (pos >= len) break;
+                    if (sel[pos] == '>')
+                    {
+                        pending = '>';
+                        pos++;
+                        continue;
+                    }
+                    int start = pos;
+                    while (pos < len && !char.IsWhiteSpace(sel[pos]) && sel[pos] != '>') pos++;
+                    string compound = sel.Substring(start, pos - start);
+                    if (!ValidateCompound(compound)) { namesOut = null; combsOut = null; return false; }
+                    names.Add(compound);
+                    combs.Add(pending);
+                    pending = ' ';
+                    specificity += SpecificityOf(compound);
+                }
+                if (names.Count == 0) { namesOut = null; combsOut = null; return false; }
+                combs[0] = ' ';
+                namesOut = names.ToArray();
+                combsOut = combs.ToArray();
+                return true;
+            }
+
+            private static bool ValidateCompound(string compound)
+            {
+                if (compound.Length == 0) return false;
+                if (compound == "*") return true;
+                int i = 0;
+                if (compound[0] != '.' && compound[0] != '#')
+                {
+                    if (compound[0] == '*') i = 1;
+                    else
+                    {
+                        while (i < compound.Length && compound[i] != '.' && compound[i] != '#')
+                        {
+                            if (!IsIdentChar(compound[i])) return false;
+                            i++;
+                        }
+                    }
+                }
+                while (i < compound.Length)
+                {
+                    char kind = compound[i];
+                    if (kind != '.' && kind != '#') return false;
+                    i++;
+                    int start = i;
+                    while (i < compound.Length && compound[i] != '.' && compound[i] != '#')
+                    {
+                        if (!IsIdentChar(compound[i])) return false;
+                        i++;
+                    }
+                    if (i == start) return false;
+                }
+                return true;
+            }
+
+            private static bool IsIdentChar(char c)
+            {
+                return char.IsLetterOrDigit(c) || c == '-' || c == '_' || c > 127;
+            }
+
+            private static int SpecificityOf(string compound)
+            {
+                int spec = 0;
+                for (int i = 0; i < compound.Length; i++)
+                {
+                    char c = compound[i];
+                    if (c == '#') spec += 100;
+                    else if (c == '.') spec += 10;
+                    else if (i == 0 && c != '*') spec += 1;
+                }
+                return spec;
+            }
+
+            private static bool CompoundMatches(string compound, XmlElement el)
+            {
+                if (compound == "*") return true;
+                int i = 0;
+                if (compound[0] != '.' && compound[0] != '#')
+                {
+                    int start = i;
+                    if (compound[0] == '*') i = 1;
+                    else
+                    {
+                        while (i < compound.Length && compound[i] != '.' && compound[i] != '#') i++;
+                    }
+                    string tag = compound.Substring(start, i - start);
+                    if (tag.Length != 0 && tag != "*" && !NameIs(el, tag)) return false;
+                }
+                while (i < compound.Length)
+                {
+                    char kind = compound[i];
+                    i++;
+                    int start = i;
+                    while (i < compound.Length && compound[i] != '.' && compound[i] != '#') i++;
+                    string name = compound.Substring(start, i - start);
+                    if (name.Length == 0) return false;
+                    if (kind == '#')
+                    {
+                        if (!string.Equals(el.GetAttribute("id"), name, StringComparison.Ordinal)) return false;
+                    }
+                    else
+                    {
+                        string cls = el.GetAttribute("class");
+                        if (string.IsNullOrEmpty(cls)) return false;
+                        bool found = false;
+                        string[] classes = cls.Split(new char[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                        for (int k = 0; k < classes.Length; k++)
+                        {
+                            if (string.Equals(classes[k], name, StringComparison.Ordinal)) { found = true; break; }
+                        }
+                        if (!found) return false;
+                    }
+                }
+                return true;
+            }
+
+            private bool SelectorMatches(CssRule rule, XmlElement el)
+            {
+                int idx = rule.Names.Length - 1;
+                if (!CompoundMatches(rule.Names[idx], el)) return false;
+                XmlElement cur = el;
+                for (int i = idx - 1; i >= 0; i--)
+                {
+                    char comb = rule.Combinators[i + 1];
+                    XmlElement p;
+                    _parentOf.TryGetValue(cur, out p);
+                    if (comb == '>')
+                    {
+                        if (p == null || !CompoundMatches(rule.Names[i], p)) return false;
+                        cur = p;
+                    }
+                    else
+                    {
+                        bool found = false;
+                        while (p != null)
+                        {
+                            if (CompoundMatches(rule.Names[i], p)) { found = true; cur = p; break; }
+                            XmlElement up;
+                            _parentOf.TryGetValue(p, out up);
+                            p = up;
+                        }
+                        if (!found) return false;
+                    }
+                }
+                return true;
             }
 
             public Bitmap RenderRoot(XmlElement root, int size)
@@ -307,7 +490,7 @@ namespace DesktopTurntable
                         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
                         g.CompositingQuality = CompositingQuality.HighQuality;
                         g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-                        PaintState state = new PaintState();
+                        PaintState state = BuildState(root, new PaintState());
                         Affine rootTransform = ResolveTransform(root, baseTransform, state);
                         RenderChildren(g, root, state, rootTransform, 1);
                     }
@@ -345,6 +528,163 @@ namespace DesktopTurntable
                 }
             }
 
+            private static string GetHref(XmlElement el)
+            {
+                if (el.HasAttribute("href")) return el.GetAttribute("href");
+                string href = el.GetAttribute("href", "http://www.w3.org/1999/xlink");
+                if (!string.IsNullOrEmpty(href)) return href;
+                if (el.HasAttribute("xlink:href")) return el.GetAttribute("xlink:href");
+                return "";
+            }
+
+            private Affine MapViewBox(XmlElement el, float w, float h, Affine parent)
+            {
+                string vb = el.GetAttribute("viewBox");
+                if (!string.IsNullOrEmpty(vb))
+                {
+                    List<float> nums = ParseNumbers(vb);
+                    if (nums.Count >= 4 && nums[2] > 0f && nums[3] > 0f && w > 0f && h > 0f)
+                    {
+                        float sx = w / nums[2];
+                        float sy = h / nums[3];
+                        string par = el.GetAttribute("preserveAspectRatio");
+                        bool stretch = !string.IsNullOrEmpty(par) && par.Trim().StartsWith("none", StringComparison.OrdinalIgnoreCase);
+                        if (!stretch)
+                        {
+                            float sc = Math.Min(sx, sy);
+                            sx = sc; sy = sc;
+                        }
+                        float ox = -nums[0] * sx + (w - nums[2] * sx) * 0.5f;
+                        float oy = -nums[1] * sy + (h - nums[3] * sy) * 0.5f;
+                        return Affine.Multiply(parent, new Affine(sx, 0f, 0f, sy, ox, oy));
+                    }
+                }
+                return parent;
+            }
+
+            private void RenderImage(Graphics g, XmlElement el, PaintState state, Affine transform)
+            {
+                string href = GetHref(el);
+                if (string.IsNullOrEmpty(href) || !href.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) return;
+                int comma = href.IndexOf(',');
+                if (comma <= 5) return;
+                string meta = href.Substring(5, comma - 5);
+                string data = href.Substring(comma + 1);
+                bool base64 = meta.EndsWith(";base64", StringComparison.OrdinalIgnoreCase);
+                string mime = base64 ? meta.Substring(0, meta.Length - 7) : meta;
+                int semi = mime.IndexOf(';');
+                if (semi >= 0) mime = mime.Substring(0, semi);
+                mime = mime.Trim().ToLowerInvariant();
+                float x = 0f, y = 0f, w = 0f, h = 0f, tmp;
+                TryParseLength(el.GetAttribute("x"), _vbW, out x);
+                TryParseLength(el.GetAttribute("y"), _vbH, out y);
+                bool hasW = TryParseLength(el.GetAttribute("width"), _vbW, out tmp) && tmp > 0f; w = tmp;
+                bool hasH = TryParseLength(el.GetAttribute("height"), _vbH, out tmp) && tmp > 0f; h = tmp;
+                try
+                {
+                    if (mime == "image/svg+xml")
+                    {
+                        string svgText = base64 ? Encoding.UTF8.GetString(Convert.FromBase64String(data)) : Uri.UnescapeDataString(data);
+                        int targetSize = 256;
+                        if (hasW && w > 0f) targetSize = (int)Math.Round(w);
+                        else if (hasH && h > 0f) targetSize = (int)Math.Round(h);
+                        if (targetSize < 8) targetSize = 8;
+                        if (targetSize > 1024) targetSize = 1024;
+                        string err;
+                        using (Bitmap nested = SvgRenderer.Render(svgText, targetSize, out err))
+                        {
+                            if (nested == null) return;
+                            if (!hasW) w = hasH && h > 0f ? h * nested.Width / Math.Max(1, nested.Height) : nested.Width;
+                            if (!hasH) h = hasW ? w * nested.Height / Math.Max(1, nested.Width) : nested.Height;
+                            DrawEmbeddedImage(g, nested, state, transform, x, y, w, h, el);
+                        }
+                    }
+                    else
+                    {
+                        byte[] bytes = null;
+                        if (base64)
+                        {
+                            try { bytes = Convert.FromBase64String(data); }
+                            catch { bytes = Convert.FromBase64String(Uri.UnescapeDataString(data)); }
+                        }
+                        else
+                        {
+                            bytes = UrlDecodeBytes(data);
+                        }
+                        using (MemoryStream ms = new MemoryStream(bytes))
+                        using (Image img = Image.FromStream(ms))
+                        {
+                            if (!hasW) w = hasH && h > 0f ? h * img.Width / Math.Max(1, img.Height) : img.Width;
+                            if (!hasH) h = hasW ? w * img.Height / Math.Max(1, img.Width) : img.Height;
+                            DrawEmbeddedImage(g, img, state, transform, x, y, w, h, el);
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            private static byte[] UrlDecodeBytes(string s)
+            {
+                if (s.IndexOf('%') < 0) return Encoding.UTF8.GetBytes(s);
+                List<byte> bytes = new List<byte>();
+                for (int i = 0; i < s.Length; i++)
+                {
+                    if (s[i] == '%' && i + 2 < s.Length)
+                    {
+                        int hi = HexValue(s[i + 1]);
+                        int lo = HexValue(s[i + 2]);
+                        if (hi >= 0 && lo >= 0) { bytes.Add((byte)(hi * 16 + lo)); i += 2; continue; }
+                    }
+                    bytes.Add((byte)s[i]);
+                }
+                return bytes.ToArray();
+            }
+
+            private static int HexValue(char c)
+            {
+                if (c >= '0' && c <= '9') return c - '0';
+                if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+                if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+                return -1;
+            }
+
+            private void DrawEmbeddedImage(Graphics g, Image img, PaintState state, Affine transform, float x, float y, float w, float h, XmlElement el)
+            {
+                if (w <= 0f || h <= 0f) return;
+                RectangleF dest = new RectangleF(x, y, w, h);
+                string par = el.GetAttribute("preserveAspectRatio");
+                bool stretch = !string.IsNullOrEmpty(par) && par.Trim().StartsWith("none", StringComparison.OrdinalIgnoreCase);
+                if (!stretch)
+                {
+                    float sc = Math.Min(w / img.Width, h / img.Height);
+                    float dw = img.Width * sc;
+                    float dh = img.Height * sc;
+                    dest = new RectangleF(x + (w - dw) * 0.5f, y + (h - dh) * 0.5f, dw, dh);
+                }
+                GraphicsState saved = g.Save();
+                try
+                {
+                    g.Transform = new Matrix(transform.A, transform.B, transform.C, transform.D, transform.E, transform.F);
+                    ApplyClip(g, state);
+                    float alpha = Clamp01(state.Opacity);
+                    if (alpha >= 0.999f)
+                    {
+                        g.DrawImage(img, dest);
+                    }
+                    else
+                    {
+                        using (ImageAttributes ia = new ImageAttributes())
+                        {
+                            ColorMatrix cm = new ColorMatrix();
+                            cm.Matrix33 = alpha;
+                            ia.SetColorMatrix(cm);
+                            g.DrawImage(img, new PointF[] { new PointF(dest.Left, dest.Top), new PointF(dest.Right, dest.Top), new PointF(dest.Left, dest.Bottom) }, new RectangleF(0, 0, img.Width, img.Height), GraphicsUnit.Pixel, ia);
+                        }
+                    }
+                }
+                finally { g.Restore(saved); }
+            }
+
             private static bool IsNonRendering(XmlElement el)
             {
                 string n = el.LocalName;
@@ -375,18 +715,24 @@ namespace DesktopTurntable
                 }
                 if (tag == "svg")
                 {
-                    float x = 0f, y = 0f;
+                    float x = 0f, y = 0f, w = _vbW, h = _vbH, tmp;
                     TryParseLength(el.GetAttribute("x"), _vbW, out x);
                     TryParseLength(el.GetAttribute("y"), _vbH, out y);
-                    local = Affine.Multiply(local, Affine.Translate(x, y));
-                    RenderChildren(g, el, state, local, depth);
+                    if (TryParseLength(el.GetAttribute("width"), _vbW, out tmp) && tmp > 0f) w = tmp;
+                    if (TryParseLength(el.GetAttribute("height"), _vbH, out tmp) && tmp > 0f) h = tmp;
+                    Affine vp = Affine.Multiply(local, Affine.Translate(x, y));
+                    vp = MapViewBox(el, w, h, vp);
+                    RenderChildren(g, el, state, vp, depth);
+                    return;
+                }
+                if (tag == "image")
+                {
+                    RenderImage(g, el, state, local);
                     return;
                 }
                 if (tag == "use")
                 {
-                    string href = el.GetAttribute("href");
-                    if (string.IsNullOrEmpty(href)) href = el.GetAttribute("xlink:href");
-                    if (string.IsNullOrEmpty(href) && el.HasAttribute("xlink:href")) href = el.GetAttribute("xlink:href");
+                    string href = GetHref(el);
                     if (string.IsNullOrEmpty(href) || href.Length < 2 || href[0] != '#') return;
                     string id = href.Substring(1);
                     XmlElement target;
@@ -402,8 +748,14 @@ namespace DesktopTurntable
                         if (NameIs(target, "symbol"))
                         {
                             PaintState symState = BuildState(target, state);
-                            Affine symTransform = ResolveTransform(target, useTransform, symState);
-                            RenderChildren(g, target, symState, symTransform, depth + 1);
+                            float sw = _vbW, sh = _vbH, tmp;
+                            if (TryParseLength(el.GetAttribute("width"), _vbW, out tmp) && tmp > 0f) sw = tmp;
+                            else if (TryParseLength(target.GetAttribute("width"), _vbW, out tmp) && tmp > 0f) sw = tmp;
+                            if (TryParseLength(el.GetAttribute("height"), _vbH, out tmp) && tmp > 0f) sh = tmp;
+                            else if (TryParseLength(target.GetAttribute("height"), _vbH, out tmp) && tmp > 0f) sh = tmp;
+                            Affine view = MapViewBox(target, sw, sh, Affine.Multiply(local, Affine.Translate(ux, uy)));
+                            Affine symOwn = ResolveTransform(target, Affine.Identity, symState);
+                            RenderChildren(g, target, symState, Affine.Multiply(view, symOwn), depth + 1);
                         }
                         else
                         {
@@ -427,6 +779,7 @@ namespace DesktopTurntable
 
             private bool IsDisplayNone(XmlElement el, PaintState state)
             {
+                if (state != null && !state.Visible) return true;
                 string display = el.GetAttribute("display");
                 if (string.Equals(display, "none", StringComparison.OrdinalIgnoreCase)) return true;
                 string vis = el.GetAttribute("visibility");
@@ -445,26 +798,31 @@ namespace DesktopTurntable
             private PaintState BuildState(XmlElement el, PaintState parent)
             {
                 PaintState s = parent.Clone();
-                ApplyDeclarations(s, el.GetAttribute("style"));
-                string cls = el.GetAttribute("class");
-                if (!string.IsNullOrEmpty(cls))
+                ApplyDeclarations(s, el);
+                if (_rules.Count > 0)
                 {
-                    string[] names = cls.Split(new char[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
-                    for (int i = 0; i < names.Length; i++)
+                    List<CssRule> matched = null;
+                    for (int i = 0; i < _rules.Count; i++)
                     {
-                        string decl;
-                        if (_css.TryGetValue("class:" + names[i], out decl)) ApplyDeclarations(s, decl);
+                        if (SelectorMatches(_rules[i], el))
+                        {
+                            if (matched == null) matched = new List<CssRule>();
+                            matched.Add(_rules[i]);
+                        }
+                    }
+                    if (matched != null)
+                    {
+                        matched.Sort(delegate(CssRule a, CssRule b)
+                        {
+                            int c = a.Specificity.CompareTo(b.Specificity);
+                            if (c != 0) return c;
+                            return a.Order.CompareTo(b.Order);
+                        });
+                        for (int i = 0; i < matched.Count; i++) ApplyDeclarations(s, matched[i].Declarations);
                     }
                 }
-                string id = el.GetAttribute("id");
-                if (!string.IsNullOrEmpty(id))
-                {
-                    string decl;
-                    if (_css.TryGetValue("id:" + id, out decl)) ApplyDeclarations(s, decl);
-                }
-                string tagDecl;
-                if (_css.TryGetValue("tag:" + el.LocalName.ToLowerInvariant(), out tagDecl)) ApplyDeclarations(s, tagDecl);
-                ApplyDeclarations(s, el);
+                string style = el.GetAttribute("style");
+                if (!string.IsNullOrEmpty(style)) ApplyDeclarations(s, style);
                 return s;
             }
 
@@ -482,8 +840,10 @@ namespace DesktopTurntable
                 ApplyProperty(s, "stroke-linejoin", el.GetAttribute("stroke-linejoin"));
                 ApplyProperty(s, "stroke-dasharray", el.GetAttribute("stroke-dasharray"));
                 ApplyProperty(s, "stroke-dashoffset", el.GetAttribute("stroke-dashoffset"));
-                string style = el.GetAttribute("style");
-                if (!string.IsNullOrEmpty(style)) ApplyDeclarations(s, style);
+                ApplyProperty(s, "color", el.GetAttribute("color"));
+                ApplyProperty(s, "clip-path", el.GetAttribute("clip-path"));
+                ApplyProperty(s, "display", el.GetAttribute("display"));
+                ApplyProperty(s, "visibility", el.GetAttribute("visibility"));
             }
 
             private void ApplyDeclarations(PaintState s, string declarations)
@@ -529,7 +889,20 @@ namespace DesktopTurntable
                         s.StrokeOpacity = Clamp01(ParseFloatOr(value, s.StrokeOpacity));
                         break;
                     case "opacity":
-                        s.Opacity = Clamp01(ParseFloatOr(value, 1f));
+                        s.Opacity = Clamp01(s.Opacity * Clamp01(ParseFloatOr(value, 1f)));
+                        break;
+                    case "color":
+                        if (!string.Equals(value, "currentColor", StringComparison.OrdinalIgnoreCase)) s.Color = value;
+                        break;
+                    case "clip-path":
+                        s.ClipPath = string.Equals(value, "none", StringComparison.OrdinalIgnoreCase) ? null : value;
+                        break;
+                    case "display":
+                        if (string.Equals(value, "none", StringComparison.OrdinalIgnoreCase)) s.Visible = false;
+                        break;
+                    case "visibility":
+                        if (string.Equals(value, "hidden", StringComparison.OrdinalIgnoreCase) || string.Equals(value, "collapse", StringComparison.OrdinalIgnoreCase)) s.Visible = false;
+                        else if (string.Equals(value, "visible", StringComparison.OrdinalIgnoreCase)) s.Visible = true;
                         break;
                     case "fill-rule":
                         s.EvenOdd = string.Equals(value, "evenodd", StringComparison.OrdinalIgnoreCase);
@@ -680,22 +1053,23 @@ namespace DesktopTurntable
                 try
                 {
                     g.Transform = new Matrix(transform.A, transform.B, transform.C, transform.D, transform.E, transform.F);
+                    ApplyClip(g, state);
                     RectangleF bounds = path.GetBounds();
                     if (bounds.Width <= 0f && bounds.Height <= 0f) bounds = new RectangleF(bounds.X - 1f, bounds.Y - 1f, 2f, 2f);
                     float opacity = Clamp01(state.Opacity);
-                    string fill = state.Fill;
+                    string fill = ResolvePaint(state.Fill, state);
                     if (!string.IsNullOrEmpty(fill) && !IsNone(fill))
                     {
                         float alpha = Clamp01(state.FillOpacity * opacity);
                         if (alpha > 0.001f)
                         {
-                            using (Brush brush = CreateBrush(fill, bounds, alpha))
+                            using (Brush brush = CreateBrush(fill, bounds, alpha, state))
                             {
                                 if (brush != null) g.FillPath(brush, path);
                             }
                         }
                     }
-                    string stroke = state.Stroke;
+                    string stroke = ResolvePaint(state.Stroke, state);
                     if (!string.IsNullOrEmpty(stroke) && !IsNone(stroke) && state.StrokeWidth > 0f)
                     {
                         float alpha = Clamp01(state.StrokeOpacity * opacity);
@@ -741,9 +1115,114 @@ namespace DesktopTurntable
                 return string.Equals(paint.Trim(), "none", StringComparison.OrdinalIgnoreCase);
             }
 
-            private Brush CreateBrush(string paint, RectangleF bounds, float alpha)
+            private void ApplyClip(Graphics g, PaintState state)
             {
-                paint = paint.Trim();
+                if (string.IsNullOrEmpty(state.ClipPath)) return;
+                GraphicsPath clip = BuildClipPath(state.ClipPath);
+                if (clip == null) return;
+                try { g.SetClip(clip, CombineMode.Intersect); }
+                finally { clip.Dispose(); }
+            }
+
+            private GraphicsPath BuildClipPath(string clipRef)
+            {
+                string id = ExtractUrlId(clipRef);
+                if (id == null) return null;
+                XmlElement cp;
+                if (!_byId.TryGetValue(id, out cp) || !NameIs(cp, "clipPath")) return null;
+                GraphicsPath combined = new GraphicsPath();
+                string rule = cp.GetAttribute("clip-rule");
+                if (string.Equals(rule, "evenodd", StringComparison.OrdinalIgnoreCase)) combined.FillMode = FillMode.Alternate;
+                AddClipChildren(combined, cp, Affine.Identity, 0);
+                if (combined.PointCount == 0) { combined.Dispose(); return null; }
+                return combined;
+            }
+
+            private void AddClipChildren(GraphicsPath combined, XmlElement parent, Affine parentTransform, int depth)
+            {
+                if (depth > 16) return;
+                for (XmlNode n = parent.FirstChild; n != null; n = n.NextSibling)
+                {
+                    XmlElement child = n as XmlElement;
+                    if (child == null) continue;
+                    string tag = child.LocalName.ToLowerInvariant();
+                    if (tag == "title" || tag == "desc" || tag == "metadata") continue;
+                    Affine t = Affine.Multiply(parentTransform, ResolveTransform(child, Affine.Identity, new PaintState()));
+                    if (tag == "use")
+                    {
+                        string href = GetHref(child);
+                        if (string.IsNullOrEmpty(href) || href.Length < 2 || href[0] != '#') continue;
+                        XmlElement target;
+                        if (!_byId.TryGetValue(href.Substring(1), out target)) continue;
+                        if (NameIs(target, "clipPath")) continue;
+                        float ux = 0f, uy = 0f, tmp;
+                        TryParseLength(child.GetAttribute("x"), _vbW, out ux);
+                        TryParseLength(child.GetAttribute("y"), _vbH, out uy);
+                        Affine ut = Affine.Multiply(t, Affine.Translate(ux, uy));
+                        if (NameIs(target, "symbol"))
+                        {
+                            float sw = _vbW, sh = _vbH;
+                            if (TryParseLength(child.GetAttribute("width"), _vbW, out tmp) && tmp > 0f) sw = tmp;
+                            if (TryParseLength(child.GetAttribute("height"), _vbH, out tmp) && tmp > 0f) sh = tmp;
+                            ut = MapViewBox(target, sw, sh, ut);
+                            AddClipChildren(combined, target, ut, depth + 1);
+                        }
+                        else if (IsShapeTag(target.LocalName))
+                        {
+                            AddClipShape(combined, target, ut);
+                        }
+                        else
+                        {
+                            AddClipChildren(combined, target, ut, depth + 1);
+                        }
+                        continue;
+                    }
+                    if (tag == "g" || tag == "svg")
+                    {
+                        AddClipChildren(combined, child, t, depth + 1);
+                        continue;
+                    }
+                    if (IsShapeTag(child.LocalName))
+                    {
+                        AddClipShape(combined, child, t);
+                    }
+                }
+            }
+
+            private static bool IsShapeTag(string tag)
+            {
+                tag = tag.ToLowerInvariant();
+                return tag == "path" || tag == "rect" || tag == "circle" || tag == "ellipse" || tag == "polygon" || tag == "polyline" || tag == "line";
+            }
+
+            private void AddClipShape(GraphicsPath combined, XmlElement shapeEl, Affine transform)
+            {
+                string tag = shapeEl.LocalName.ToLowerInvariant();
+                GraphicsPath p = BuildShape(tag, shapeEl, new PaintState());
+                if (p == null) return;
+                try
+                {
+                    if (transform.A != 1f || transform.B != 0f || transform.C != 0f || transform.D != 1f || transform.E != 0f || transform.F != 0f)
+                    {
+                        using (Matrix m = new Matrix(transform.A, transform.B, transform.C, transform.D, transform.E, transform.F)) p.Transform(m);
+                    }
+                    combined.AddPath(p, false);
+                }
+                finally { p.Dispose(); }
+            }
+
+            private static string ResolvePaint(string paint, PaintState state)
+            {
+                if (string.IsNullOrEmpty(paint)) return paint;
+                string t = paint.Trim();
+                if (string.Equals(t, "currentColor", StringComparison.OrdinalIgnoreCase))
+                    return state != null && !string.IsNullOrEmpty(state.Color) ? state.Color : "#FFFFFF";
+                return t;
+            }
+
+            private Brush CreateBrush(string paint, RectangleF bounds, float alpha, PaintState state)
+            {
+                paint = ResolvePaint(paint, state);
                 if (paint.StartsWith("url(", StringComparison.OrdinalIgnoreCase))
                 {
                     string id = ExtractUrlId(paint);
@@ -752,13 +1231,21 @@ namespace DesktopTurntable
                         XmlElement grad;
                         if (_byId.TryGetValue(id, out grad))
                         {
-                            Brush b = CreateGradientBrush(grad, bounds, alpha, 0);
-                            if (b != null) return b;
-                            // Fall back to the first stop as a solid colour.
-                            Color c;
-                            if (TryGradientFallbackColor(grad, alpha, 0, out c)) return new SolidBrush(c);
+                            if (NameIs(grad, "linearGradient") || NameIs(grad, "radialGradient"))
+                            {
+                                _activeColor = state != null && !string.IsNullOrEmpty(state.Color) ? state.Color : "#FFFFFF";
+                                Brush b = CreateGradientBrush(grad, bounds, alpha, 0);
+                                if (b != null) return b;
+                                // Fall back to the first stop as a solid colour.
+                                Color c;
+                                if (TryGradientFallbackColor(grad, alpha, 0, out c)) return new SolidBrush(c);
+                            }
                         }
                     }
+                    string fallbackPaint = state != null && !string.IsNullOrEmpty(state.Color) ? state.Color : "#FFFFFF";
+                    Color fb;
+                    if (TryParseColor(fallbackPaint, out fb))
+                        return new SolidBrush(Color.FromArgb((int)Math.Round(fb.A * Clamp01(alpha)), fb.R, fb.G, fb.B));
                     return new SolidBrush(Color.FromArgb(0, 0, 0, 0));
                 }
                 Color color;
@@ -769,11 +1256,11 @@ namespace DesktopTurntable
 
             private Pen CreatePen(string paint, RectangleF bounds, PaintState state, float alpha)
             {
-                paint = paint.Trim();
+                paint = ResolvePaint(paint, state);
                 Brush brush = null;
                 if (paint.StartsWith("url(", StringComparison.OrdinalIgnoreCase))
                 {
-                    brush = CreateBrush(paint, bounds, 1f);
+                    brush = CreateBrush(paint, bounds, alpha, state);
                     if (brush != null)
                     {
                         Pen p = new Pen(brush, state.StrokeWidth);
@@ -792,6 +1279,13 @@ namespace DesktopTurntable
                 int end = paint.LastIndexOf(')');
                 if (start < 0 || end <= start) return null;
                 string inner = paint.Substring(start + 1, end - start - 1).Trim();
+                if (inner.Length >= 2)
+                {
+                    char first = inner[0];
+                    char last = inner[inner.Length - 1];
+                    if ((first == '\'' && last == '\'') || (first == '"' && last == '"'))
+                        inner = inner.Substring(1, inner.Length - 2).Trim();
+                }
                 if (inner.StartsWith("#")) inner = inner.Substring(1);
                 if (inner.Length == 0) return null;
                 int hash = inner.IndexOf('#');
@@ -805,9 +1299,7 @@ namespace DesktopTurntable
                 XmlElement current = grad;
                 for (int depth = 0; depth < 8; depth++)
                 {
-                    string href = current.GetAttribute("href");
-                    if (string.IsNullOrEmpty(href)) href = current.GetAttribute("xlink:href");
-                    if (string.IsNullOrEmpty(href) && current.HasAttribute("xlink:href")) href = current.GetAttribute("xlink:href");
+                    string href = GetHref(current);
                     if (string.IsNullOrEmpty(href) || href.Length < 2 || href[0] != '#') return current;
                     XmlElement parent;
                     if (!_byId.TryGetValue(href.Substring(1), out parent)) return current;
@@ -825,9 +1317,7 @@ namespace DesktopTurntable
                 CollectStops(grad, alpha, stops);
                 if (stops.Count == 0 && depth < 8)
                 {
-                    string href = grad.GetAttribute("href");
-                    if (string.IsNullOrEmpty(href)) href = grad.GetAttribute("xlink:href");
-                    if (string.IsNullOrEmpty(href) && grad.HasAttribute("xlink:href")) href = grad.GetAttribute("xlink:href");
+                    string href = GetHref(grad);
                     if (!string.IsNullOrEmpty(href) && href.Length >= 2 && href[0] == '#')
                     {
                         XmlElement parent;
@@ -876,6 +1366,8 @@ namespace DesktopTurntable
                     }
                     float attrOpacity = Clamp01(ParseFloatOr(stop.GetAttribute("stop-opacity"), 1f));
                     stopOpacity *= attrOpacity;
+                    if (!string.IsNullOrEmpty(colorText) && string.Equals(colorText.Trim(), "currentColor", StringComparison.OrdinalIgnoreCase))
+                        colorText = _activeColor;
                     Color color;
                     if (string.IsNullOrEmpty(colorText) || !TryParseColor(colorText, out color)) color = Color.Black;
                     float a = Clamp01(color.A / 255f * stopOpacity * alpha);
@@ -1472,7 +1964,7 @@ namespace DesktopTurntable
                     }
                     else if (upper == 'A')
                     {
-                        if (!ReadNumbers(5, a)) break;
+                        if (!ReadNumbers(3, a)) break;
                         bool largeArc, sweep;
                         if (!ReadBoolFlag(out largeArc)) break;
                         if (!ReadBoolFlag(out sweep)) break;

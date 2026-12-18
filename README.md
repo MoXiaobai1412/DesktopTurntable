@@ -7,7 +7,7 @@
 [![Windows 11](https://img.shields.io/badge/Windows-11-0078D4?logo=windows11&logoColor=white)](#)
 [![.NET Framework 4.8](https://img.shields.io/badge/.NET%20Framework-4.8-512BD4?logo=dotnet&logoColor=white)](#)
 [![C# 5.0](https://img.shields.io/badge/C%23-5.0-239120?logo=csharp&logoColor=white)](#)
-[![EXE 150 KB](https://img.shields.io/badge/EXE-150%20KB-22c55e)](#)
+[![EXE 167 KB](https://img.shields.io/badge/EXE-167%20KB-22c55e)](#)
 [![License MIT](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
 ![桌面转盘预览](docs/screenshots/preview.png)
@@ -26,9 +26,9 @@
 - **单层最多 3 层环，滚轮翻页**：本页 ≤ 8 项 1 环、≤ 24 项 2 环、超过则 3 环；放不下的项目用**鼠标滚轮 / PageUp / PageDown** 翻页。
 - **图标 + 名称**：每个图标下方显示名称（自动去掉 `.lnk`、`.url`、`.docx` 等扩展名，过长自动省略），悬停项高亮并显示完整名称。
 - **.url 快捷方式图标**：自动读取 `.url` 里的 `IconFile` / `IconIndex` 并显示对应程序图标，取不到时回退系统图标。
-- **自定义文件夹图标（SVG）**：右键桌面文件夹或文件夹快捷方式 →「更改图标」，粘贴一段 SVG 代码或选择 `.svg` 文件即可替换它（在转盘里的）展示图标；每个文件夹/快捷方式独立保存，可随时恢复默认。
+- **自定义文件夹图标（SVG）**：右键桌面文件夹或文件夹快捷方式 →「更改图标」，粘贴一段 SVG 代码或选择 `.svg` 文件；保存后**桌面上的实际图标和转盘里的图标会一起替换**，随时可「恢复默认图标」。窗口会在任务栏显示独立按钮。
 - **丝滑简约**：灰幕约 0.15 秒淡入，项目从文件夹图标中心由内环到外环依次扩散到位（约 0.32 秒缓出），随后保持静态简约画面。
-- **极轻量**：单文件 exe 约 **150 KB**，只依赖系统自带的 .NET Framework 4.8；空闲常驻内存约 **33 MB**，转盘只在按住期间显示，退出或退回上一层即释放相应图标位图。
+- **极轻量**：单文件 exe 约 **167 KB**，只依赖系统自带的 .NET Framework 4.8；空闲常驻内存约 **33 MB**，转盘只在按住期间显示，退出或退回上一层即释放相应图标位图。
 - **安全克制**：不安装驱动、不需要管理员权限、不联网、不上传数据；读取或启动失败只写本地日志并气泡提示，不崩溃。
 
 ## 📥 下载与运行
@@ -51,7 +51,7 @@
 4. 转盘打开后可用 **鼠标滚轮 / PageUp / PageDown** 翻页（每一层独立翻页）。
 5. **多层展开**：保持按住，把鼠标移到某个子文件夹或指向文件夹的快捷方式图标/名称上停住 **0.5 秒** → 以当前鼠标位置为圆心展开这个子文件夹；重复即可无限深入。把鼠标移到空白处停 **1 秒** → 退回上一层（恢复到离开时的页码），继续在空白处停 1 秒可继续退回；回到第 1 层后不会自动退出，仍需松开左键才会结束手势。
 6. 按下 0.5 秒之前移动鼠标（超过约 4 像素）或松开左键不会触发转盘，正常桌面操作不受影响。
-7. **更改图标**：右键桌面上的文件夹或文件夹快捷方式 → **更改图标**（Windows 11 默认右键菜单里在「显示更多选项」下）→ 在弹出的窗口里粘贴 SVG 代码或点「选择 SVG 文件…」→「保存」。再次打开可修改或「恢复默认图标」。
+7. **更改图标**：右键桌面上的文件夹或文件夹快捷方式 → **更改图标**（Windows 11 默认右键菜单里在「显示更多选项」下）→ 在弹出的窗口里粘贴 SVG 代码或点「选择 SVG 文件…」→「保存」。保存后桌面上显示的图标和转盘里的图标都会换成新图标；窗口会在任务栏显示单独按钮并自动切到前台。文件夹的桌面图标会被资源管理器缓存，保存/恢复后程序会询问是否立即重启资源管理器刷新（会关闭已打开的文件夹窗口）；快捷方式图标会立刻更新。再次打开可修改或「恢复默认图标」（同时还原桌面图标）。
 
 | 操作 | 效果 |
 | --- | --- |
@@ -63,7 +63,7 @@
 | Esc / 右键 | 退出，不启动 |
 | 滚轮 / PageUp / PageDown | 当前层上一页 / 下一页 |
 | 转盘打开前移动或松开 | 取消触发，按普通桌面操作处理 |
-| 右键文件夹 / 文件夹快捷方式 → 更改图标 | 用 SVG 代码或 SVG 文件自定义展示图标 |
+| 右键文件夹 / 文件夹快捷方式 → 更改图标 | 用 SVG 代码或 SVG 文件自定义桌面图标与转盘图标 |
 
 ### 展开动效
 
@@ -92,11 +92,16 @@
 
 ## 🖼 自定义图标（SVG）
 
-- 入口：右键桌面文件夹或文件夹快捷方式 →「更改图标」。仅对文件夹或目标为文件夹的快捷方式显示有效结果（其他对象会提示不支持）。
+- 入口：右键桌面文件夹或文件夹快捷方式 →「更改图标」。仅对文件夹或目标为文件夹的快捷方式显示有效结果（其他对象会提示不支持）。编辑窗口固定显示在任务栏（独立按钮）并在打开时自动切到前台。
 - 方式一：直接粘贴 SVG 代码（`<svg …>…</svg>`）；方式二：点「选择 SVG 文件…」载入 `.svg` 文件（≤ 800 KB）。窗口内实时预览。
+- 保存时会同时做三件事：① 保存 SVG 供转盘渲染；② 生成包含 16 / 20 / 24 / 32 / 40 / 48 / 64 / 128 / 256 px 九种尺寸的 `.ico`；③ 应用到真实桌面图标：
+  - **真实文件夹**：在其 `desktop.ini` 的 `[.ShellClassInfo]` 中写入 `IconResource=<图标路径>,0`（保留其余条目），并给文件夹加上「只读」属性——这是资源管理器识别自定义文件夹图标所必需的；`desktop.ini` 按隐藏 + 系统 + 存档属性保存。写入后会轻微触碰该文件夹以让资源管理器重新读取 `desktop.ini`。
+  - **文件夹快捷方式 (.lnk)**：改写该 `.lnk` 的图标位置（`IShellLinkW.SetIconLocation` 指向生成的 `.ico`），不会改动目标文件夹本身。
+  - 最后通过 `SHChangeNotify` 通知外壳刷新。实测资源管理器**不会**因外部修改 `desktop.ini` 而立即刷新文件夹桌面图标（通知、F5、刷新桌面消息均无效），因此保存/恢复文件夹图标后，窗口会询问是否立即重启 `explorer.exe` 让新图标马上生效；选「否」则会在下次登录/资源管理器重启后生效。快捷方式图标会立即刷新。
+- 恢复默认图标：还原应用前的状态——文件夹恢复原来的 `desktop.ini`（若原本没有则删除）与原始文件夹属性；快捷方式恢复原来的图标位置；同时删除生成的 `.ico` 与 SVG。
 - 图标独立保存：真实文件夹按文件夹路径保存；通过快捷方式修改时按快捷方式（`.lnk`）路径单独保存，不改动目标文件夹本身。
-- 存储位置：`%LOCALAPPDATA%` + `DesktopTurntable\icons\<SHA1(路径)>.svg`（纯文本，可手动删除，等同于恢复默认）。
-- 渲染为内置的轻量 SVG 光栅化器（无第三方库，离线运行）：支持常见形状（path / rect / circle / ellipse / line / polyline / polygon）、分组与 `use`、`transform`、填充/描边/透明度/虚线、线性/径向渐变、`style` 属性与简单 CSS 选择器；**不支持** `<text>` 文字、滤镜、蒙版、裁剪、动画、外部图片引用。SVG 在 8–256 px 下按正方形渲染，透明背景。
+- 存储位置：`%LOCALAPPDATA%` + `DesktopTurntable\icons\<SHA1(路径)>.svg`、同哈希的 `.ico`，以及保存原图标状态的 `.restore` / `.desktop.ini` 备份文件。直接删除这些文件不会自动还原桌面图标，请使用窗口里的「恢复默认图标」。
+- 渲染为内置的轻量 SVG 光栅化器（无第三方库，离线运行）：支持常见形状（path / rect / circle / ellipse / line / polyline / polygon，含紧凑 arc 参数）、`<g>` 分组、`<use>`/`<symbol>`、嵌套 `<svg>` 的 `viewBox`、`transform`、填充/描边/透明度/虚线/`fill-rule=evenodd`、线性/径向渐变（`url(#id)` 与 `url('#id')`）、`style` 属性与 `<style>` CSS（标签/类/ID 复合选择器、后代与 `>` 子选择器，按 specificity 覆盖 presentation 属性）、`clip-path`、`<image>` 的 `data:` 内嵌图片（位图与 SVG）、以及 `currentColor`。为了在深色转盘里可见，**未指定 `fill` 或使用 `currentColor` 的图形会以浅色（默认白色）渲染**，设置 `color` 属性可改变 `currentColor`。**不支持** `<text>` 文字、滤镜、`mask`、`pattern`、动画、外部图片/字体引用；无法识别的填充会回退为当前颜色而不是消失。SVG 在 8–256 px 下按正方形渲染，透明背景。
 - 修改或删除 SVG 后无需重启程序：下次展开转盘（或重新加载该页）时重新读取并渲染。
 
 ## 🧰 托盘菜单与右键菜单
@@ -158,8 +163,9 @@ DesktopTurntable/
 │  ├─ FolderLoader.cs           目录枚举/排序、名称去扩展名、.url 图标解析、自定义图标优先、系统 JUMBO 图标与精灵缓存
 │  ├─ WheelForm.cs              GDI+ 渲染：灰幕、引导环、精灵、展开动画、多层切换、悬停高亮、标题/提示胶囊
 │  ├─ SvgRenderer.cs            纯 C# 轻量 SVG 光栅化器
-│  ├─ CustomIcons.cs            自定义 SVG 图标的存取与缓存（%LOCALAPPDATA%\DesktopTurntable\icons）
-│  ├─ IconDialog.cs             「更改图标」窗口：SVG 代码粘贴/文件选择/预览/保存/恢复默认
+│  ├─ CustomIcons.cs            自定义 SVG 图标的存取（%LOCALAPPDATA%\DesktopTurntable\icons）
+│  ├─ DesktopIconApplier.cs     生成多尺寸 .ico 并应用到真实桌面图标（desktop.ini / .lnk），支持备份与恢复
+│  ├─ IconDialog.cs             「更改图标」窗口：SVG 代码粘贴/文件选择/预览/保存/恢复默认，任务栏可见
 │  ├─ ShellIntegration.cs       写入 HKCU 文件夹与 .lnk 的「更改图标」上下文菜单
 │  ├─ Native.cs                 Win32 P/Invoke、ExtractIconEx、COM 图像列表接口、结构体
 │  ├─ AppLog.cs / AppSettings.cs 日志与注册表设置
@@ -176,7 +182,9 @@ DesktopTurntable/
 | `tests\LayoutTests.cs` | 798 | 环数阈值、槽位分配、中心/四角/四边可见容量、不越界、命中测试、标题/提示避让、精灵尺寸 |
 | `tests\GestureTests.cs`（`/define:TESTHOOKS`） | 102 | 0.5 秒阈值、中心/角落容量、悬停高亮、鼠标移动/抬起放行与按键状态、拖到图标启动、原地/空白/右键/Esc 取消、滚轮/PgUp/PgDn 翻页、提前移动/释放取消、禁用开关、空文件夹、跨页启动、多层：悬停子文件夹/文件夹快捷方式 0.5 秒在鼠标位置展开、空白 1 秒退回、层内翻页、深层启动、层级栈清理 |
 | `tests\FeatureTests.cs` | 31 | SVG 渲染（矩形/圆/透明底/非法 XML/文件）、自定义图标存取与覆盖系统图标、名称去扩展名、.url 图标解析与回退 |
+| `tests\SvgTests.cs` | 27 | 根元素 fill/style 继承、currentColor 与 `color`、默认浅色填充、紧凑 arc 参数与后续子路径、CSS 优先级/后代/子选择器、带引号的渐变 url、symbol/use viewBox、clip-path、evenodd、嵌套 svg、data URI 图片、渐变缺失回退 |
 | `tests\ShortcutTests.cs` | 6 | 文件夹快捷方式解析、文件快捷方式返回 null、失效/链式快捷方式 |
+| `tests\DesktopIconTests.cs` | 60 | 多尺寸 ICO 结构、文件夹 desktop.ini 写入/替换/保留其余条目、只读属性、文件夹触碰刷新、原文件备份还原、快捷方式图标位置写入/恢复、重复应用只保留一份 IconResource、非法目标拒绝 |
 | `tests\VisualHarness.cs` | 截图 | 离屏反射绘制 2560×1600@150%、1920×1080@100%、角落、贴边、多页、加载/错误/空状态与展开动画帧 |
 | `tests\LoadProbe.cs` / `ShortcutProbe.cs` / `TestTool.cs` | — | 加载耗时探针、桌面快捷方式解析、桌面列表视图只读诊断/截图 |
 
@@ -191,9 +199,17 @@ $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 & $csc /nologo /target:exe /optimize+ /debug- /out:tests\bin\FeatureTests.exe /reference:System.dll /reference:System.Drawing.dll /reference:System.Xml.dll src\Native.cs src\AppLog.cs src\WheelLayout.cs src\FolderLoader.cs src\CustomIcons.cs src\SvgRenderer.cs tests\FeatureTests.cs
 .\tests\bin\FeatureTests.exe
 
+# SVG 渲染器测试
+& $csc /nologo /target:exe /optimize+ /out:tests\bin\SvgTests.exe /reference:System.Drawing.dll /reference:System.Xml.dll src\SvgRenderer.cs tests\SvgTests.cs
+.\tests\bin\SvgTests.exe
+
 # 快捷方式规则测试
 & $csc /nologo /target:exe /optimize+ /out:tests\bin\ShortcutTests.exe /reference:System.dll /reference:System.Core.dll src\ShortcutResolver.cs tests\ShortcutTests.cs
 .\tests\bin\ShortcutTests.exe
+
+# 桌面图标应用/恢复测试（只在系统临时目录操作，不触碰真实桌面）
+& $csc /nologo /target:exe /optimize+ /debug- /out:tests\bin\DesktopIconTests.exe /reference:System.dll /reference:System.Drawing.dll /reference:System.Xml.dll src\Native.cs src\AppLog.cs src\CustomIcons.cs src\SvgRenderer.cs src\ShortcutResolver.cs src\DesktopIconApplier.cs tests\DesktopIconTests.cs
+.\tests\bin\DesktopIconTests.exe
 
 # 手势与多层测试（会短暂在真实屏幕显示灰色覆盖层，但不安装真实钩子；建议空闲时运行）
 & $csc /nologo /target:exe /optimize+ /debug- /win32manifest:src\app.manifest /define:TESTHOOKS /out:tests\bin\GestureTests.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Xml.dll src\Native.cs src\AppLog.cs src\DesktopListView.cs src\ShortcutResolver.cs src\CustomIcons.cs src\SvgRenderer.cs src\WheelLayout.cs src\FolderLoader.cs src\WheelForm.cs src\WheelController.cs tests\GestureTests.cs
@@ -204,7 +220,7 @@ $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 
 ## 🔒 隐私
 
-程序不联网、不上传任何数据；不读取文件内容，只枚举项目名称/图标，读取 .url 的 IconFile 指向与文件夹快捷方式目标并按需启动；仅在本机注册表保存「是否启用」「开机自启」两个设置，以及当前用户下的「更改图标」右键菜单；自定义图标保存在本地 `%LOCALAPPDATA%\DesktopTurntable\icons`；日志只写在 `%LOCALAPPDATA%\DesktopTurntable\log.txt`（设置环境变量 `DESKTOP_TURNTABLE_DEBUG=1` 时才会写入调试日志）。
+程序不联网、不上传任何数据；不读取文件内容，只枚举项目名称/图标，读取 .url 的 IconFile 指向与文件夹快捷方式目标并按需启动；仅在本机注册表保存「是否启用」「开机自启」两个设置，以及当前用户下的「更改图标」右键菜单；自定义图标保存在本地 `%LOCALAPPDATA%\DesktopTurntable\icons`；仅在你点击「保存/恢复默认图标」时会改动对应文件夹的 `desktop.ini`（及只读属性）或对应 `.lnk` 的图标位置；日志只写在 `%LOCALAPPDATA%\DesktopTurntable\log.txt`（设置环境变量 `DESKTOP_TURNTABLE_DEBUG=1` 时才会写入调试日志）。
 
 ## 📄 License
 
