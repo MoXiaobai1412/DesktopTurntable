@@ -7,8 +7,18 @@ namespace DesktopTurntable
     internal static class Program
     {
         [STAThread]
-        private static void Main()
+        private static void Main(string[] args)
         {
+            if (args != null && args.Length >= 2 && string.Equals(args[0], "--change-icon", StringComparison.OrdinalIgnoreCase))
+            {
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                IconDialog.ShowForPath(args[1]);
+                return;
+            }
+
+            ShellIntegration.Register();
+
             bool createdNew;
             using (Mutex mutex = new Mutex(true, "Local\\DesktopTurntable.SingleInstance", out createdNew))
             {

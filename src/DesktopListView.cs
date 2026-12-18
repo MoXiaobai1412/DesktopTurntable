@@ -67,7 +67,18 @@ namespace DesktopTurntable
         /// </summary>
         public static bool TryGetFolderAtPoint(Native.POINT screenPoint, out string folderPath, out Native.POINT iconCenter)
         {
+            string sourcePath;
+            return TryGetFolderAtPoint(screenPoint, out folderPath, out iconCenter, out sourcePath);
+        }
+
+        /// <summary>
+        /// Same lookup, also returning the desktop entry that was actually clicked (the directory
+        /// itself, or the .lnk shortcut path when the folder came from a shortcut).
+        /// </summary>
+        public static bool TryGetFolderAtPoint(Native.POINT screenPoint, out string folderPath, out Native.POINT iconCenter, out string sourcePath)
+        {
             folderPath = null;
+            sourcePath = null;
             iconCenter = screenPoint;
             LastError = null;
             IntPtr lv = Find();
@@ -85,7 +96,7 @@ namespace DesktopTurntable
                     if ((flags & Native.LVHT_ONITEM) == 0) { LastError = "flags=" + flags; return false; }
                     string name = remote.GetItemText(item);
                     if (string.IsNullOrEmpty(name)) { LastError = "text item=" + item; return false; }
-                    bool ok = TryResolveDesktopFolder(name, out folderPath);
+                    bool ok = TryResolveDesktopFolder(name, out folderPath, out sourcePath);
                     if (!ok) { LastError = "resolve name=" + name; return false; }
                     Native.POINT center;
                     if (remote.GetItemIconCenter(item, out center)) iconCenter = center;
@@ -101,7 +112,14 @@ namespace DesktopTurntable
 
         public static bool TryResolveDesktopFolder(string displayName, out string folderPath)
         {
+            string sourcePath;
+            return TryResolveDesktopFolder(displayName, out folderPath, out sourcePath);
+        }
+
+        public static bool TryResolveDesktopFolder(string displayName, out string folderPath, out string sourcePath)
+        {
             folderPath = null;
+            sourcePath = null;
             if (string.IsNullOrEmpty(displayName)) return false;
             if (displayName.IndexOfAny(Path.GetInvalidPathChars()) >= 0) return false;
             if (displayName.IndexOfAny(new char[] { '\\', '/', ':', '*', '?', '"', '<', '>', '|' }) >= 0) return false;
@@ -116,36 +134,39 @@ namespace DesktopTurntable
             }
 
             string candidate = CombineIfDir(userDesktop, displayName);
-            if (candidate != null) { folderPath = candidate; return true; }
+            if (candidate != null) { folderPath = candidate; sourcePath = candidate; return true; }
             candidate = CombineIfDir(publicDesktop, displayName);
-            if (candidate != null) { folderPath = candidate; return true; }
-            // Desktop shortcuts (.lnk) count too: a folder shortcut expands its target folder,
-            // and a shortcut to a file expands the folder that contains that file.
-            candidate = CombineShortcut(userDesktop, displayName);
-            if (candidate != null) { folderPath = candidate; return true; }
-            candidate = CombineShortcut(publicDesktop, displayName);
-            if (candidate != null) { folderPath = candidate; return true; }
+            if (candidate != null) { folderPath = candidate; sourcePath = candidate; return true; }
+            // Desktop shortcuts (.lnk) count too, but only when the shortcut targets a folder.
+            string link;
+            candidate = CombineShortcut(userDesktop, displayName, out link);
+            if (candidate != null) { folderPath = candidate; sourcePath = link; return true; }
+            candidate = CombineShortcut(publicDesktop, displayName, out link);
+            if (candidate != null) { folderPath = candidate; sourcePath = link; return true; }
             return false;
         }
 
-        private static string CombineShortcut(string desktopDir, string displayName)
+        private static string CombineShortcut(string desktopDir, string displayName, out string link)
         {
+            link = null;
             if (string.IsNullOrEmpty(desktopDir)) return null;
             try
             {
-                string link = null;
+                string found = null;
                 if (displayName.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase))
                 {
                     string direct = Path.Combine(desktopDir, displayName);
-                    if (File.Exists(direct)) link = direct;
+                    if (File.Exists(direct)) found = direct;
                 }
-                if (link == null)
+                if (found == null)
                 {
                     string withExt = Path.Combine(desktopDir, displayName + ".lnk");
-                    if (File.Exists(withExt)) link = withExt;
+                    if (File.Exists(withExt)) found = withExt;
                 }
-                if (link == null) return null;
-                return ShortcutResolver.ResolveFolder(link);
+                if (found == null) return null;
+                string folder = ShortcutResolver.ResolveFolder(found);
+                if (folder != null) link = found;
+                return folder;
             }
             catch
             {

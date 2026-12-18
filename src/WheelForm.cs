@@ -112,6 +112,7 @@ namespace DesktopTurntable
 
         public WheelLayout CurrentLayout { get { return _layout; } }
         public LoadedPage Page { get { return _page; } }
+        public OverlayState State { get { return _state; } }
 
         public void ShowOverlay(Rectangle monitorBounds, float dpiScale, string folderName, float centerX, float centerY)
         {
@@ -131,11 +132,72 @@ namespace DesktopTurntable
             _veilStartTick = Environment.TickCount;
             Opacity = 0.0;
 
+            ApplyMonitor(monitorBounds);
+            Invalidate();
+        }
+
+        /// <summary>
+        /// Switches the visible wheel to a child folder that was opened at the cursor position.
+        /// The overlay stays visible; the parent level is simply no longer painted (the gray veil
+        /// covers it). The new level starts in the loading state and reveals its items on load.
+        /// </summary>
+        public void ShowChildLevel(Rectangle monitorBounds, float dpiScale, string folderName, float centerX, float centerY)
+        {
+            _monitorBounds = monitorBounds;
+            _dpi = dpiScale <= 0f ? 1f : dpiScale;
+            _folderName = folderName ?? "";
+            _centerX = centerX;
+            _centerY = centerY;
+            _state = OverlayState.Loading;
+            _catalog = null;
+            _page = null;
+            _layout = null;
+            _pageIndex = 0;
+            _hoverIndex = -1;
+            _animating = false;
+            _animT = 1f;
+            _veilStartTick = 0;
+            if (Opacity != TargetOpacity) Opacity = TargetOpacity;
+
+            ApplyMonitor(monitorBounds);
+            Invalidate();
+        }
+
+        /// <summary>
+        /// Restores a parent level after the blank-area dwell popped a child. No reveal animation:
+        /// the parent page appears immediately at its original center.
+        /// </summary>
+        public void RestoreLevel(Rectangle monitorBounds, float dpiScale, string folderName, float centerX, float centerY, FolderCatalog catalog, LoadedPage page, int pageIndex)
+        {
+            _monitorBounds = monitorBounds;
+            _dpi = dpiScale <= 0f ? 1f : dpiScale;
+            _folderName = folderName ?? "";
+            _centerX = centerX;
+            _centerY = centerY;
+            _catalog = catalog;
+            _page = page;
+            _pageIndex = pageIndex;
+            _hoverIndex = -1;
+            Rectangle bounds = new Rectangle(0, 0, Math.Max(1, monitorBounds.Width), Math.Max(1, monitorBounds.Height));
+            int itemCount = page == null ? 0 : page.Items.Count;
+            _layout = WheelLayout.Build(bounds, _dpi, _centerX, _centerY, itemCount, pageIndex, catalog == null ? 0 : catalog.PageCount, catalog == null ? 0 : catalog.TotalCount);
+            if (catalog != null && catalog.TotalCount == 0) _state = OverlayState.Empty;
+            else _state = OverlayState.Ready;
+            _animating = false;
+            _animT = 1f;
+            _veilStartTick = 0;
+            if (Opacity != TargetOpacity) Opacity = TargetOpacity;
+
+            ApplyMonitor(monitorBounds);
+            Invalidate();
+        }
+
+        private void ApplyMonitor(Rectangle monitorBounds)
+        {
             Prepare();
             Bounds = monitorBounds;
             if (!Visible) Show();
             Native.SetWindowPos(Handle, Native.HWND_TOPMOST, monitorBounds.Left, monitorBounds.Top, monitorBounds.Width, monitorBounds.Height, Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
-            Invalidate();
         }
 
         public void HideOverlay()
@@ -154,6 +216,11 @@ namespace DesktopTurntable
 
         public void SetPageData(FolderCatalog catalog, LoadedPage page, int pageIndex)
         {
+            SetPageData(catalog, page, pageIndex, true);
+        }
+
+        public void SetPageData(FolderCatalog catalog, LoadedPage page, int pageIndex, bool animate)
+        {
             _catalog = catalog;
             _page = page;
             _pageIndex = pageIndex;
@@ -164,9 +231,8 @@ namespace DesktopTurntable
             if (catalog != null && catalog.TotalCount == 0) _state = OverlayState.Empty;
             else _state = OverlayState.Ready;
             _animStartTick = Environment.TickCount;
-            _animT = 0f;
-            _animating = _state == OverlayState.Ready && _layout != null && _layout.Items.Count > 0;
-            if (!_animating) _animT = 1f;
+            _animating = animate && _state == OverlayState.Ready && _layout != null && _layout.Items.Count > 0;
+            _animT = _animating ? 0f : 1f;
             Invalidate();
         }
 

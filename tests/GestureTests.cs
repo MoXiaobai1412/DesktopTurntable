@@ -1,6 +1,7 @@
 using System;
 using System.Drawing;
 using System.IO;
+using System.Reflection;
 using System.Threading;
 using System.Windows.Forms;
 using DesktopTurntable;
@@ -13,6 +14,10 @@ internal static class GestureTests
     private static string _many;
     private static string _empty;
     private static string _lastErrorText;
+    private static int _hoverCursorX;
+    private static int _hoverCursorY;
+    private static string _lastHoverPath;
+    private static string _nestedRoot;
 
     [STAThread]
     private static int Main(string[] args)
@@ -59,6 +64,7 @@ internal static class GestureTests
             Scenario_EarlyRelease_CancelsPress();
             Scenario_Disabled_IgnoresPress();
             Scenario_CenterFollowsFolderIcon_AndCornerCapacity();
+            Scenario_MultiLevel_Dwell_Pop_And_Pages();
             Scenario_EmptyFolder_EntersAndCancels();
         }
         catch (Exception ex)
@@ -70,6 +76,7 @@ internal static class GestureTests
         {
             try { ReleaseButton(); } catch { }
             try { _c.Dispose(); } catch { }
+            try { if (!string.IsNullOrEmpty(_nestedRoot) && Directory.Exists(_nestedRoot)) Directory.Delete(_nestedRoot, true); } catch { }
         }
 
         Console.WriteLine("Passed: " + _pass + ", Failed: " + _fail);
@@ -179,6 +186,75 @@ internal static class GestureTests
             if (_c.TestActive) _c.TestKey(Native.WM_KEYDOWN, Native.VK_ESCAPE);
         });
         WaitFor(IsIdle, 1500);
+    }
+
+    private static void MakeLink(string lnkPath, string targetPath)
+    {
+        Type shellType = Type.GetTypeFromProgID("WScript.Shell");
+        object shell = Activator.CreateInstance(shellType);
+        object shortcut = shellType.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, new object[] { lnkPath });
+        Type sc = shortcut.GetType();
+        sc.InvokeMember("TargetPath", BindingFlags.SetProperty, null, shortcut, new object[] { targetPath });
+        sc.InvokeMember("Save", BindingFlags.InvokeMethod, null, shortcut, null);
+    }
+
+    private static void MoveTo(int x, int y)
+    {
+        OnWheel(delegate
+        {
+            _c.TestSetCursor(x, y);
+            _c.TestMouse(Native.WM_MOUSEMOVE, x, y, 0);
+        });
+    }
+
+    private static bool HoverItemByPath(string path)
+    {
+        bool ok = OnWheel(delegate
+        {
+            WheelForm f = _c.TestForm;
+            WheelLayout l = f.CurrentLayout;
+            LoadedPage p = f.Page;
+            if (l == null || p == null) return false;
+            for (int i = 0; i < l.Items.Count; i++)
+            {
+                PlacedItem it = l.Items[i];
+                int idx = it.ItemIndex;
+                if (idx < 0 || idx >= p.Items.Count) continue;
+                if (string.Equals(p.Items[idx].FullPath, path, StringComparison.OrdinalIgnoreCase))
+                {
+                    _hoverCursorX = (int)Math.Round(it.X);
+                    _hoverCursorY = (int)Math.Round(it.Y);
+                    _c.TestSetCursor(_hoverCursorX, _hoverCursorY);
+                    _c.TestMouse(Native.WM_MOUSEMOVE, _hoverCursorX, _hoverCursorY, 0);
+                    return _c.TestHover == i;
+                }
+            }
+            return false;
+        });
+        return ok;
+    }
+
+    private static bool HoverItemByIndex(int layoutIndex)
+    {
+        string path = null;
+        bool ok = OnWheel(delegate
+        {
+            WheelForm f = _c.TestForm;
+            WheelLayout l = f.CurrentLayout;
+            LoadedPage p = f.Page;
+            if (l == null || p == null || layoutIndex < 0 || layoutIndex >= l.Items.Count) return false;
+            PlacedItem it = l.Items[layoutIndex];
+            int idx = it.ItemIndex;
+            if (idx < 0 || idx >= p.Items.Count) return false;
+            path = p.Items[idx].FullPath;
+            _hoverCursorX = (int)Math.Round(it.X);
+            _hoverCursorY = (int)Math.Round(it.Y);
+            _c.TestSetCursor(_hoverCursorX, _hoverCursorY);
+            _c.TestMouse(Native.WM_MOUSEMOVE, _hoverCursorX, _hoverCursorY, 0);
+            return _c.TestHover == layoutIndex;
+        });
+        _lastHoverPath = path;
+        return ok;
     }
 
     // ----- scenarios -----
@@ -555,6 +631,149 @@ internal static class GestureTests
             }
             OnWheel(delegate { _c.TestFolderPath = _many; });
         }
+    }
+
+    private static void Scenario_MultiLevel_Dwell_Pop_And_Pages()
+    {
+        Console.WriteLine("[Scenario] multi-level: dwell 0.5s expand at cursor, blank 1s pop, pages per level");
+        int launchedBefore = _c.TestLaunchCount;
+        string root = Path.Combine(Path.GetTempPath(), "DesktopTurntableNested_" + Guid.NewGuid().ToString("N"));
+        _nestedRoot = root;
+        string inner = Path.Combine(root, "inner");
+        Directory.CreateDirectory(inner);
+        for (int i = 1; i <= 60; i++)
+        {
+            File.WriteAllText(Path.Combine(inner, "文件" + i.ToString("00") + ".txt"), "x");
+        }
+        string topFile = Path.Combine(root, "top.txt");
+        File.WriteAllText(topFile, "x");
+        string innerLink = Path.Combine(root, "innerlink.lnk");
+        string fileLink = Path.Combine(root, "filelink.lnk");
+        MakeLink(innerLink, inner);
+        MakeLink(fileLink, topFile);
+
+        OnWheel(delegate
+        {
+            _c.TestFolderPath = root;
+            _c.TestSourcePath = null;
+            _c.TestCenterX = 1280;
+            _c.TestCenterY = 800;
+        });
+        StartWheelAndWaitLoaded(1280, 800);
+        if (!OnWheel(delegate { return _c.TestActive; })) return;
+
+        int rootItems = OnWheel(delegate { return _c.TestForm.CurrentLayout.Items.Count; });
+        Check(rootItems == 4, "nested fixture root shows 4 entries (got " + rootItems + ")");
+
+        // A shortcut to a file must NOT expand.
+        Check(HoverItemByPath(fileLink), "hover file shortcut");
+        Thread.Sleep(800);
+        Check(OnWheel(delegate { return _c.TestActive && _c.TestDepth == 0; }), "shortcut to a file does not expand after 0.8s");
+
+        // Hovering a folder for >0.5s expands it at the cursor position.
+        Check(HoverItemByPath(inner), "hover inner folder");
+        int t0 = Environment.TickCount;
+        bool expanded = WaitFor(delegate
+        {
+            return OnWheel(delegate
+            {
+                WheelForm f = _c.TestForm;
+                return _c.TestActive && _c.TestDepth == 1 && f.State == OverlayState.Ready
+                    && f.Page != null && f.CurrentLayout != null
+                    && string.Equals(_c.TestCurrentFolderPath, inner, StringComparison.OrdinalIgnoreCase);
+            });
+        }, 6000);
+        int expandMs = unchecked(Environment.TickCount - t0);
+        Check(expanded, "hovering a folder 0.5s expands it (depth=1, took " + expandMs + " ms)");
+        if (!expanded) { ForceCancel(); return; }
+        Check(expandMs >= 400 && expandMs < 2500, "folder expansion happens after about 0.5s dwell (" + expandMs + " ms)");
+
+        float ccx = OnWheel(delegate { return _c.TestForm.CurrentLayout.CenterX; });
+        float ccy = OnWheel(delegate { return _c.TestForm.CurrentLayout.CenterY; });
+        float curX = (float)_hoverCursorX;
+        float curY = (float)_hoverCursorY;
+        Check(Math.Abs(ccx - curX) <= 1f && Math.Abs(ccy - curY) <= 1f, "child wheel centre is at the cursor position, not the parent centre (" + ccx + "," + ccy + ")");
+
+        int childPages = OnWheel(delegate { return _c.TestForm.CurrentLayout.PageCount; });
+        Check(childPages >= 2, "child folder has its own pages (pages=" + childPages + ")");
+
+        int wheelDown = unchecked((int)((uint)(ushort)(short)-120 << 16));
+        OnWheel(delegate
+        {
+            _c.TestSetCursor(_hoverCursorX, _hoverCursorY);
+            _c.TestMouse(Native.WM_MOUSEWHEEL, _hoverCursorX, _hoverCursorY, wheelDown);
+        });
+        bool childPage2 = WaitFor(delegate
+        {
+            return OnWheel(delegate
+            {
+                WheelForm f = _c.TestForm;
+                return _c.TestActive && _c.TestDepth == 1 && _c.TestPageIndex == 1 && f.Page != null && f.State == OverlayState.Ready;
+            });
+        }, 6000);
+        Check(childPage2, "mouse wheel flips pages inside the child folder");
+        if (!childPage2) { ForceCancel(); return; }
+
+        // Blank area for >1s pops back to the parent level.
+        MoveTo(30, 1500);
+        t0 = Environment.TickCount;
+        bool popped = WaitFor(delegate
+        {
+            return OnWheel(delegate
+            {
+                WheelForm f = _c.TestForm;
+                return _c.TestActive && _c.TestDepth == 0 && f.State == OverlayState.Ready
+                    && f.Page != null && string.Equals(_c.TestCurrentFolderPath, root, StringComparison.OrdinalIgnoreCase);
+            });
+        }, 5000);
+        int popMs = unchecked(Environment.TickCount - t0);
+        Check(popped, "blank area for about 1s returns to the parent level (took " + popMs + " ms)");
+        if (!popped) { ForceCancel(); return; }
+        Check(popMs >= 900 && popMs < 3000, "pop returns after about 1s of blank dwell (" + popMs + " ms)");
+
+        int pItems = OnWheel(delegate { return _c.TestForm.CurrentLayout.Items.Count; });
+        int pPage = OnWheel(delegate { return _c.TestPageIndex; });
+        float pcx = OnWheel(delegate { return _c.TestForm.CurrentLayout.CenterX; });
+        float pcy = OnWheel(delegate { return _c.TestForm.CurrentLayout.CenterY; });
+        Check(pItems == 4 && pPage == 0, "parent level restored its page (items=" + pItems + ", page=" + pPage + ")");
+        Check(Math.Abs(pcx - 1280f) < 0.5f && Math.Abs(pcy - 800f) < 0.5f, "parent wheel centre restored (" + pcx + "," + pcy + ")");
+
+        // A folder shortcut (target is a directory) expands too, preserving the .lnk as source path.
+        Check(HoverItemByPath(innerLink), "hover folder shortcut");
+        bool expanded2 = WaitFor(delegate
+        {
+            return OnWheel(delegate
+            {
+                WheelForm f = _c.TestForm;
+                return _c.TestActive && _c.TestDepth == 1 && f.State == OverlayState.Ready
+                    && f.Page != null && string.Equals(_c.TestCurrentFolderPath, inner, StringComparison.OrdinalIgnoreCase);
+            });
+        }, 6000);
+        Check(expanded2, "folder shortcut expands its target folder (depth=1)");
+        if (!expanded2) { ForceCancel(); return; }
+        bool srcOk = OnWheel(delegate { return string.Equals(_c.TestCurrentSourcePath, innerLink, StringComparison.OrdinalIgnoreCase); });
+        Check(srcOk, "folder shortcut keeps the .lnk as the level source path");
+
+        int depthBeforeLaunch = OnWheel(delegate { return _c.TestDepth; });
+        Check(HoverItemByIndex(0), "hover an item in the nested level");
+        string expected = _lastHoverPath;
+        Check(!string.IsNullOrEmpty(expected), "nested level item path resolved");
+        OnWheel(delegate
+        {
+            _c.TestSetButton(false);
+            _c.TestMouse(Native.WM_LBUTTONUP, _hoverCursorX, _hoverCursorY, 0);
+        });
+        Check(WaitFor(IsIdle, 2000), "nested wheel closes on release");
+        Check(_c.TestLaunchCount == launchedBefore + 1 && string.Equals(_c.TestLaunchedPath, expected, StringComparison.OrdinalIgnoreCase), "launched the nested item (" + _c.TestLaunchedPath + ")");
+        Check(OnWheel(delegate { return _c.TestDepth; }) == 0, "level stack cleared when the wheel ends (" + depthBeforeLaunch + " -> 0)");
+
+        OnWheel(delegate
+        {
+            _c.TestFolderPath = _many;
+            _c.TestSourcePath = null;
+            _c.TestCenterX = 1280;
+            _c.TestCenterY = 800;
+        });
     }
 
     private static void Scenario_EmptyFolder_EntersAndCancels()

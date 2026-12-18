@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
@@ -19,6 +20,8 @@ namespace DesktopTurntable
         private const uint TimerIdValue = 1;
         private const int PressDragThresholdDip = 4;
         private const int WheelDragThresholdDip = 6;
+        private const int SubFolderDwellMs = 500;
+        private const int BlankPopMs = 1000;
 
         private readonly Action<string> _onError;
         private readonly ManualResetEventSlim _ready = new ManualResetEventSlim(false);
@@ -69,6 +72,43 @@ namespace DesktopTurntable
         private float _centerX;
         private float _centerY;
         private WheelGeometry _geometry;
+        private string _sourcePath;
+
+        // Multi-level navigation. Each entry below the current level keeps its catalog,
+        // loaded page and geometry so popping back is instant. Pages are owned by exactly
+        // one level and disposed when that level leaves the stack.
+        private readonly Stack<LevelState> _levels = new Stack<LevelState>();
+        private readonly Dictionary<string, string> _folderResolveCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        // Dwell timers: kind 1 = hovering an expandable folder, kind 2 = hovering blank space.
+        private int _dwellKind;
+        private int _dwellIndex = -1;
+        private int _dwellRequest;
+        private int _dwellStartTick;
+
+        private sealed class LevelState : IDisposable
+        {
+            public string FolderPath;
+            public string SourcePath;
+            public string FolderName;
+            public FolderCatalog Catalog;
+            public LoadedPage Page;
+            public int PageIndex;
+            public float CenterX;
+            public float CenterY;
+            public Rectangle MonitorRect;
+            public float Dpi;
+            public WheelGeometry Geometry;
+
+            public void Dispose()
+            {
+                if (Page != null)
+                {
+                    try { Page.Dispose(); } catch { }
+                    Page = null;
+                }
+            }
+        }
 
 #if TESTHOOKS
         private readonly bool _testMode;
@@ -83,6 +123,10 @@ namespace DesktopTurntable
         internal int TestPageIndex { get { return _pageIndex; } }
         internal int TestCenterX;
         internal int TestCenterY;
+        internal string TestSourcePath;
+        internal int TestDepth { get { return _levels.Count; } }
+        internal string TestCurrentFolderPath { get { return _folderPath; } }
+        internal string TestCurrentSourcePath { get { return _sourcePath; } }
         internal WheelForm TestForm { get { return _form; } }
         internal int TestLaunchCountValue { get { return TestLaunchCount; } }
         internal bool TestHookLeftDown { get { return _hookLeftDown; } }
@@ -317,6 +361,7 @@ namespace DesktopTurntable
                     LoadedPage old = _page;
                     _page = null;
                     if (old != null) { try { old.Dispose(); } catch { } }
+                    DisposeLevels();
                     try { _form.Dispose(); } catch { }
                     _form = null;
                 }
@@ -364,7 +409,11 @@ namespace DesktopTurntable
                     }
                     else
                     {
-                        if (_form != null) _form.AdvanceAnimation(now);
+                        if (_form != null)
+                        {
+                            _form.AdvanceAnimation(now);
+                            UpdateDwell(now);
+                        }
                     }
                     return;
                 }
@@ -583,6 +632,7 @@ namespace DesktopTurntable
             if (!IsLeftButtonDown()) { CancelPress(); return; }
 
             string folder = null;
+            string sourcePath = null;
             Native.POINT iconCenter = pt;
             bool found;
 #if TESTHOOKS
@@ -592,11 +642,12 @@ namespace DesktopTurntable
                 found = !string.IsNullOrEmpty(folder);
                 iconCenter.X = TestCenterX;
                 iconCenter.Y = TestCenterY;
+                sourcePath = string.IsNullOrEmpty(TestSourcePath) ? folder : TestSourcePath;
             }
             else
 #endif
             {
-                found = DesktopListView.TryGetFolderAtPoint(pt, out folder, out iconCenter);
+                found = DesktopListView.TryGetFolderAtPoint(pt, out folder, out iconCenter, out sourcePath);
             }
             if (!found)
             {
@@ -607,8 +658,11 @@ namespace DesktopTurntable
             _pressed = false;
             _active = true;
             _folderPath = folder;
+            _sourcePath = string.IsNullOrEmpty(sourcePath) ? folder : sourcePath;
             _folderName = Path.GetFileName(folder.TrimEnd('\\'));
             if (string.IsNullOrEmpty(_folderName)) _folderName = folder;
+            _levels.Clear();
+            ResetDwell();
             _enterX = pt.X;
             _enterY = pt.Y;
             _dragArmed = false;
@@ -652,7 +706,7 @@ namespace DesktopTurntable
                 // list view never sees moves/releases from this gesture.
                 try { Native.SetCapture(_form.Handle); } catch { }
                 AppLog.Debug("Enter wheel: " + folder);
-                BeginLoadCatalog();
+                BeginLoadCatalog(_folderPath, _sourcePath);
             }
             catch (Exception ex)
             {
@@ -679,10 +733,9 @@ namespace DesktopTurntable
             return 1f;
         }
 
-        private void BeginLoadCatalog()
+        private void BeginLoadCatalog(string path, string hubPath)
         {
             int request = Interlocked.Increment(ref _loadRequest);
-            string path = _folderPath;
             WheelGeometry geometry = _geometry;
             ThreadPool.QueueUserWorkItem(delegate
             {
@@ -696,7 +749,7 @@ namespace DesktopTurntable
                         catalog = FolderCatalog.Load(path);
                         if (geometry != null) catalog.PageCapacity = geometry.PageCapacity;
                         if (request == Volatile.Read(ref _loadRequest))
-                            page = IconExtractor.LoadPage(catalog, 0, geometry, true);
+                            page = IconExtractor.LoadPage(catalog, 0, geometry, true, hubPath);
                     }
                 }
                 catch (Exception ex)
@@ -742,6 +795,7 @@ namespace DesktopTurntable
             int request = Interlocked.Increment(ref _loadRequest);
             _pageIndex = target;
             _hoverIndex = -1;
+            ResetDwell();
             _form.SetPageLoading(_catalog, target);
             LoadedPage old = _page;
             _page = null;
@@ -749,6 +803,7 @@ namespace DesktopTurntable
 
             FolderCatalog catalog = _catalog;
             WheelGeometry geometry = _geometry;
+            string hubPath = _sourcePath;
             ThreadPool.QueueUserWorkItem(delegate
             {
                 LoadedPage page = null;
@@ -756,7 +811,7 @@ namespace DesktopTurntable
                 try
                 {
                     if (request == Volatile.Read(ref _loadRequest))
-                        page = IconExtractor.LoadPage(catalog, target, geometry, true);
+                        page = IconExtractor.LoadPage(catalog, target, geometry, true, hubPath);
                 }
                 catch (Exception ex)
                 {
@@ -785,6 +840,244 @@ namespace DesktopTurntable
                     UpdateHoverToCursor();
                 });
             });
+        }
+
+        // ------------------------------------------------------------------
+        // Multi-level navigation
+        // ------------------------------------------------------------------
+
+        private void ResetDwell()
+        {
+            _dwellKind = 0;
+            _dwellIndex = -1;
+            _dwellStartTick = 0;
+        }
+
+        private void DisposeLevels()
+        {
+            while (_levels.Count > 0)
+            {
+                LevelState old = _levels.Pop();
+                try { old.Dispose(); } catch { }
+            }
+        }
+
+        private FolderEntry GetHoveredEntry()
+        {
+            if (_hoverIndex < 0 || _form == null) return null;
+            WheelLayout layout = _form.CurrentLayout;
+            LoadedPage page = _form.Page;
+            if (layout == null || page == null || _hoverIndex >= layout.Items.Count) return null;
+            int idx = layout.Items[_hoverIndex].ItemIndex;
+            if (idx < 0 || idx >= page.Items.Count) return null;
+            return page.Items[idx].Entry;
+        }
+
+        private bool TryResolveChildFolder(FolderEntry entry, out string folder)
+        {
+            folder = null;
+            if (entry == null) return false;
+            if (entry.IsDirectory)
+            {
+                if (Directory.Exists(entry.FullPath))
+                {
+                    folder = entry.FullPath;
+                    return true;
+                }
+                return false;
+            }
+            if (!string.Equals(Path.GetExtension(entry.FullPath), ".lnk", StringComparison.OrdinalIgnoreCase))
+                return false;
+            string key = entry.FullPath;
+            string cached;
+            if (_folderResolveCache.TryGetValue(key, out cached))
+            {
+                folder = cached;
+                return !string.IsNullOrEmpty(folder);
+            }
+            string resolved = null;
+            try { resolved = ShortcutResolver.ResolveFolder(entry.FullPath); }
+            catch (Exception ex) { AppLog.Error("Resolve shortcut failed: " + key, ex); }
+            if (_folderResolveCache.Count > 512) _folderResolveCache.Clear();
+            _folderResolveCache[key] = resolved;
+            folder = resolved;
+            return !string.IsNullOrEmpty(folder);
+        }
+
+        private static bool IsInHub(WheelLayout layout, float x, float y)
+        {
+            if (layout == null) return false;
+            float dx = x - layout.CenterX;
+            float dy = y - layout.CenterY;
+            float radius = layout.HubRadius + 4f * layout.DpiScale;
+            return dx * dx + dy * dy <= radius * radius;
+        }
+
+        private static bool TryGetMonitorAt(Native.POINT pt, out Rectangle rect, out float dpi)
+        {
+            rect = Rectangle.Empty;
+            dpi = 1f;
+            IntPtr monitor = Native.MonitorFromPoint(pt, Native.MONITOR_DEFAULTTONEAREST);
+            Native.MONITORINFO mi = new Native.MONITORINFO();
+            mi.cbSize = Marshal.SizeOf(typeof(Native.MONITORINFO));
+            if (monitor == IntPtr.Zero || !Native.GetMonitorInfo(monitor, ref mi)) return false;
+            rect = Rectangle.FromLTRB(mi.rcMonitor.Left, mi.rcMonitor.Top, mi.rcMonitor.Right, mi.rcMonitor.Bottom);
+            dpi = GetMonitorDpi(monitor);
+            return true;
+        }
+
+        private void UpdateDwell(int now)
+        {
+            if (!_active || _form == null) return;
+            OverlayState state = _form.State;
+            if (state == OverlayState.Loading || state == OverlayState.PageLoading)
+            {
+                ResetDwell();
+                return;
+            }
+            Native.POINT cur;
+            if (!TryGetCursorPoint(out cur)) { ResetDwell(); return; }
+            WheelLayout layout = _form.CurrentLayout;
+            float lx = cur.X - _monitorRect.Left;
+            float ly = cur.Y - _monitorRect.Top;
+            bool inHub = IsInHub(layout, lx, ly);
+
+            if (state == OverlayState.Empty || state == OverlayState.Error)
+            {
+                BlankDwell(now);
+                return;
+            }
+            if (state != OverlayState.Ready) { ResetDwell(); return; }
+
+            if (_hoverIndex >= 0 && !inHub)
+            {
+                string childFolder;
+                FolderEntry entry = GetHoveredEntry();
+                if (entry != null && TryResolveChildFolder(entry, out childFolder))
+                {
+                    if (_dwellKind != 1 || _dwellIndex != _hoverIndex || _dwellRequest != _loadRequest)
+                    {
+                        _dwellKind = 1;
+                        _dwellIndex = _hoverIndex;
+                        _dwellRequest = _loadRequest;
+                        _dwellStartTick = now;
+                        return;
+                    }
+                    if (unchecked(now - _dwellStartTick) >= SubFolderDwellMs)
+                    {
+                        ResetDwell();
+                        ExpandIntoHoveredFolder();
+                    }
+                    return;
+                }
+                ResetDwell();
+                return;
+            }
+            if (_hoverIndex < 0 && !inHub)
+            {
+                BlankDwell(now);
+                return;
+            }
+            ResetDwell();
+        }
+
+        private void BlankDwell(int now)
+        {
+            if (_levels.Count == 0) { ResetDwell(); return; }
+            if (_dwellKind != 2)
+            {
+                _dwellKind = 2;
+                _dwellIndex = -1;
+                _dwellStartTick = now;
+                return;
+            }
+            if (unchecked(now - _dwellStartTick) >= BlankPopMs)
+            {
+                ResetDwell();
+                PopLevel();
+            }
+        }
+
+        private void ExpandIntoHoveredFolder()
+        {
+            if (!_active || _form == null || _form.State != OverlayState.Ready) return;
+            FolderEntry entry = GetHoveredEntry();
+            if (entry == null) return;
+            string childFolder;
+            if (!TryResolveChildFolder(entry, out childFolder)) return;
+            Native.POINT cur;
+            if (!TryGetCursorPoint(out cur)) return;
+            Rectangle rect;
+            float dpi;
+            if (!TryGetMonitorAt(cur, out rect, out dpi)) return;
+
+            // Keep the current level (including its loaded page) underneath the gray veil.
+            LevelState parent = new LevelState();
+            parent.FolderPath = _folderPath;
+            parent.SourcePath = _sourcePath;
+            parent.FolderName = _folderName;
+            parent.Catalog = _catalog;
+            parent.Page = _page;
+            parent.PageIndex = _pageIndex;
+            parent.CenterX = _centerX;
+            parent.CenterY = _centerY;
+            parent.MonitorRect = _monitorRect;
+            parent.Dpi = _dpi;
+            parent.Geometry = _geometry;
+            _levels.Push(parent);
+
+            Interlocked.Increment(ref _loadRequest);
+            _folderPath = childFolder;
+            _sourcePath = entry.FullPath;
+            _folderName = Path.GetFileName(childFolder.TrimEnd('\\'));
+            if (string.IsNullOrEmpty(_folderName)) _folderName = childFolder;
+            _catalog = null;
+            _page = null;
+            _pageIndex = 0;
+            _hoverIndex = -1;
+            _monitorRect = rect;
+            _dpi = dpi;
+            // The new level opens where the cursor currently is, not at the parent's center.
+            _centerX = cur.X - rect.Left;
+            _centerY = cur.Y - rect.Top;
+            _geometry = new WheelGeometry(rect.Width, rect.Height, _dpi, _centerX, _centerY);
+            ResetDwell();
+
+            _form.ShowChildLevel(_monitorRect, _dpi, _folderName, _centerX, _centerY);
+            AppLog.Debug("Expand level " + _levels.Count + ": " + childFolder + " (from " + entry.FullPath + ")");
+            BeginLoadCatalog(_folderPath, _sourcePath);
+        }
+
+        private void PopLevel()
+        {
+            if (_levels.Count == 0 || !_active) return;
+            Interlocked.Increment(ref _loadRequest);
+            _hoverIndex = -1;
+            LoadedPage old = _page;
+            _page = null;
+            _catalog = null;
+            if (old != null)
+            {
+                try { old.Dispose(); } catch { }
+            }
+
+            LevelState level = _levels.Pop();
+            _folderPath = level.FolderPath;
+            _sourcePath = level.SourcePath;
+            _folderName = level.FolderName;
+            _catalog = level.Catalog;
+            _page = level.Page;
+            _pageIndex = level.PageIndex;
+            _centerX = level.CenterX;
+            _centerY = level.CenterY;
+            _monitorRect = level.MonitorRect;
+            _dpi = level.Dpi;
+            _geometry = level.Geometry;
+            ResetDwell();
+
+            _form.RestoreLevel(_monitorRect, _dpi, _folderName, _centerX, _centerY, _catalog, _page, _pageIndex);
+            UpdateHoverToCursor();
+            AppLog.Debug("Return to parent level: " + _folderPath);
         }
 
         private void UpdateHoverToCursor()
@@ -818,6 +1111,7 @@ namespace DesktopTurntable
             if (hover != _hoverIndex)
             {
                 _hoverIndex = hover;
+                ResetDwell();
                 _form.SetHover(hover);
             }
         }
@@ -846,6 +1140,7 @@ namespace DesktopTurntable
             _hoverIndex = -1;
             _repeatPgUp = false;
             _repeatPgDn = false;
+            ResetDwell();
             Interlocked.Increment(ref _loadRequest);
 
             if (wasActive)
@@ -858,11 +1153,13 @@ namespace DesktopTurntable
                 _catalog = null;
                 _folderPath = null;
                 _folderName = null;
+                _sourcePath = null;
                 _pageIndex = 0;
                 if (old != null)
                 {
                     try { old.Dispose(); } catch { }
                 }
+                DisposeLevels();
                 if (_pressLv != IntPtr.Zero && Native.IsWindow(_pressLv))
                     Native.PostMessage(_pressLv, Native.WM_CANCELMODE, IntPtr.Zero, IntPtr.Zero);
                 AppLog.Debug(string.IsNullOrEmpty(launchPath) ? "Wheel cancelled" : "Wheel launch: " + launchPath);

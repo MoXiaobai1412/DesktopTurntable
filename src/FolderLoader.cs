@@ -12,6 +12,7 @@ namespace DesktopTurntable
     public sealed class FolderEntry
     {
         public string Name;
+        public string DisplayName;
         public string FullPath;
         public bool IsDirectory;
     }
@@ -55,6 +56,16 @@ namespace DesktopTurntable
                 entry.Name = info.Name;
                 entry.FullPath = info.FullName;
                 entry.IsDirectory = (attrs & FileAttributes.Directory) != 0;
+                if (entry.IsDirectory)
+                {
+                    entry.DisplayName = info.Name;
+                }
+                else
+                {
+                    // Hide file extensions in the wheel (Explorer-style); .lnk/.url suffixes were noise.
+                    string stem = Path.GetFileNameWithoutExtension(info.Name);
+                    entry.DisplayName = string.IsNullOrEmpty(stem) ? info.Name : stem;
+                }
                 catalog.Entries.Add(entry);
             }
             catalog.Entries.Sort(CompareEntries);
@@ -81,7 +92,7 @@ namespace DesktopTurntable
             Icon = icon;
         }
 
-        public string Name { get { return Entry.Name; } }
+        public string Name { get { return string.IsNullOrEmpty(Entry.DisplayName) ? Entry.Name : Entry.DisplayName; } }
         public string FullPath { get { return Entry.FullPath; } }
     }
 
@@ -132,6 +143,15 @@ namespace DesktopTurntable
 
         public static LoadedPage LoadPage(FolderCatalog catalog, int pageIndex, WheelGeometry geometry, bool includeFolderIcon)
         {
+            return LoadPage(catalog, pageIndex, geometry, includeFolderIcon, catalog.FolderPath);
+        }
+
+        /// <summary>
+        /// Loads one page. hubIconPath is the path the hub folder icon is keyed by (the desktop
+        /// directory, or the .lnk shortcut that was clicked, so custom icons apply to the hub).
+        /// </summary>
+        public static LoadedPage LoadPage(FolderCatalog catalog, int pageIndex, WheelGeometry geometry, bool includeFolderIcon, string hubIconPath)
+        {
             LoadedPage page = new LoadedPage();
             page.PageIndex = pageIndex;
             int capacity = geometry == null ? 0 : geometry.PageCapacity;
@@ -162,7 +182,8 @@ namespace DesktopTurntable
                     }
                     if (includeFolderIcon)
                     {
-                        try { page.FolderIcon = Extract(list, catalog.FolderPath, 256); }
+                        string hubPath = string.IsNullOrEmpty(hubIconPath) ? catalog.FolderPath : hubIconPath;
+                        try { page.FolderIcon = Extract(list, hubPath, 256); }
                         catch { page.FolderIcon = null; }
                     }
                 }
@@ -287,6 +308,29 @@ namespace DesktopTurntable
 
         private static Bitmap Extract(IImageList list, string path, int size)
         {
+            // A user-chosen SVG icon always wins over the shell icon.
+            try
+            {
+                if (CustomIcons.HasCustomIcon(path))
+                {
+                    Bitmap custom = CustomIcons.RenderForPath(path, size);
+                    if (custom != null) return custom;
+                }
+            }
+            catch { }
+
+            // .url files: the shell often returns a generic icon; honour [InternetShortcut] IconFile/IconIndex.
+            try
+            {
+                string ext = Path.GetExtension(path);
+                if (string.Equals(ext, ".url", StringComparison.OrdinalIgnoreCase))
+                {
+                    Bitmap urlIcon = ExtractUrlIcon(path, size);
+                    if (urlIcon != null) return urlIcon;
+                }
+            }
+            catch { }
+
             if (list != null)
             {
                 Native.SHFILEINFO shfi = new Native.SHFILEINFO();
@@ -317,6 +361,73 @@ namespace DesktopTurntable
             {
                 try { return FromHandle(info.hIcon, size); }
                 finally { Native.DestroyIcon(info.hIcon); }
+            }
+            return null;
+        }
+
+        /// <summary>Reads IconFile / IconIndex from a .url (InternetShortcut) file and extracts that icon.</summary>
+        private static Bitmap ExtractUrlIcon(string urlPath, int size)
+        {
+            string iconFile = null;
+            int iconIndex = 0;
+            try
+            {
+                string[] lines = File.ReadAllLines(urlPath);
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    string line = lines[i].Trim();
+                    int eq = line.IndexOf('=');
+                    if (eq <= 0) continue;
+                    string key = line.Substring(0, eq).Trim();
+                    string val = line.Substring(eq + 1).Trim();
+                    if (string.Equals(key, "IconFile", StringComparison.OrdinalIgnoreCase)) iconFile = val;
+                    else if (string.Equals(key, "IconIndex", StringComparison.OrdinalIgnoreCase)) int.TryParse(val, out iconIndex);
+                }
+            }
+            catch { return null; }
+            if (string.IsNullOrEmpty(iconFile)) return null;
+            iconFile = Environment.ExpandEnvironmentVariables(iconFile.Trim().Trim('"'));
+            // Allow "IconFile=C:\\path\\app.exe,3" style values.
+            int comma = iconFile.LastIndexOf(',');
+            if (comma > 2 && comma < iconFile.Length - 1)
+            {
+                int embedded;
+                if (int.TryParse(iconFile.Substring(comma + 1).Trim(), out embedded))
+                {
+                    iconFile = iconFile.Substring(0, comma).Trim().Trim('"');
+                    iconIndex = embedded;
+                }
+            }
+            if (iconFile.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                iconFile.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+                iconFile.StartsWith("//", StringComparison.Ordinal))
+                return null;
+            if (!File.Exists(iconFile)) return null;
+            IntPtr[] large = new IntPtr[1];
+            uint count = 0;
+            try { count = Native.ExtractIconEx(iconFile, iconIndex, large, null, 1); }
+            catch { count = 0; }
+            if (count > 0 && large[0] != IntPtr.Zero)
+            {
+                try
+                {
+                    Bitmap bmp = FromHandle(large[0], size);
+                    if (bmp != null) return bmp;
+                }
+                finally { Native.DestroyIcon(large[0]); }
+            }
+            // Fall back to the shell icon of the icon source file itself.
+            if (iconFile.EndsWith(".ico", StringComparison.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    using (Icon ico = new Icon(iconFile))
+                    using (Bitmap src = ico.ToBitmap())
+                    {
+                        return Scale(src, size);
+                    }
+                }
+                catch { }
             }
             return null;
         }

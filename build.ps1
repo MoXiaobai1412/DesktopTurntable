@@ -18,7 +18,7 @@ if (-not $csc) {
     exit 1
 }
 
-$refs = @("System.dll", "System.Core.dll", "System.Drawing.dll", "System.Windows.Forms.dll")
+$refs = @("System.dll", "System.Core.dll", "System.Drawing.dll", "System.Windows.Forms.dll", "System.Xml.dll")
 $sources = Get-ChildItem -Path (Join-Path $root "src") -Filter "*.cs" -File | ForEach-Object { $_.FullName }
 $outDir = Join-Path $root "dist"
 if (-not (Test-Path $outDir)) { New-Item -ItemType Directory -Path $outDir | Out-Null }
