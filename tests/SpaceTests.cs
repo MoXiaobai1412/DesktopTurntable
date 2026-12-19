@@ -17,6 +17,8 @@ internal static class SpaceTests
     private static string _folderPin;
     private static string _appPin;
     private static string _spaceFile;
+    private static string _subParent;
+    private static string _subFolder;
     private static int _hoverX;
     private static int _hoverY;
     private static readonly IntPtr Win1 = new IntPtr(0x1111);
@@ -41,12 +43,18 @@ internal static class SpaceTests
 
         try
         {
+            _subParent = Path.Combine(_tempRoot, "HubReleaseParent");
+            _subFolder = Path.Combine(_subParent, "子文件夹");
+            Directory.CreateDirectory(_subFolder);
+            File.WriteAllText(Path.Combine(_subParent, "z.txt"), "z");
+            File.WriteAllText(Path.Combine(_subFolder, "inner.txt"), "i");
             Scenario_Pins();
             Scenario_SpaceLayout();
             Scenario_Builder();
             Scenario_Controller();
             Scenario_Paging();
             Scenario_HoverAnimation();
+            Scenario_HubReleaseOpensFolder();
         }
         catch (Exception ex)
         {
@@ -438,6 +446,102 @@ internal static class SpaceTests
         {
             _fail++;
             Console.WriteLine("HOVER EXCEPTION: " + ex);
+            try { OnWheel(delegate { _c.TestSetButton(false); if (_c.TestActive) _c.TestKey(Native.WM_KEYDOWN, Native.VK_ESCAPE); }); } catch { }
+        }
+        finally
+        {
+            WheelSpaceBuilder.TestWindows = saved;
+            SpacePins.Save(new List<string> { _folderPin, _appPin });
+            WaitFor(delegate { return OnWheel(delegate { return !_c.TestActive; }); }, 1000);
+        }
+    }
+
+    private static bool HoverDirectoryItem()
+    {
+        return OnWheel(delegate
+        {
+            WheelForm f = _c.TestForm;
+            WheelLayout l = f.CurrentLayout;
+            LoadedPage p = f.Page;
+            if (l == null || p == null) return false;
+            for (int i = 0; i < l.Items.Count; i++)
+            {
+                PlacedItem it = l.Items[i];
+                int idx = it.ItemIndex;
+                if (idx < 0 || idx >= p.Items.Count) continue;
+                WheelItem wi = p.Items[idx];
+                if (wi.Entry == null || !wi.Entry.IsDirectory) continue;
+                _hoverX = (int)Math.Round(it.X);
+                _hoverY = (int)Math.Round(it.Y);
+                _c.TestSetCursor(_hoverX, _hoverY);
+                _c.TestMouse(Native.WM_MOUSEMOVE, _hoverX, _hoverY, 0);
+                return _c.TestHover == i;
+            }
+            return false;
+        });
+    }
+
+    private static void Scenario_HubReleaseOpensFolder()
+    {
+        Console.WriteLine("Releasing on the hub of an expanded folder opens it");
+        if (_c == null) return;
+        List<OpenWindowInfo> saved = WheelSpaceBuilder.TestWindows;
+        List<OpenWindowInfo> pair = new List<OpenWindowInfo>();
+        pair.Add(new OpenWindowInfo { Hwnd = new IntPtr(0x5101), Title = "窗口甲", ProcessPath = _appPin });
+        pair.Add(new OpenWindowInfo { Hwnd = new IntPtr(0x5102), Title = "窗口乙", ProcessPath = _appPin });
+        WheelSpaceBuilder.TestWindows = pair;
+        SpacePins.Save(new List<string> { _folderPin, _appPin });
+        try
+        {
+            // 1. Wheel space: hovering the pinned folder expands it; releasing without moving opens it.
+            _c.TestBlank = true;
+            int launches = 0;
+            OnWheel(delegate { launches = _c.TestLaunchCountValue; });
+            Check(StartSpaceAndWaitLoaded(), "space opens for the hub-release test");
+            Check(HoverKind(WheelItem.KindSpaceFolder), "hover pinned folder in space");
+            bool expanded = WaitFor(delegate { return OnWheel(delegate { return _c.TestActive && _c.TestDepth == 1 && string.Equals(_c.TestCurrentFolderPath, _folderPin, StringComparison.OrdinalIgnoreCase) && _c.TestForm.State == OverlayState.Ready; }); }, 5000);
+            Check(expanded, "pinned folder expands into its own wheel");
+            ReleaseAtHover();
+            WaitFor(delegate { return OnWheel(delegate { return !_c.TestActive; }); }, 1500);
+            Check(OnWheel(delegate { return _c.TestLaunchCountValue == launches + 1 && string.Equals(_c.TestLaunchedPath, _folderPin, StringComparison.OrdinalIgnoreCase); }), "releasing on the hub opens the expanded folder (" + _c.TestLaunchedPath + ")");
+
+            // 2. Folder wheel: dwelling on a subfolder expands it; releasing there opens the subfolder.
+            OnWheel(delegate
+            {
+                _c.TestBlank = false;
+                _c.TestFolderPath = _subParent;
+                _c.TestSourcePath = null;
+                _c.TestCenterX = 1280;
+                _c.TestCenterY = 800;
+            });
+            launches = OnWheel(delegate { return _c.TestLaunchCountValue; });
+            Press(1280, 800);
+            Check(WaitFor(delegate { return OnWheel(delegate { return _c.TestActive && _c.TestForm.State == OverlayState.Ready && _c.TestForm.Page != null && _c.TestForm.CurrentLayout != null; }); }, 3000), "folder wheel opens on the test folder");
+            Check(HoverDirectoryItem(), "hover subfolder in folder wheel");
+            bool expanded2 = WaitFor(delegate { return OnWheel(delegate { return _c.TestActive && _c.TestDepth == 1 && string.Equals(_c.TestCurrentFolderPath, _subFolder, StringComparison.OrdinalIgnoreCase) && _c.TestForm.State == OverlayState.Ready; }); }, 5000);
+            Check(expanded2, "subfolder expands into its own wheel");
+            ReleaseAtHover();
+            WaitFor(delegate { return OnWheel(delegate { return !_c.TestActive; }); }, 1500);
+            Check(OnWheel(delegate { return _c.TestLaunchCountValue == launches + 1 && string.Equals(_c.TestLaunchedPath, _subFolder, StringComparison.OrdinalIgnoreCase); }), "releasing on the hub opens the expanded subfolder");
+
+            // 3. Releasing away from the hub in the expanded level still cancels.
+            OnWheel(delegate { _c.TestSetCursor(1280, 800); });
+            launches = OnWheel(delegate { return _c.TestLaunchCountValue; });
+            Press(1280, 800);
+            WaitFor(delegate { return OnWheel(delegate { return _c.TestActive && _c.TestForm.State == OverlayState.Ready && _c.TestForm.Page != null && _c.TestForm.CurrentLayout != null; }); }, 3000);
+            Check(HoverDirectoryItem(), "hover subfolder again");
+            bool expanded3 = WaitFor(delegate { return OnWheel(delegate { return _c.TestActive && _c.TestDepth == 1 && string.Equals(_c.TestCurrentFolderPath, _subFolder, StringComparison.OrdinalIgnoreCase) && _c.TestForm.State == OverlayState.Ready; }); }, 5000);
+            Check(expanded3, "subfolder expands again");
+            MoveTo(60, 800);
+            OnWheel(delegate { _c.TestSetButton(false); _c.TestMouse(Native.WM_LBUTTONUP, 60, 800, 0); });
+            WaitFor(delegate { return OnWheel(delegate { return !_c.TestActive; }); }, 1500);
+            Check(OnWheel(delegate { return _c.TestLaunchCountValue == launches && _c.TestActive == false; }), "releasing far away from the hub in the expanded level still cancels");
+            _c.TestBlank = true;
+        }
+        catch (Exception ex)
+        {
+            _fail++;
+            Console.WriteLine("HUB RELEASE EXCEPTION: " + ex);
             try { OnWheel(delegate { _c.TestSetButton(false); if (_c.TestActive) _c.TestKey(Native.WM_KEYDOWN, Native.VK_ESCAPE); }); } catch { }
         }
         finally

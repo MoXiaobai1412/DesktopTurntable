@@ -79,6 +79,7 @@ namespace DesktopTurntable
         private int _spacePinCount;
         private int _spaceWindowCount;
         private int _spacePageIndex;
+        private string _openedFromPath;
         private volatile string _backdropEffectId;
 
         // Multi-level navigation. Each entry below the current level keeps its catalog,
@@ -110,6 +111,7 @@ namespace DesktopTurntable
             public int SpacePinCount;
             public int SpaceWindowCount;
             public int SpacePageIndex;
+            public string OpenedFromPath;
 
             public void Dispose()
             {
@@ -723,6 +725,7 @@ namespace DesktopTurntable
             _spaceMode = blank;
             _spacePinCount = 0;
             _spaceWindowCount = 0;
+            _openedFromPath = null;
 
             try
             {
@@ -1177,9 +1180,13 @@ namespace DesktopTurntable
             parent.SpacePinCount = _spacePinCount;
             parent.SpaceWindowCount = _spaceWindowCount;
             parent.SpacePageIndex = _spacePageIndex;
+            parent.OpenedFromPath = _openedFromPath;
             _levels.Push(parent);
 
             Interlocked.Increment(ref _loadRequest);
+            // Remember the folder (or folder shortcut) this level was expanded from, so releasing
+            // right here (the hub of the new level) opens that folder instead of just exiting.
+            _openedFromPath = entry.FullPath;
             _folderPath = childFolder;
             _sourcePath = entry.FullPath;
             _folderName = Path.GetFileName(childFolder.TrimEnd('\\'));
@@ -1234,6 +1241,7 @@ namespace DesktopTurntable
             _spacePinCount = level.SpacePinCount;
             _spaceWindowCount = level.SpaceWindowCount;
             _spacePageIndex = level.SpacePageIndex;
+            _openedFromPath = level.OpenedFromPath;
             ResetDwell();
 
             if (_spaceMode)
@@ -1303,6 +1311,13 @@ namespace DesktopTurntable
                     else launchPath = item.FullPath;
                 }
             }
+            else if (_hoverIndex < 0 && !string.IsNullOrEmpty(_openedFromPath) && layout != null
+                && IsInHub(layout, x - _monitorRect.Left, y - _monitorRect.Top))
+            {
+                // The cursor is still on the hub of a level that was entered by dwelling on a
+                // folder: releasing here opens that folder (it used to just cancel the wheel).
+                launchPath = _openedFromPath;
+            }
             EndWheel(launchPath, switchHwnd);
         }
 
@@ -1352,6 +1367,7 @@ namespace DesktopTurntable
                 _spacePinCount = 0;
                 _spaceWindowCount = 0;
                 _spacePageIndex = 0;
+                _openedFromPath = null;
                 if (old != null)
                 {
                     try { old.Dispose(); } catch { }
