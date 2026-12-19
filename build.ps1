@@ -19,6 +19,9 @@ if (-not $csc) {
 }
 
 $refs = @("System.dll", "System.Core.dll", "System.Drawing.dll", "System.Windows.Forms.dll", "System.Xml.dll")
+$wpfDir = Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319\WPF"
+if (-not (Test-Path $wpfDir)) { $wpfDir = Join-Path $env:WINDIR "Microsoft.NET\Framework\v4.0.30319\WPF" }
+$extraRefs = @("UIAutomationClient.dll", "UIAutomationTypes.dll", "WindowsBase.dll") | ForEach-Object { Join-Path $wpfDir $_ }
 $sources = Get-ChildItem -Path (Join-Path $root "src") -Filter "*.cs" -File | ForEach-Object { $_.FullName }
 $outDir = Join-Path $root "dist"
 if (-not (Test-Path $outDir)) { New-Item -ItemType Directory -Path $outDir | Out-Null }
@@ -29,6 +32,7 @@ $cscArgs += ("/win32icon:" + (Join-Path $root "assets\app.ico"))
 $cscArgs += ("/win32manifest:" + (Join-Path $root "src\app.manifest"))
 $cscArgs += ("/out:" + $out)
 foreach ($r in $refs) { $cscArgs += "/reference:$r" }
+foreach ($r in $extraRefs) { $cscArgs += "/reference:$r" }
 $cscArgs += $sources
 
 Write-Host ("Compiler: " + $csc)

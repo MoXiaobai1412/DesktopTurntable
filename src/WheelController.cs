@@ -80,6 +80,12 @@ namespace DesktopTurntable
         private int _spaceWindowCount;
         private int _spacePageIndex;
         private string _openedFromPath;
+        private bool _tabsMode;
+        private IntPtr _tabsHwnd;
+        private IntPtr _pendingCloseHwnd;
+        private IntPtr _pendingTabHwnd;
+        private int _pendingTabIndex = -1;
+        private IntPtr _noTabsHwnd;
         private volatile string _backdropEffectId;
 
         // Multi-level navigation. Each entry below the current level keeps its catalog,
@@ -143,6 +149,9 @@ namespace DesktopTurntable
         internal bool TestSpaceMode { get { return _spaceMode; } }
         internal int TestSpacePinCount { get { return _spacePinCount; } }
         internal int TestSpaceWindowCount { get { return _spaceWindowCount; } }
+        internal bool TestTabsMode { get { return _tabsMode; } }
+        internal IntPtr TestClosedHwnd;
+        internal int TestCloseCount;
         internal int TestDepth { get { return _levels.Count; } }
         internal string TestCurrentFolderPath { get { return _folderPath; } }
         internal string TestCurrentSourcePath { get { return _sourcePath; } }
@@ -726,6 +735,12 @@ namespace DesktopTurntable
             _spacePinCount = 0;
             _spaceWindowCount = 0;
             _openedFromPath = null;
+            _tabsMode = false;
+            _tabsHwnd = IntPtr.Zero;
+            _pendingCloseHwnd = IntPtr.Zero;
+            _pendingTabHwnd = IntPtr.Zero;
+            _pendingTabIndex = -1;
+            _noTabsHwnd = IntPtr.Zero;
 
             try
             {
@@ -921,6 +936,128 @@ namespace DesktopTurntable
             });
         }
 
+        private void ExpandBrowserTabs(IntPtr hwnd, string exePath, string windowTitle)
+        {
+            if (!_active || _form == null || _form.State != OverlayState.Ready) return;
+            Native.POINT cur;
+            if (!TryGetCursorPoint(out cur)) return;
+            Rectangle rect;
+            float dpi;
+            if (!TryGetMonitorAt(cur, out rect, out dpi)) return;
+
+            LevelState parent = new LevelState();
+            parent.FolderPath = _folderPath;
+            parent.SourcePath = _sourcePath;
+            parent.FolderName = _folderName;
+            parent.Catalog = _catalog;
+            parent.Page = _page;
+            parent.PageIndex = _pageIndex;
+            parent.CenterX = _centerX;
+            parent.CenterY = _centerY;
+            parent.MonitorRect = _monitorRect;
+            parent.Dpi = _dpi;
+            parent.Geometry = _geometry;
+            parent.IsSpace = _spaceMode;
+            parent.SpacePinCount = _spacePinCount;
+            parent.SpaceWindowCount = _spaceWindowCount;
+            parent.SpacePageIndex = _spacePageIndex;
+            parent.OpenedFromPath = _openedFromPath;
+            _levels.Push(parent);
+
+            int request = Interlocked.Increment(ref _loadRequest);
+            _folderPath = exePath;
+            _sourcePath = exePath;
+            _folderName = string.IsNullOrEmpty(windowTitle) ? "标签页" : windowTitle;
+            _catalog = null;
+            _page = null;
+            _pageIndex = 0;
+            _hoverIndex = -1;
+            _spaceMode = false;
+            _spacePinCount = 0;
+            _spaceWindowCount = 0;
+            _spacePageIndex = 0;
+            _openedFromPath = null;
+            _tabsMode = true;
+            _tabsHwnd = hwnd;
+            _monitorRect = rect;
+            _dpi = dpi;
+            _centerX = cur.X - rect.Left;
+            _centerY = cur.Y - rect.Top;
+            _geometry = new WheelGeometry(rect.Width, rect.Height, _dpi, _centerX, _centerY);
+            ResetDwell();
+
+            _form.ShowChildLevel(_monitorRect, _dpi, _folderName, _centerX, _centerY);
+            AppLog.Debug("Expand browser tabs: " + _folderName + " (" + hwnd + ")");
+            BeginLoadTabs(hwnd, exePath, _folderName, _geometry, request);
+        }
+
+        private void BeginLoadTabs(IntPtr hwnd, string exePath, string folderName, WheelGeometry geometry, int request)
+        {
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                FolderCatalog catalog = null;
+                LoadedPage page = null;
+                string error = null;
+                try
+                {
+                    if (request == Volatile.Read(ref _loadRequest))
+                    {
+                        List<BrowserTabInfo> tabs = BrowserTabs.GetTabs(hwnd);
+                        if (tabs != null && tabs.Count > 0)
+                        {
+                            FolderCatalog cat = new FolderCatalog();
+                            cat.FolderPath = exePath;
+                            cat.FolderName = folderName;
+                            cat.PageCapacity = geometry.PageCapacity;
+                            for (int i = 0; i < tabs.Count && cat.Entries.Count < 60; i++)
+                            {
+                                FolderEntry e = new FolderEntry();
+                                e.Name = tabs[i].Title;
+                                e.DisplayName = tabs[i].Title;
+                                e.FullPath = exePath;
+                                e.IsDirectory = false;
+                                e.TabIndex = i;
+                                cat.Entries.Add(e);
+                            }
+                            catalog = cat;
+                            page = IconExtractor.LoadPage(cat, 0, geometry, true, exePath);
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    error = ex.Message;
+                    AppLog.Error("Load browser tabs failed", ex);
+                }
+                PostToWheel(delegate
+                {
+                    if (!_active || request != _loadRequest || !_tabsMode)
+                    {
+                        if (page != null) page.Dispose();
+                        return;
+                    }
+                    LoadedPage old = _page;
+                    _page = null;
+                    if (catalog == null || page == null)
+                    {
+                        if (old != null) old.Dispose();
+                        AppLog.Debug("No browser tabs: " + (error ?? "empty"));
+                        _noTabsHwnd = hwnd;
+                        PopLevel();
+                        ResetDwell();
+                        return;
+                    }
+                    _catalog = catalog;
+                    _page = page;
+                    _pageIndex = 0;
+                    _form.SetPageData(catalog, page, 0);
+                    if (old != null && old != page) old.Dispose();
+                    AppLog.Debug("Browser tabs loaded: " + catalog.TotalCount + " tab(s)");
+                    UpdateHoverToCursor();
+                });
+            });
+        }
+
         private void ChangePage(int delta)
         {
             if (!_active) return;
@@ -1025,6 +1162,17 @@ namespace DesktopTurntable
             return page.Items[idx].Entry;
         }
 
+        private WheelItem GetHoveredItem()
+        {
+            if (_hoverIndex < 0 || _form == null) return null;
+            WheelLayout layout = _form.CurrentLayout;
+            LoadedPage page = _form.Page;
+            if (layout == null || page == null || _hoverIndex >= layout.Items.Count) return null;
+            int idx = layout.Items[_hoverIndex].ItemIndex;
+            if (idx < 0 || idx >= page.Items.Count) return null;
+            return page.Items[idx];
+        }
+
         private bool TryResolveChildFolder(FolderEntry entry, out string folder)
         {
             folder = null;
@@ -1122,6 +1270,25 @@ namespace DesktopTurntable
                     }
                     return;
                 }
+                // Hovering a supported browser window in the wheel space opens its tabs after 0.5s.
+                WheelItem hoveredItem = GetHoveredItem();
+                if (_spaceMode && hoveredItem != null && hoveredItem.SpaceKind == WheelItem.KindSpaceWindow && hoveredItem.ExpandsTabs && hoveredItem.WindowHandle != _noTabsHwnd)
+                {
+                    if (_dwellKind != 3 || _dwellIndex != _hoverIndex || _dwellRequest != _loadRequest)
+                    {
+                        _dwellKind = 3;
+                        _dwellIndex = _hoverIndex;
+                        _dwellRequest = _loadRequest;
+                        _dwellStartTick = now;
+                        return;
+                    }
+                    if (unchecked(now - _dwellStartTick) >= SubFolderDwellMs)
+                    {
+                        ResetDwell();
+                        ExpandBrowserTabs(hoveredItem.WindowHandle, hoveredItem.FullPath, hoveredItem.Name);
+                    }
+                    return;
+                }
                 ResetDwell();
                 return;
             }
@@ -1199,6 +1366,8 @@ namespace DesktopTurntable
             _spacePinCount = 0;
             _spaceWindowCount = 0;
             _spacePageIndex = 0;
+            _tabsMode = false;
+            _tabsHwnd = IntPtr.Zero;
             _monitorRect = rect;
             _dpi = dpi;
             // The new level opens where the cursor currently is, not at the parent's center.
@@ -1242,6 +1411,8 @@ namespace DesktopTurntable
             _spaceWindowCount = level.SpaceWindowCount;
             _spacePageIndex = level.SpacePageIndex;
             _openedFromPath = level.OpenedFromPath;
+            _tabsMode = false;
+            _tabsHwnd = IntPtr.Zero;
             ResetDwell();
 
             if (_spaceMode)
@@ -1291,6 +1462,10 @@ namespace DesktopTurntable
                 ResetDwell();
                 _form.SetHover(hover);
             }
+            bool closeHot = false;
+            if (hover >= 0 && !_tabsMode)
+                closeHot = _form.IsCloseButtonAt(x - _monitorRect.Left, y - _monitorRect.Top);
+            _form.SetCloseHot(closeHot);
         }
 
         private void FinishGestureAt(int x, int y)
@@ -1307,16 +1482,39 @@ namespace DesktopTurntable
                 if (idx >= 0 && idx < page.Items.Count)
                 {
                     WheelItem item = page.Items[idx];
-                    if (item.SpaceKind == WheelItem.KindSpaceWindow) switchHwnd = item.WindowHandle;
+                    if (_tabsMode)
+                    {
+                        // A tab of the expanded browser window: select it after the wheel closes.
+                        if (item.Entry != null && item.Entry.TabIndex >= 0)
+                        {
+                            _pendingTabHwnd = _tabsHwnd;
+                            _pendingTabIndex = item.Entry.TabIndex;
+                        }
+                    }
+                    else if (item.SpaceKind == WheelItem.KindSpaceWindow)
+                    {
+                        if (_form.IsCloseButtonAt(x - _monitorRect.Left, y - _monitorRect.Top))
+                            _pendingCloseHwnd = item.WindowHandle;
+                        else
+                            switchHwnd = item.WindowHandle;
+                    }
                     else launchPath = item.FullPath;
                 }
             }
-            else if (_hoverIndex < 0 && !string.IsNullOrEmpty(_openedFromPath) && layout != null
+            else if (_hoverIndex < 0 && layout != null
                 && IsInHub(layout, x - _monitorRect.Left, y - _monitorRect.Top))
             {
-                // The cursor is still on the hub of a level that was entered by dwelling on a
-                // folder: releasing here opens that folder (it used to just cancel the wheel).
-                launchPath = _openedFromPath;
+                if (_tabsMode)
+                {
+                    // Releasing on the centre of the tabs level switches to the browser window.
+                    switchHwnd = _tabsHwnd;
+                }
+                else if (!string.IsNullOrEmpty(_openedFromPath))
+                {
+                    // The cursor is still on the hub of a level that was entered by dwelling on a
+                    // folder: releasing here opens that folder (it used to just cancel the wheel).
+                    launchPath = _openedFromPath;
+                }
             }
             EndWheel(launchPath, switchHwnd);
         }
@@ -1368,6 +1566,9 @@ namespace DesktopTurntable
                 _spaceWindowCount = 0;
                 _spacePageIndex = 0;
                 _openedFromPath = null;
+                _tabsMode = false;
+                _tabsHwnd = IntPtr.Zero;
+                _noTabsHwnd = IntPtr.Zero;
                 if (old != null)
                 {
                     try { old.Dispose(); } catch { }
@@ -1381,8 +1582,47 @@ namespace DesktopTurntable
                     AppLog.Debug(string.IsNullOrEmpty(launchPath) ? "Wheel cancelled" : "Wheel launch: " + launchPath);
             }
             StopTimer();
+            IntPtr closeHwnd = _pendingCloseHwnd;
+            IntPtr tabHwnd = _pendingTabHwnd;
+            int tabIndex = _pendingTabIndex;
+            _pendingCloseHwnd = IntPtr.Zero;
+            _pendingTabHwnd = IntPtr.Zero;
+            _pendingTabIndex = -1;
+            if (closeHwnd != IntPtr.Zero) CloseWindowForGesture(closeHwnd);
+            if (tabHwnd != IntPtr.Zero && tabIndex >= 0) SelectBrowserTab(tabHwnd, tabIndex);
             if (switchHwnd != IntPtr.Zero) SwitchToWindow(switchHwnd);
             if (!string.IsNullOrEmpty(launchPath)) Launch(launchPath);
+        }
+
+        private void CloseWindowForGesture(IntPtr hwnd)
+        {
+            AppLog.Debug("Wheel close window: " + hwnd);
+#if TESTHOOKS
+            if (_testMode)
+            {
+                TestClosedHwnd = hwnd;
+                TestCloseCount++;
+                return;
+            }
+#endif
+            WindowSwitcher.Close(hwnd);
+        }
+
+        private void SelectBrowserTab(IntPtr hwnd, int tabIndex)
+        {
+            AppLog.Debug("Wheel select tab: " + tabIndex + " in " + hwnd);
+#if TESTHOOKS
+            if (_testMode)
+            {
+                BrowserTabs.SelectTab(hwnd, tabIndex);
+                return;
+            }
+#endif
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try { BrowserTabs.SelectTab(hwnd, tabIndex); }
+                catch (Exception ex) { AppLog.Error("Select browser tab failed", ex); }
+            });
         }
 
         private void Launch(string path)

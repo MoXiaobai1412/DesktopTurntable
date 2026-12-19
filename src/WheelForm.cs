@@ -49,6 +49,7 @@ namespace DesktopTurntable
         private float _hoverOutProgress;
         private float _hoverOutStart;
         private int _hoverAnimStartTick;
+        private bool _closeHot;
         private float _centerX;
         private float _centerY;
         private Font _labelFont;
@@ -451,6 +452,33 @@ namespace DesktopTurntable
             _hoverOutProgress = 0f;
             _hoverOutStart = 0f;
             _hoverAnimStartTick = 0;
+            _closeHot = false;
+        }
+
+        /// <summary>Highlights the small "x" close badge of the hovered window icon.</summary>
+        public void SetCloseHot(bool hot)
+        {
+            if (hot == _closeHot) return;
+            _closeHot = hot;
+            if (Visible || SuppressWindow) Invalidate();
+        }
+
+        /// <summary>True when the monitor-local point is inside the close badge of the hovered window item.</summary>
+        public bool IsCloseButtonAt(float monitorX, float monitorY)
+        {
+            if (_layout == null || _page == null) return false;
+            if (_hoverIndex < 0 || _hoverIndex >= _layout.Items.Count) return false;
+            PlacedItem p = _layout.Items[_hoverIndex];
+            if (p.ItemIndex < 0 || p.ItemIndex >= _page.Items.Count) return false;
+            WheelItem item = _page.Items[p.ItemIndex];
+            if (item.SpaceKind != WheelItem.KindSpaceWindow) return false;
+            RectangleF br = WheelLayout.GetCloseBadgeRect(p.X, p.Y, _layout.IconPx, _layout.DpiScale);
+            float cx = br.X + br.Width * 0.5f;
+            float cy = br.Y + br.Height * 0.5f;
+            float dx = monitorX - cx;
+            float dy = monitorY - cy;
+            float rr = br.Width * 0.5f + 4f * _layout.DpiScale;
+            return dx * dx + dy * dy <= rr * rr;
         }
 
         public void SetHover(int index)
@@ -689,6 +717,10 @@ namespace DesktopTurntable
                             (int)Math.Round(248 + (216 - 248) * hp),
                             (int)Math.Round(253 + (128 - 253) * hp));
                         DrawItemLabelColored(g, item == null ? "" : item.Name, x, y, L.IconPx, lc, hp > 0.6f);
+                        if (i == _hoverIndex && item != null && item.SpaceKind == WheelItem.KindSpaceWindow)
+                        {
+                            DrawCloseBadge(g, x, y, L, hp, _closeHot);
+                        }
                         continue;
                     }
 
@@ -888,6 +920,32 @@ namespace DesktopTurntable
                 sf.Trimming = StringTrimming.EllipsisCharacter;
                 sf.FormatFlags |= StringFormatFlags.NoWrap;
                 g.DrawString(name, font, b, new RectangleF(itemX - maxW * 0.5f, top, maxW, labelH), sf);
+            }
+        }
+
+        private void DrawCloseBadge(Graphics g, float itemX, float itemY, WheelLayout L, float hp, bool hot)
+        {
+            if (hp <= 0.001f) return;
+            RectangleF br = WheelLayout.GetCloseBadgeRect(itemX, itemY, L.IconPx, L.DpiScale);
+            float scale = 0.72f + 0.28f * hp;
+            float r = br.Width * 0.5f * scale;
+            float cx = br.X + br.Width * 0.5f;
+            float cy = br.Y + br.Height * 0.5f;
+            int a = (int)Math.Round((hot ? 255 : 238) * Math.Min(1f, hp * 1.25f));
+            if (a < 8) return;
+            using (SolidBrush fill = new SolidBrush(hot ? Color.FromArgb(a, 226, 62, 62) : Color.FromArgb(a, 26, 28, 34)))
+            using (Pen ring = new Pen(Color.FromArgb(a, 246, 247, 251), Math.Max(1.2f, 1.5f * L.DpiScale)))
+            {
+                g.FillEllipse(fill, cx - r, cy - r, r * 2f, r * 2f);
+                g.DrawEllipse(ring, cx - r, cy - r, r * 2f, r * 2f);
+            }
+            using (Pen xp = new Pen(Color.FromArgb(a, 252, 252, 255), Math.Max(1.4f, 2.0f * L.DpiScale)))
+            {
+                xp.StartCap = LineCap.Round;
+                xp.EndCap = LineCap.Round;
+                float d = r * 0.42f;
+                g.DrawLine(xp, cx - d, cy - d, cx + d, cy + d);
+                g.DrawLine(xp, cx + d, cy - d, cx - d, cy + d);
             }
         }
 
@@ -1186,7 +1244,12 @@ namespace DesktopTurntable
                 else if (hovered.SpaceKind == WheelItem.KindSpaceApp)
                     line2 = "松开启动  ·  拖到其他位置取消";
                 else if (hovered.SpaceKind == WheelItem.KindSpaceWindow)
-                    line2 = "松开切换到该窗口  ·  拖到其他位置取消";
+                {
+                    if (hovered.ExpandsTabs)
+                        line2 = "松开切换  ·  停留 0.5 秒展开标签页  ·  左上 × 退出  ·  其他位置取消";
+                    else
+                        line2 = "松开切换到该窗口  ·  左上角 × 退出应用  ·  拖到其他位置取消";
+                }
                 else
                     line2 = (_catalog != null && _catalog.PageCount > 1)
                         ? "松开启动  ·  拖到其他位置取消  ·  滚轮翻页"

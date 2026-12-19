@@ -302,6 +302,7 @@ namespace DesktopTurntable
                 WheelItem item = new WheelItem(entry, icon);
                 item.SpaceKind = WheelItem.KindSpaceWindow;
                 item.WindowHandle = w.Hwnd;
+                item.ExpandsTabs = BrowserTabs.IsSupportedBrowser(w.ProcessPath);
                 items.Add(item);
             }
             windowCount = items.Count - pinCount;
@@ -461,6 +462,17 @@ namespace DesktopTurntable
                 Native.SetForegroundWindow(hwnd);
             }
             catch (Exception ex) { AppLog.Error("Switch window failed", ex); }
+        }
+
+        /// <summary>Asks the window to close (WM_CLOSE); the application can still prompt to save.</summary>
+        public static void Close(IntPtr hwnd)
+        {
+            if (hwnd == IntPtr.Zero) return;
+            try
+            {
+                if (Native.IsWindow(hwnd)) Native.PostMessage(hwnd, Native.WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+            }
+            catch (Exception ex) { AppLog.Error("Close window failed", ex); }
         }
     }
 }

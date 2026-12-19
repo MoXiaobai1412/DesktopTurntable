@@ -24,6 +24,7 @@ namespace DesktopTurntable
         public const int WM_SYSKEYDOWN = 0x0104;
         public const int WM_SYSKEYUP = 0x0105;
         public const int WM_CANCELMODE = 0x001F;
+        public const int WM_CLOSE = 0x0010;
         public const int WM_QUIT = 0x0012;
 
         // ---- Hooks ----

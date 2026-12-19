@@ -55,6 +55,7 @@ internal static class SpaceTests
             Scenario_Paging();
             Scenario_HoverAnimation();
             Scenario_HubReleaseOpensFolder();
+            Scenario_CloseButtonAndTabs();
         }
         catch (Exception ex)
         {
@@ -66,6 +67,7 @@ internal static class SpaceTests
             try { if (_c != null) { _c.Dispose(); _c = null; } } catch { }
             SpacePins.OverrideFile = null;
             WheelSpaceBuilder.TestWindows = null;
+            BrowserTabs.TestTabs = null;
             try { if (Directory.Exists(_tempRoot)) Directory.Delete(_tempRoot, true); } catch { }
         }
         Console.WriteLine("Passed: " + _pass + ", Failed: " + _fail);
@@ -548,6 +550,149 @@ internal static class SpaceTests
         {
             WheelSpaceBuilder.TestWindows = saved;
             SpacePins.Save(new List<string> { _folderPin, _appPin });
+            WaitFor(delegate { return OnWheel(delegate { return !_c.TestActive; }); }, 1000);
+        }
+    }
+
+    private static string FindBrowserExe()
+    {
+        string[] candidates = new string[]
+        {
+            @"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            @"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+            @"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+            @"C:\Program Files\Microsoft\Edge\Application\msedge.exe"
+        };
+        for (int i = 0; i < candidates.Length; i++) if (File.Exists(candidates[i])) return candidates[i];
+        return null;
+    }
+
+    private static void Scenario_CloseButtonAndTabs()
+    {
+        Console.WriteLine("Close badge and browser tabs");
+        if (_c == null) return;
+        List<OpenWindowInfo> saved = WheelSpaceBuilder.TestWindows;
+        try
+        {
+            // ---- 1. Close badge on a window icon ----
+            List<OpenWindowInfo> pair = new List<OpenWindowInfo>();
+            pair.Add(new OpenWindowInfo { Hwnd = new IntPtr(0x7101), Title = "关闭测试一", ProcessPath = _appPin });
+            pair.Add(new OpenWindowInfo { Hwnd = new IntPtr(0x7102), Title = "关闭测试二", ProcessPath = _appPin });
+            WheelSpaceBuilder.TestWindows = pair;
+            BrowserTabs.TestTabs = null;
+            _c.TestBlank = true;
+            SpacePins.Save(new List<string> { _folderPin, _appPin });
+            int launchesBefore = 0, switchesBefore = 0, closesBefore = 0;
+            OnWheel(delegate { launchesBefore = _c.TestLaunchCountValue; switchesBefore = _c.TestSwitchCount; closesBefore = _c.TestCloseCount; });
+            Check(StartSpaceAndWaitLoaded(), "space opens for close badge test");
+            Check(HoverKind(WheelItem.KindSpaceWindow), "hover a window icon in the second ring");
+            int closeX = 0, closeY = 0, hoverWin = 0;
+            bool badgeOk = OnWheel(delegate
+            {
+                WheelForm f = _c.TestForm;
+                WheelLayout l = f.CurrentLayout;
+                hoverWin = _c.TestHover;
+                if (hoverWin < 0 || l == null) return false;
+                PlacedItem it = l.Items[hoverWin];
+                RectangleF br = WheelLayout.GetCloseBadgeRect(it.X, it.Y, l.IconPx, l.DpiScale);
+                closeX = (int)Math.Round(br.X + br.Width * 0.5f);
+                closeY = (int)Math.Round(br.Y + br.Height * 0.5f);
+                _c.TestSetCursor(closeX, closeY);
+                _c.TestMouse(Native.WM_MOUSEMOVE, closeX, closeY, 0);
+                return _c.TestHover == hoverWin && f.IsCloseButtonAt(closeX, closeY);
+            });
+            Check(badgeOk, "moving onto the close badge keeps the window hovered and arms the close button");
+            OnWheel(delegate
+            {
+                _c.TestSetButton(false);
+                _c.TestMouse(Native.WM_LBUTTONUP, closeX, closeY, 0);
+            });
+            WaitFor(delegate { return OnWheel(delegate { return !_c.TestActive; }); }, 1500);
+            Check(OnWheel(delegate { return _c.TestCloseCount == closesBefore + 1 && _c.TestClosedHwnd == new IntPtr(0x7101) && _c.TestSwitchCount == switchesBefore && _c.TestLaunchCountValue == launchesBefore; }), "releasing on the close badge closes that window");
+
+            // ---- 2. Browser tabs expansion ----
+            string browserExe = FindBrowserExe();
+            if (browserExe == null) { Console.WriteLine("  SKIP browser exe not found"); return; }
+            List<OpenWindowInfo> browser = new List<OpenWindowInfo>();
+            browser.Add(new OpenWindowInfo { Hwnd = new IntPtr(0x7201), Title = "浏览器测试窗口", ProcessPath = browserExe });
+            WheelSpaceBuilder.TestWindows = browser;
+            BrowserTabs.TestTabs = new List<BrowserTabInfo>();
+            string[] titles = new string[] { "第一个标签", "第二个标签", "第三个标签" };
+            for (int i = 0; i < titles.Length; i++) { BrowserTabInfo t = new BrowserTabInfo(); t.Index = i; t.Title = titles[i]; BrowserTabs.TestTabs.Add(t); }
+            BrowserTabs.LastSelectedHwnd = IntPtr.Zero; BrowserTabs.LastSelectedTab = -1; BrowserTabs.TestSelectCount = 0;
+            SpacePins.Save(new List<string> { _folderPin });
+            int launches2 = 0, switches2 = 0;
+            OnWheel(delegate { launches2 = _c.TestLaunchCountValue; switches2 = _c.TestSwitchCount; });
+            Check(StartSpaceAndWaitLoaded(), "space opens with the browser window in ring 2");
+            Check(HoverKind(WheelItem.KindSpaceWindow), "hover the browser window icon");
+            bool tabsExpanded = WaitFor(delegate
+            {
+                return OnWheel(delegate
+                {
+                    WheelForm f = _c.TestForm;
+                    return _c.TestActive && _c.TestTabsMode && _c.TestDepth == 1 && f.State == OverlayState.Ready
+                        && f.Page != null && f.Page.Items.Count == 3 && f.CurrentLayout != null && f.CurrentLayout.Items.Count == 3;
+                });
+            }, 6000);
+            Check(tabsExpanded, "browser window expands into its tab ring after 0.5s");
+            bool namesOk = OnWheel(delegate
+            {
+                LoadedPage pg = _c.TestForm.Page;
+                if (pg == null || pg.Items.Count != 3) return false;
+                return pg.Items[0].Name == "第一个标签" && pg.Items[1].Name == "第二个标签" && pg.Items[2].Name == "第三个标签";
+            });
+            Check(namesOk, "tab ring shows the browser's tab titles");
+            bool hoverTab = OnWheel(delegate
+            {
+                WheelForm f = _c.TestForm;
+                WheelLayout l = f.CurrentLayout;
+                LoadedPage pg = f.Page;
+                if (l == null || pg == null) return false;
+                for (int i = 0; i < l.Items.Count; i++)
+                {
+                    int idx = l.Items[i].ItemIndex;
+                    if (idx < 0 || idx >= pg.Items.Count) continue;
+                    if (pg.Items[idx].Name != "第二个标签") continue;
+                    _hoverX = (int)Math.Round(l.Items[i].X);
+                    _hoverY = (int)Math.Round(l.Items[i].Y);
+                    _c.TestSetCursor(_hoverX, _hoverY);
+                    _c.TestMouse(Native.WM_MOUSEMOVE, _hoverX, _hoverY, 0);
+                    return _c.TestHover == i;
+                }
+                return false;
+            });
+            Check(hoverTab, "can hover the second tab");
+            ReleaseAtHover();
+            WaitFor(delegate { return OnWheel(delegate { return !_c.TestActive; }); }, 1500);
+            Check(BrowserTabs.TestSelectCount == 1 && BrowserTabs.LastSelectedHwnd == new IntPtr(0x7201) && BrowserTabs.LastSelectedTab == 1, "releasing on a tab selects that tab of the browser window");
+            Check(OnWheel(delegate { return _c.TestLaunchCountValue == launches2 && _c.TestSwitchCount == switches2 && !_c.TestTabsMode; }), "selecting a tab does not launch or switch windows");
+
+            // ---- 3. Blank dwell from the tab ring returns to the wheel space ----
+            Check(StartSpaceAndWaitLoaded(), "space opens again for tab pop test");
+            Check(HoverKind(WheelItem.KindSpaceWindow), "hover browser window again");
+            bool expandedAgain = WaitFor(delegate { return OnWheel(delegate { return _c.TestActive && _c.TestTabsMode && _c.TestForm.State == OverlayState.Ready && _c.TestForm.Page != null; }); }, 6000);
+            Check(expandedAgain, "tabs expand again");
+            MoveTo(60, 800);
+            WaitFor(delegate { return OnWheel(delegate { return _c.TestHover < 0; }); }, 500);
+            bool popped = WaitFor(delegate { return OnWheel(delegate { return _c.TestActive && _c.TestDepth == 0 && _c.TestSpaceMode && !_c.TestTabsMode; }); }, 4500);
+            Check(popped, "1s blank dwell returns from the tab ring to the wheel space");
+            OnWheel(delegate { _c.TestSetButton(false); _c.TestMouse(Native.WM_LBUTTONUP, 60, 800, 0); });
+            WaitFor(delegate { return OnWheel(delegate { return !_c.TestActive; }); }, 1500);
+        }
+        catch (Exception ex)
+        {
+            _fail++;
+            Console.WriteLine("CLOSE/TABS EXCEPTION: " + ex);
+            try { OnWheel(delegate { _c.TestSetButton(false); if (_c.TestActive) _c.TestKey(Native.WM_KEYDOWN, Native.VK_ESCAPE); }); } catch { }
+        }
+        finally
+        {
+            WheelSpaceBuilder.TestWindows = saved;
+            BrowserTabs.TestTabs = null;
+            BrowserTabs.LastSelectedHwnd = IntPtr.Zero;
+            BrowserTabs.LastSelectedTab = -1;
+            SpacePins.Save(new List<string> { _folderPin, _appPin });
+            _c.TestBlank = true;
             WaitFor(delegate { return OnWheel(delegate { return !_c.TestActive; }); }, 1000);
         }
     }

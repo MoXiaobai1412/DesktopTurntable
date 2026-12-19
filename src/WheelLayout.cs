@@ -187,6 +187,22 @@ namespace DesktopTurntable
             return SpritePadding(dpiScale) + TileRadius(iconPx);
         }
 
+        public const float CloseBadgeRadiusDip = 10f;
+
+        /// <summary>
+        /// Small round "x" close badge at the top-left of a wheel-space window icon. Its centre sits
+        /// at about 0.78 tile radii towards the top-left, which stays inside the item's hit rect.
+        /// </summary>
+        public static RectangleF GetCloseBadgeRect(float itemX, float itemY, int iconPx, float dpiScale)
+        {
+            float tileR = TileRadius(iconPx);
+            float scale = dpiScale <= 0f ? 1f : dpiScale;
+            float r = CloseBadgeRadiusDip * scale;
+            float cx = itemX - tileR * 0.78f;
+            float cy = itemY - tileR * 0.78f;
+            return new RectangleF(cx - r, cy - r, r * 2f, r * 2f);
+        }
+
         public static RectangleF GetItemFootprint(float x, float y, int iconPx, float dpiScale)
         {
             float tileR = TileRadius(iconPx);

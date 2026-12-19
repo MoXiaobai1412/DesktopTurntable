@@ -15,6 +15,7 @@ namespace DesktopTurntable
         public string DisplayName;
         public string FullPath;
         public bool IsDirectory;
+        public int TabIndex = -1;
     }
 
     public sealed class FolderCatalog
@@ -92,6 +93,7 @@ namespace DesktopTurntable
         public Bitmap Icon;
         public int SpaceKind;
         public IntPtr WindowHandle;
+        public bool ExpandsTabs;
 
         public WheelItem(FolderEntry entry, Bitmap icon)
         {
