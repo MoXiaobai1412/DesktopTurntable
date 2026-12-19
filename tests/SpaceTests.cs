@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
+using System.Reflection;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
@@ -45,6 +46,7 @@ internal static class SpaceTests
             Scenario_Builder();
             Scenario_Controller();
             Scenario_Paging();
+            Scenario_HoverAnimation();
         }
         catch (Exception ex)
         {
@@ -174,6 +176,30 @@ internal static class SpaceTests
             if (fp.Left < 0 || fp.Right > bounds.Width || fp.Top < 58 * 1.5 || fp.Bottom > bounds.Height - 90 * 1.5) cornerVisible = false;
         }
         Check(cornerVisible, "corner space drops slots that would leave the screen");
+
+        // First ring at a corner: instead of dropping pins whose evenly-spread slot is off-screen,
+        // the fixed slots that remain visible take the first pins so a partial ring is still shown.
+        WheelLayout cornerPins = WheelLayout.BuildSpace(bounds, 1.5f, 2510f, 1510f, 6, 0, 0);
+        int cpCount = 0;
+        bool cpOrder = true;
+        for (int i = 0; i < cornerPins.Items.Count; i++)
+        {
+            if (cornerPins.Items[i].Ring != 0) continue;
+            if (cornerPins.Items[i].ItemIndex != cpCount) cpOrder = false;
+            cpCount++;
+        }
+        Check(cpCount > 0 && cpCount < 6, "corner space shows a partial first ring (" + cpCount + " of 6 pins)");
+        Check(cpOrder, "partial corner pins keep the first pin order (0..n-1)");
+        WheelLayout twoAtCorner = WheelLayout.BuildSpace(bounds, 1.5f, 2510f, 1510f, 2, 0, 0);
+        Check(twoAtCorner.Items.Count == 1, "a corner with one visible slot still shows one of two pins (got " + twoAtCorner.Items.Count + ")");
+        bool twoVisible = true;
+        for (int i = 0; i < twoAtCorner.Items.Count; i++)
+        {
+            PlacedItem it = twoAtCorner.Items[i];
+            RectangleF fp = WheelLayout.GetItemFootprint(it.X, it.Y, twoAtCorner.IconPx, twoAtCorner.DpiScale);
+            if (fp.Left < 0 || fp.Right > bounds.Width || fp.Top < 58 * 1.5 || fp.Bottom > bounds.Height - 90 * 1.5) twoVisible = false;
+        }
+        Check(twoVisible, "corner pins stay inside the screen");
     }
 
     private static void Scenario_Builder()
@@ -356,6 +382,62 @@ internal static class SpaceTests
         {
             _fail++;
             Console.WriteLine("PAGING EXCEPTION: " + ex);
+            try { OnWheel(delegate { _c.TestSetButton(false); if (_c.TestActive) _c.TestKey(Native.WM_KEYDOWN, Native.VK_ESCAPE); }); } catch { }
+        }
+        finally
+        {
+            WheelSpaceBuilder.TestWindows = saved;
+            SpacePins.Save(new List<string> { _folderPin, _appPin });
+            WaitFor(delegate { return OnWheel(delegate { return !_c.TestActive; }); }, 1000);
+        }
+    }
+
+    private static float FormFieldFloat(string name)
+    {
+        FieldInfo fi = typeof(WheelForm).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic);
+        return (float)fi.GetValue(_c.TestForm);
+    }
+
+    private static int FormFieldInt(string name)
+    {
+        FieldInfo fi = typeof(WheelForm).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic);
+        return (int)fi.GetValue(_c.TestForm);
+    }
+
+    private static void Scenario_HoverAnimation()
+    {
+        Console.WriteLine("Smooth hover animation");
+        if (_c == null) return;
+        List<OpenWindowInfo> saved = WheelSpaceBuilder.TestWindows;
+        List<OpenWindowInfo> pair = new List<OpenWindowInfo>();
+        pair.Add(new OpenWindowInfo { Hwnd = new IntPtr(0x4101), Title = "动画窗口一", ProcessPath = _appPin });
+        pair.Add(new OpenWindowInfo { Hwnd = new IntPtr(0x4102), Title = "动画窗口二", ProcessPath = _appPin });
+        WheelSpaceBuilder.TestWindows = pair;
+        SpacePins.Save(new List<string> { _folderPin, _appPin });
+        try
+        {
+            Check(StartSpaceAndWaitLoaded(), "space opens for the hover animation test");
+            Check(OnWheel(delegate { return FormFieldFloat("_hoverProgress") == 0f && FormFieldInt("_hoverIndex") == -1; }), "hover animation starts idle");
+            Check(HoverKind(WheelItem.KindSpaceFolder), "hover target is highlighted");
+            float early = OnWheel(delegate { return FormFieldFloat("_hoverProgress"); });
+            Check(early < 0.9f, "hover starts from a partial progress, not an instant jump (got " + early.ToString("0.00") + ")");
+            bool grew = WaitFor(delegate { return OnWheel(delegate { return FormFieldFloat("_hoverProgress") > 0.97f; }); }, 900);
+            Check(grew, "hover progress eases up to full over time");
+            // Move to empty space: the previous item fades out smoothly instead of vanishing instantly.
+            MoveTo(60, 800);
+            int outIdx = OnWheel(delegate { return FormFieldInt("_hoverOutIndex"); });
+            float outStart = OnWheel(delegate { return FormFieldFloat("_hoverOutProgress"); });
+            bool outDropped = WaitFor(delegate { return OnWheel(delegate { float q = FormFieldFloat("_hoverOutProgress"); return q > 0f && q < 0.999f; }); }, 400);
+            Check(outIdx >= 0 && outStart > 0.05f && outDropped, "old hover item fades out gradually (idx " + outIdx + ", start " + outStart.ToString("0.00") + ")");
+            bool faded = WaitFor(delegate { return OnWheel(delegate { return FormFieldInt("_hoverOutIndex") == -1 && FormFieldFloat("_hoverOutProgress") == 0f; }); }, 900);
+            Check(faded, "fade-out completes and clears the old hover state");
+            OnWheel(delegate { _c.TestSetButton(false); _c.TestMouse(Native.WM_LBUTTONUP, 60, 800, 0); _c.TestKey(Native.WM_KEYDOWN, Native.VK_ESCAPE); });
+            WaitFor(delegate { return OnWheel(delegate { return !_c.TestActive; }); }, 1500);
+        }
+        catch (Exception ex)
+        {
+            _fail++;
+            Console.WriteLine("HOVER EXCEPTION: " + ex);
             try { OnWheel(delegate { _c.TestSetButton(false); if (_c.TestActive) _c.TestKey(Native.WM_KEYDOWN, Native.VK_ESCAPE); }); } catch { }
         }
         finally

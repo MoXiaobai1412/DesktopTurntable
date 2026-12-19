@@ -44,6 +44,11 @@ namespace DesktopTurntable
         private WheelLayout _layout;
         private int _pageIndex;
         private int _hoverIndex = -1;
+        private float _hoverProgress;
+        private int _hoverOutIndex = -1;
+        private float _hoverOutProgress;
+        private float _hoverOutStart;
+        private int _hoverAnimStartTick;
         private float _centerX;
         private float _centerY;
         private Font _labelFont;
@@ -188,7 +193,7 @@ namespace DesktopTurntable
             _page = null;
             _layout = null;
             _pageIndex = 0;
-            _hoverIndex = -1;
+            _hoverIndex = -1; ResetHoverFields();
             _animating = false;
             _animT = 1f;
             _spaceMode = false;
@@ -215,7 +220,7 @@ namespace DesktopTurntable
             _page = null;
             _layout = null;
             _pageIndex = 0;
-            _hoverIndex = -1;
+            _hoverIndex = -1; ResetHoverFields();
             _spaceMode = true;
             _spacePinCount = 0;
             _spaceWindowCount = 0;
@@ -238,7 +243,7 @@ namespace DesktopTurntable
             _spacePinCount = pinCount;
             _spaceWindowCount = windowCount;
             _pageIndex = 0;
-            _hoverIndex = -1;
+            _hoverIndex = -1; ResetHoverFields();
             ApplySpaceLayout(page, pinCount, windowCount, pageIndex);
             _animStartTick = Environment.TickCount;
             _animating = animate && _state == OverlayState.Ready && _layout != null && _layout.Items.Count > 0;
@@ -250,7 +255,7 @@ namespace DesktopTurntable
         public void SetSpacePageIndex(int pageIndex)
         {
             if (!_spaceMode || _page == null) return;
-            _hoverIndex = -1;
+            _hoverIndex = -1; ResetHoverFields();
             ApplySpaceLayout(_page, _spacePinCount, _spaceWindowCount, pageIndex);
             _animating = false;
             _animT = 1f;
@@ -277,7 +282,7 @@ namespace DesktopTurntable
             _page = page;
             _layout = null;
             _pageIndex = 0;
-            _hoverIndex = -1;
+            _hoverIndex = -1; ResetHoverFields();
             _spaceMode = true;
             _spacePinCount = pinCount;
             _spaceWindowCount = windowCount;
@@ -307,7 +312,7 @@ namespace DesktopTurntable
             _page = null;
             _layout = null;
             _pageIndex = 0;
-            _hoverIndex = -1;
+            _hoverIndex = -1; ResetHoverFields();
             _animating = false;
             _animT = 1f;
             _veilStartTick = 0;
@@ -334,7 +339,7 @@ namespace DesktopTurntable
             _catalog = catalog;
             _page = page;
             _pageIndex = pageIndex;
-            _hoverIndex = -1;
+            _hoverIndex = -1; ResetHoverFields();
             Rectangle bounds = new Rectangle(0, 0, Math.Max(1, monitorBounds.Width), Math.Max(1, monitorBounds.Height));
             int itemCount = page == null ? 0 : page.Items.Count;
             _layout = WheelLayout.Build(bounds, _dpi, _centerX, _centerY, itemCount, pageIndex, catalog == null ? 0 : catalog.PageCount, catalog == null ? 0 : catalog.TotalCount);
@@ -369,7 +374,7 @@ namespace DesktopTurntable
             _page = null;
             _layout = null;
             _folderName = "";
-            _hoverIndex = -1;
+            _hoverIndex = -1; ResetHoverFields();
             _animating = false;
             _animT = 1f;
             _veilStartTick = 0;
@@ -390,7 +395,7 @@ namespace DesktopTurntable
             _catalog = catalog;
             _page = page;
             _pageIndex = pageIndex;
-            _hoverIndex = -1;
+            _hoverIndex = -1; ResetHoverFields();
             Rectangle bounds = new Rectangle(0, 0, Math.Max(1, _monitorBounds.Width), Math.Max(1, _monitorBounds.Height));
             int itemCount = page == null ? 0 : page.Items.Count;
             _layout = WheelLayout.Build(bounds, _dpi, _centerX, _centerY, itemCount, pageIndex, catalog == null ? 0 : catalog.PageCount, catalog == null ? 0 : catalog.TotalCount);
@@ -408,7 +413,7 @@ namespace DesktopTurntable
             _page = null;
             _layout = null;
             _pageIndex = pageIndex;
-            _hoverIndex = -1;
+            _hoverIndex = -1; ResetHoverFields();
             _animating = false;
             _animT = 1f;
             _state = OverlayState.PageLoading;
@@ -421,20 +426,45 @@ namespace DesktopTurntable
             _catalog = null;
             _page = null;
             _layout = null;
-            _hoverIndex = -1;
+            _hoverIndex = -1; ResetHoverFields();
             _animating = false;
             _animT = 1f;
             _state = OverlayState.Error;
             Invalidate();
         }
 
+        private const int HoverFadeMs = 170;
+
+        /// <summary>Clears the animated hover state (current + fading-out item).</summary>
+        private void ResetHoverFields()
+        {
+            _hoverProgress = 0f;
+            _hoverOutIndex = -1;
+            _hoverOutProgress = 0f;
+            _hoverOutStart = 0f;
+            _hoverAnimStartTick = 0;
+        }
+
         public void SetHover(int index)
         {
-            if (index != _hoverIndex)
+            if (index == _hoverIndex) return;
+            if (_hoverIndex >= 0 && _hoverProgress > 0.001f)
             {
-                _hoverIndex = index;
-                Invalidate();
+                // Keep the previous item briefly while it fades out.
+                _hoverOutIndex = _hoverIndex;
+                _hoverOutProgress = _hoverProgress;
+                _hoverOutStart = _hoverProgress;
             }
+            else if (index >= 0)
+            {
+                _hoverOutIndex = -1;
+                _hoverOutProgress = 0f;
+                _hoverOutStart = 0f;
+            }
+            _hoverIndex = index;
+            _hoverProgress = 0f;
+            _hoverAnimStartTick = Environment.TickCount;
+            Invalidate();
         }
 
         private static float EaseOutCubic(float t)
@@ -492,6 +522,38 @@ namespace DesktopTurntable
             {
                 _lastEffectTick = nowTick;
             }
+            bool hoverAnimating = false;
+            if (_hoverAnimStartTick != 0)
+            {
+                float ht = (float)unchecked(nowTick - _hoverAnimStartTick) / HoverFadeMs;
+                if (ht < 0f) ht = 0f;
+                if (ht > 1f) ht = 1f;
+                float eased = EaseOutCubic(ht);
+                if (_hoverIndex >= 0)
+                {
+                    _hoverProgress = eased;
+                    if (ht < 1f) hoverAnimating = true;
+                }
+                if (_hoverOutIndex >= 0)
+                {
+                    _hoverOutProgress = _hoverOutStart * (1f - eased);
+                    if (ht >= 1f)
+                    {
+                        _hoverOutIndex = -1;
+                        _hoverOutProgress = 0f;
+                        _hoverOutStart = 0f;
+                    }
+                    else
+                    {
+                        hoverAnimating = true;
+                    }
+                }
+                if (ht >= 1f)
+                {
+                    _hoverAnimStartTick = 0;
+                }
+            }
+            if (hoverAnimating) Invalidate();
             if (Visible && unchecked(nowTick - _lastTopMostTick) >= 400)
             {
                 _lastTopMostTick = nowTick;
@@ -569,8 +631,6 @@ namespace DesktopTurntable
 
             using (SolidBrush normalFill = new SolidBrush(Color.FromArgb(25, 255, 255, 255)))
             using (Pen normalPen = new Pen(Color.FromArgb(40, 255, 255, 255), 1.0f * dpi))
-            using (SolidBrush hoverFill = new SolidBrush(Color.FromArgb(58, 245, 196, 92)))
-            using (Pen hoverPen = new Pen(Color.FromArgb(255, 250, 206, 110), 2.0f * dpi))
             {
                 for (int i = 0; i < L.Items.Count; i++)
                 {
@@ -581,14 +641,32 @@ namespace DesktopTurntable
                     float x = cx + (p.X - cx) * s;
                     float y = cy + (p.Y - cy) * s;
                     float shrink = animating ? (RevealStartScale + (1f - RevealStartScale) * s) : 1f;
-                    bool hover = i == _hoverIndex && !animating;
-                    float tileR = L.IconPx * (hover ? WheelLayout.HoverTileRadiusFactor : WheelLayout.TileRadiusFactor);
+                    float hp = 0f;
+                    if (!animating)
+                    {
+                        if (i == _hoverIndex) hp = _hoverProgress;
+                        else if (i == _hoverOutIndex) hp = _hoverOutProgress;
+                        if (hp < 0f) hp = 0f;
+                        if (hp > 1f) hp = 1f;
+                    }
+                    bool hover = hp > 0.001f;
 
                     if (hover)
                     {
-                        g.FillEllipse(hoverFill, x - tileR, y - tileR, tileR * 2f, tileR * 2f);
-                        g.DrawEllipse(hoverPen, x - tileR, y - tileR, tileR * 2f, tileR * 2f);
-                        float iconSize = L.IconPx * WheelLayout.IconTileScale * WheelLayout.HoverIconScale;
+                        // Smooth hover: tile radius, colours, icon scale and label colour all
+                        // interpolate with hp (0 = idle item, 1 = fully highlighted).
+                        float tileR = L.IconPx * (WheelLayout.TileRadiusFactor + (WheelLayout.HoverTileRadiusFactor - WheelLayout.TileRadiusFactor) * hp);
+                        int fillA = (int)Math.Round(25 + (58 - 25) * hp);
+                        int penA = (int)Math.Round(40 + (255 - 40) * hp);
+                        int penR = (int)Math.Round(255 + (250 - 255) * hp);
+                        int penG = (int)Math.Round(255 + (206 - 255) * hp);
+                        int penB = (int)Math.Round(255 + (110 - 255) * hp);
+                        float penW = (1.0f + 1.0f * hp) * dpi;
+                        using (SolidBrush hf = new SolidBrush(Color.FromArgb(fillA, 245, 196, 92)))
+                            g.FillEllipse(hf, x - tileR, y - tileR, tileR * 2f, tileR * 2f);
+                        using (Pen hpen = new Pen(Color.FromArgb(penA, penR, penG, penB), penW))
+                            g.DrawEllipse(hpen, x - tileR, y - tileR, tileR * 2f, tileR * 2f);
+                        float iconSize = L.IconPx * WheelLayout.IconTileScale * (1f + (WheelLayout.HoverIconScale - 1f) * hp);
                         if (item != null && item.Icon != null)
                         {
                             g.DrawImage(item.Icon, new RectangleF(x - iconSize * 0.5f, y - iconSize * 0.5f, iconSize, iconSize));
@@ -597,7 +675,12 @@ namespace DesktopTurntable
                         {
                             DrawFallbackGlyph(g, item == null ? "?" : item.Name, new RectangleF(x - iconSize * 0.5f, y - iconSize * 0.5f, iconSize, iconSize));
                         }
-                        DrawItemLabel(g, item == null ? "" : item.Name, x, y, L.IconPx, true);
+                        Color lc = Color.FromArgb(
+                            (int)Math.Round(238 + (255 - 238) * hp),
+                            (int)Math.Round(246 + (255 - 246) * hp),
+                            (int)Math.Round(248 + (216 - 248) * hp),
+                            (int)Math.Round(253 + (128 - 253) * hp));
+                        DrawItemLabelColored(g, item == null ? "" : item.Name, x, y, L.IconPx, lc, hp > 0.6f);
                         continue;
                     }
 
@@ -790,6 +873,27 @@ namespace DesktopTurntable
             float top = itemY + tileR + WheelLayout.LabelGap(dpi);
             Font font = hover ? _labelHoverFont : _labelFont;
             using (SolidBrush b = new SolidBrush(hover ? Color.FromArgb(255, 255, 216, 128) : Color.FromArgb(238, 246, 248, 253)))
+            using (StringFormat sf = new StringFormat(StringFormat.GenericTypographic))
+            {
+                sf.Alignment = StringAlignment.Center;
+                sf.LineAlignment = StringAlignment.Center;
+                sf.Trimming = StringTrimming.EllipsisCharacter;
+                sf.FormatFlags |= StringFormatFlags.NoWrap;
+                g.DrawString(name, font, b, new RectangleF(itemX - maxW * 0.5f, top, maxW, labelH), sf);
+            }
+        }
+
+        private void DrawItemLabelColored(Graphics g, string name, float itemX, float itemY, int iconPx, Color color, bool bold)
+        {
+            if (string.IsNullOrEmpty(name)) return;
+            EnsureLabelFonts();
+            float dpi = _dpi;
+            float tileR = WheelLayout.TileRadius(iconPx);
+            float maxW = WheelLayout.LabelMaxWidth(iconPx, dpi);
+            float labelH = WheelLayout.LabelHeight(dpi);
+            float top = itemY + tileR + WheelLayout.LabelGap(dpi);
+            Font font = bold ? _labelHoverFont : _labelFont;
+            using (SolidBrush b = new SolidBrush(color))
             using (StringFormat sf = new StringFormat(StringFormat.GenericTypographic))
             {
                 sf.Alignment = StringAlignment.Center;

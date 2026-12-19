@@ -454,11 +454,15 @@ namespace DesktopTurntable
             layout.Rmax = rmax;
             layout.IconPx = iconPx;
 
-            // Ring 0 candidate slots (pins): evenly spaced over the pins, filtered for visibility.
+            // Ring 0 slots (pins). When the whole pin ring fits on screen the pins are spread
+            // evenly around it. Near a screen edge/corner where some of those positions fall
+            // outside, fall back to the six fixed slots and only show the pins that fit there
+            // (the first ones in pin order), so a corner still shows a usable partial ring.
             List<Slot> pinSlots = new List<Slot>();
             if (pinCount > 0)
             {
                 float r0 = (float)(rmax * SpaceRadiiFractions[0]);
+                List<Slot> evenSlots = new List<Slot>();
                 for (int i = 0; i < pinCount; i++)
                 {
                     double angle = (-90.0 + 360.0 * i / pinCount) * Math.PI / 180.0;
@@ -470,7 +474,35 @@ namespace DesktopTurntable
                     slot.Y = y;
                     slot.Ring = 0;
                     slot.SlotIndex = i;
-                    pinSlots.Add(slot);
+                    evenSlots.Add(slot);
+                }
+                if (evenSlots.Count == pinCount)
+                {
+                    pinSlots = evenSlots;
+                }
+                else
+                {
+                    List<Slot> fixedVisible = new List<Slot>();
+                    for (int i = 0; i < SpacePinCap; i++)
+                    {
+                        double angle = (-90.0 + 360.0 * i / SpacePinCap) * Math.PI / 180.0;
+                        float x = centerX + (float)(Math.Cos(angle) * r0);
+                        float y = centerY + (float)(Math.Sin(angle) * r0);
+                        if (!IsFootprintVisible(GetItemFootprint(x, y, iconPx, dpi), w, h, dpi)) continue;
+                        Slot slot = new Slot();
+                        slot.X = x;
+                        slot.Y = y;
+                        slot.Ring = 0;
+                        slot.SlotIndex = fixedVisible.Count;
+                        fixedVisible.Add(slot);
+                    }
+                    int show = Math.Min(pinCount, fixedVisible.Count);
+                    for (int i = 0; i < show; i++)
+                    {
+                        Slot slot = fixedVisible[i];
+                        slot.SlotIndex = i;
+                        pinSlots.Add(slot);
+                    }
                 }
             }
 
