@@ -34,6 +34,7 @@ internal static class GestureTests
 
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
+        WheelForm.SuppressWindow = true;
 
         _c = new WheelController(OnError, true);
         string error;

@@ -557,6 +557,7 @@ internal static class SpaceTests
         Console.WriteLine("Wheel space controller");
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
+        WheelForm.SuppressWindow = true;
         SpacePins.Save(new List<string> { _folderPin, _appPin });
         _c = new WheelController(delegate(string m) { Console.WriteLine("  [onError] " + m); }, true);
         string error;

@@ -1279,7 +1279,7 @@ namespace DesktopTurntable
             int hover = -1;
             WheelLayout layout = _form.CurrentLayout;
             LoadedPage page = _form.Page;
-            if (layout != null && page != null && page.Items.Count > 0 && _form.Visible)
+            if (layout != null && page != null && page.Items.Count > 0 && (_form.Visible || WheelForm.SuppressWindow))
             {
                 float cx = x - _monitorRect.Left;
                 float cy = y - _monitorRect.Top;

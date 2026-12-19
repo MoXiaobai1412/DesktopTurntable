@@ -361,6 +361,11 @@ namespace DesktopTurntable
         {
             Prepare();
             Bounds = monitorBounds;
+            if (SuppressWindow)
+            {
+                _lastTopMostTick = Environment.TickCount;
+                return;
+            }
             if (!Visible) Show();
             Native.SetWindowPos(Handle, Native.HWND_TOPMOST, monitorBounds.Left, monitorBounds.Top, monitorBounds.Width, monitorBounds.Height, Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
             _lastTopMostTick = Environment.TickCount;
@@ -434,6 +439,9 @@ namespace DesktopTurntable
         }
 
         private const int HoverFadeMs = 170;
+
+        /// <summary>When true the overlay never actually shows a window (used by automated tests).</summary>
+        public static bool SuppressWindow;
 
         /// <summary>Clears the animated hover state (current + fading-out item).</summary>
         private void ResetHoverFields()
