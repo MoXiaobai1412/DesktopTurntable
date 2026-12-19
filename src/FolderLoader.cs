@@ -83,8 +83,15 @@ namespace DesktopTurntable
 
     public sealed class WheelItem
     {
+        public const int KindNormal = 0;
+        public const int KindSpaceFolder = 1;
+        public const int KindSpaceApp = 2;
+        public const int KindSpaceWindow = 3;
+
         public FolderEntry Entry;
         public Bitmap Icon;
+        public int SpaceKind;
+        public IntPtr WindowHandle;
 
         public WheelItem(FolderEntry entry, Bitmap icon)
         {
@@ -196,6 +203,43 @@ namespace DesktopTurntable
                     }
                 }
             }
+            try { BuildSprites(page, dpiScale); }
+            catch { page.Sprites = null; }
+            return page;
+        }
+
+        /// <summary>Extracts the shell icon of any file/folder path at the requested size.</summary>
+        public static Bitmap ExtractIconForPath(string path, int size)
+        {
+            if (string.IsNullOrEmpty(path) || size < 1) return null;
+            lock (SyncRoot)
+            {
+                IImageList list = AcquireImageList();
+                try { return Extract(list, path, size); }
+                catch { return null; }
+                finally
+                {
+                    if (list != null) { try { Marshal.ReleaseComObject(list); } catch { } }
+                }
+            }
+        }
+
+        /// <summary>Converts an HICON owned by someone else into an icon bitmap of the requested size.</summary>
+        public static Bitmap BitmapFromHIcon(IntPtr hIcon, int size)
+        {
+            if (hIcon == IntPtr.Zero) return null;
+            try { return FromHandle(hIcon, size); }
+            catch { return null; }
+        }
+
+        /// <summary>Builds a LoadedPage (icons + pre-composited sprites) from ready-made wheel items.</summary>
+        public static LoadedPage BuildPageFromItems(List<WheelItem> items, int iconPx, int ringCount, float dpiScale)
+        {
+            LoadedPage page = new LoadedPage();
+            page.PageIndex = 0;
+            page.RingCount = ringCount;
+            page.IconPx = iconPx;
+            if (items != null) page.Items.AddRange(items);
             try { BuildSprites(page, dpiScale); }
             catch { page.Sprites = null; }
             return page;

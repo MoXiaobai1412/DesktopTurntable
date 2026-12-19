@@ -64,6 +64,9 @@ namespace DesktopTurntable
         public const float BottomReserveDip = 90f;
         public const float HitPaddingDip = 4f;
 
+        public const int SpacePinCap = 6;
+        public const int SpaceWindowCap = 18;
+        private static readonly double[] SpaceRadiiFractions = { 0.32, 0.70 };
         private static readonly int[] RingCaps = { 8, 16, 24 };
         private static readonly double[][] RadiiFractions =
         {
@@ -94,6 +97,7 @@ namespace DesktopTurntable
         public int PageIndex;
         public int PageCount;
         public int TotalCount;
+        public bool IsSpace;
         public readonly List<PlacedItem> Items = new List<PlacedItem>();
 
         public static int GetRingCount(int itemCount)
@@ -392,6 +396,93 @@ namespace DesktopTurntable
                     layout.Items.Add(pi);
                 }
             }
+            return layout;
+        }
+
+        /// <summary>Icon size used by the wheel space (two rings: pinned favourites inside, open windows outside).</summary>
+        public static int SpaceIconPx(float dpiScale)
+        {
+            return GetIconPx(2, dpiScale);
+        }
+
+        /// <summary>
+        /// Layout for the desktop "wheel space": ring 0 = up to 6 pinned folders/apps evenly spaced,
+        /// ring 1 = up to 18 open windows evenly spaced. Item indices are pins first, then windows.
+        /// </summary>
+        public static WheelLayout BuildSpace(Rectangle bounds, float dpiScale, float centerX, float centerY, int pinCount, int windowCount)
+        {
+            WheelLayout layout = new WheelLayout();
+            layout.IsSpace = true;
+            layout.Bounds = bounds;
+            layout.DpiScale = dpiScale <= 0f ? 1f : dpiScale;
+            layout.CenterX = centerX;
+            layout.CenterY = centerY;
+            if (pinCount < 0) pinCount = 0;
+            if (pinCount > SpacePinCap) pinCount = SpacePinCap;
+            if (windowCount < 0) windowCount = 0;
+            if (windowCount > SpaceWindowCap) windowCount = SpaceWindowCap;
+            layout.PageCount = 1;
+            layout.TotalCount = pinCount + windowCount;
+            if (layout.TotalCount == 0 || bounds.Width <= 0 || bounds.Height <= 0)
+            {
+                layout.RingCount = 0;
+                layout.IconPx = 0;
+                layout.Rmax = 0f;
+                layout.HubRadius = 0f;
+                return layout;
+            }
+            float dpi = layout.DpiScale;
+            float rmax = ComputeRmax(bounds.Width, bounds.Height);
+            int iconPx = SpaceIconPx(dpi);
+            layout.Rmax = rmax;
+            layout.IconPx = iconPx;
+            layout.RingCount = windowCount > 0 ? 2 : 1;
+
+            int idx = 0;
+            if (pinCount > 0)
+            {
+                float radius = (float)(rmax * SpaceRadiiFractions[0]);
+                for (int i = 0; i < pinCount; i++)
+                {
+                    double angle = (-90.0 + 360.0 * i / pinCount) * Math.PI / 180.0;
+                    PlacedItem pi = new PlacedItem();
+                    pi.X = centerX + (float)(Math.Cos(angle) * radius);
+                    pi.Y = centerY + (float)(Math.Sin(angle) * radius);
+                    pi.Ring = 0;
+                    pi.RingIndex = i;
+                    pi.ItemIndex = idx++;
+                    layout.Items.Add(pi);
+                }
+            }
+            if (windowCount > 0)
+            {
+                float radius = (float)(rmax * SpaceRadiiFractions[1]);
+                for (int i = 0; i < windowCount; i++)
+                {
+                    double angle = (-90.0 + 360.0 * i / windowCount) * Math.PI / 180.0;
+                    PlacedItem pi = new PlacedItem();
+                    pi.X = centerX + (float)(Math.Cos(angle) * radius);
+                    pi.Y = centerY + (float)(Math.Sin(angle) * radius);
+                    pi.Ring = 1;
+                    pi.RingIndex = i;
+                    pi.ItemIndex = idx++;
+                    layout.Items.Add(pi);
+                }
+            }
+
+            float innerR = (float)(rmax * (pinCount > 0 ? SpaceRadiiFractions[0] : SpaceRadiiFractions[1]));
+            float tileR = TileRadius(iconPx);
+            float hub = innerR - tileR - 14f * dpi;
+            float minHub = 34f * dpi;
+            float maxHub = 96f * dpi;
+            if (hub < minHub) hub = minHub;
+            if (hub > maxHub) hub = maxHub;
+            if (hub > innerR * 0.92f) hub = innerR * 0.92f;
+            float edge = Math.Min(Math.Min(centerX, bounds.Width - centerX), Math.Min(centerY, bounds.Height - centerY));
+            float maxByEdge = edge - 6f * dpi;
+            if (maxByEdge < 0f) maxByEdge = 0f;
+            if (hub > maxByEdge) hub = maxByEdge;
+            layout.HubRadius = hub;
             return layout;
         }
 

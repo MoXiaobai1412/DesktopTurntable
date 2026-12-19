@@ -1,6 +1,7 @@
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.Drawing.Text;
 using System.Text;
 using System.Windows.Forms;
@@ -54,6 +55,23 @@ namespace DesktopTurntable
         private float _animT = 1f;
         private int _veilStartTick;
 
+        // Backdrop ("灰幕") effect.
+        private BackdropEffect _effect;
+        private string _effectId = "";
+        private Bitmap _backdropStatic;
+        private int _backdropWidth;
+        private int _backdropHeight;
+        private float _backdropDpi;
+        private BackdropEffect _backdropOwner;
+        private double _effectSeconds;
+        private int _lastEffectTick;
+        private int _lastEffectInvalidate;
+
+        // Wheel space (desktop blank long-press).
+        private bool _spaceMode;
+        private int _spacePinCount;
+        private int _spaceWindowCount;
+
         public WheelForm()
         {
             AutoScaleMode = AutoScaleMode.None;
@@ -66,6 +84,7 @@ namespace DesktopTurntable
             Text = "DesktopTurntable Overlay";
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.Opaque, true);
             UpdateStyles();
+            SetBackdropEffect(BackdropEffectRegistry.DefaultId);
         }
 
         protected override bool ShowWithoutActivation
@@ -87,6 +106,7 @@ namespace DesktopTurntable
                     _labelHoverFont.Dispose();
                     _labelHoverFont = null;
                 }
+                DisposeBackdropStatic();
             }
             base.Dispose(disposing);
         }
@@ -113,6 +133,40 @@ namespace DesktopTurntable
         public WheelLayout CurrentLayout { get { return _layout; } }
         public LoadedPage Page { get { return _page; } }
         public OverlayState State { get { return _state; } }
+        public string EffectId { get { return _effectId; } }
+
+        /// <summary>Switches the backdrop effect id (built-in or plugin). Unknown ids fall back to the default.</summary>
+        public void SetBackdropEffect(string effectId)
+        {
+            BackdropEffectEntry entry = BackdropEffectRegistry.Find(effectId);
+            BackdropEffect fx = entry != null ? entry.Effect : null;
+            string id = entry != null ? entry.Id : "";
+            if (_effect == fx && string.Equals(_effectId, id, StringComparison.OrdinalIgnoreCase)) return;
+            _effect = fx;
+            _effectId = id;
+            DisposeBackdropStatic();
+            if (Visible) Invalidate();
+        }
+
+        public void ResetEffectClock()
+        {
+            _effectSeconds = 0.0;
+            _lastEffectTick = Environment.TickCount;
+            _lastEffectInvalidate = 0;
+        }
+
+        private void DisposeBackdropStatic()
+        {
+            if (_backdropStatic != null)
+            {
+                try { _backdropStatic.Dispose(); } catch { }
+                _backdropStatic = null;
+            }
+            _backdropOwner = null;
+            _backdropWidth = 0;
+            _backdropHeight = 0;
+            _backdropDpi = 0f;
+        }
 
         public void ShowOverlay(Rectangle monitorBounds, float dpiScale, string folderName, float centerX, float centerY)
         {
@@ -129,9 +183,86 @@ namespace DesktopTurntable
             _hoverIndex = -1;
             _animating = false;
             _animT = 1f;
+            _spaceMode = false;
+            _spacePinCount = 0;
+            _spaceWindowCount = 0;
             _veilStartTick = Environment.TickCount;
+            ResetEffectClock();
             Opacity = 0.0;
 
+            ApplyMonitor(monitorBounds);
+            Invalidate();
+        }
+
+        /// <summary>Shows the wheel space opened by a long press on blank desktop.</summary>
+        public void ShowSpaceOverlay(Rectangle monitorBounds, float dpiScale, float centerX, float centerY)
+        {
+            _monitorBounds = monitorBounds;
+            _dpi = dpiScale <= 0f ? 1f : dpiScale;
+            _folderName = "转盘空间";
+            _centerX = centerX;
+            _centerY = centerY;
+            _state = OverlayState.Loading;
+            _catalog = null;
+            _page = null;
+            _layout = null;
+            _pageIndex = 0;
+            _hoverIndex = -1;
+            _spaceMode = true;
+            _spacePinCount = 0;
+            _spaceWindowCount = 0;
+            _animating = false;
+            _animT = 1f;
+            _veilStartTick = Environment.TickCount;
+            ResetEffectClock();
+            Opacity = 0.0;
+
+            ApplyMonitor(monitorBounds);
+            Invalidate();
+        }
+
+        /// <summary>Sets the loaded content of the wheel space (pins + open windows).</summary>
+        public void SetSpacePage(LoadedPage page, int pinCount, int windowCount, bool animate)
+        {
+            _catalog = null;
+            _page = page;
+            _spaceMode = true;
+            _spacePinCount = pinCount;
+            _spaceWindowCount = windowCount;
+            _pageIndex = 0;
+            _hoverIndex = -1;
+            Rectangle bounds = new Rectangle(0, 0, Math.Max(1, _monitorBounds.Width), Math.Max(1, _monitorBounds.Height));
+            _layout = WheelLayout.BuildSpace(bounds, _dpi, _centerX, _centerY, pinCount, windowCount);
+            _state = (pinCount + windowCount) == 0 ? OverlayState.Empty : OverlayState.Ready;
+            _animStartTick = Environment.TickCount;
+            _animating = animate && _state == OverlayState.Ready && _layout != null && _layout.Items.Count > 0;
+            _animT = _animating ? 0f : 1f;
+            Invalidate();
+        }
+
+        /// <summary>Restores the wheel space after a child folder level was popped.</summary>
+        public void RestoreSpaceLevel(Rectangle monitorBounds, float dpiScale, float centerX, float centerY, LoadedPage page, int pinCount, int windowCount)
+        {
+            _monitorBounds = monitorBounds;
+            _dpi = dpiScale <= 0f ? 1f : dpiScale;
+            _folderName = "转盘空间";
+            _centerX = centerX;
+            _centerY = centerY;
+            _catalog = null;
+            _page = page;
+            _layout = null;
+            _pageIndex = 0;
+            _hoverIndex = -1;
+            _spaceMode = true;
+            _spacePinCount = pinCount;
+            _spaceWindowCount = windowCount;
+            Rectangle bounds = new Rectangle(0, 0, Math.Max(1, monitorBounds.Width), Math.Max(1, monitorBounds.Height));
+            _layout = WheelLayout.BuildSpace(bounds, _dpi, _centerX, _centerY, pinCount, windowCount);
+            _state = (pinCount + windowCount) == 0 ? OverlayState.Empty : OverlayState.Ready;
+            _animating = false;
+            _animT = 1f;
+            _veilStartTick = 0;
+            if (Opacity != TargetOpacity) Opacity = TargetOpacity;
             ApplyMonitor(monitorBounds);
             Invalidate();
         }
@@ -157,6 +288,9 @@ namespace DesktopTurntable
             _animating = false;
             _animT = 1f;
             _veilStartTick = 0;
+            _spaceMode = false;
+            _spacePinCount = 0;
+            _spaceWindowCount = 0;
             if (Opacity != TargetOpacity) Opacity = TargetOpacity;
 
             ApplyMonitor(monitorBounds);
@@ -186,6 +320,9 @@ namespace DesktopTurntable
             _animating = false;
             _animT = 1f;
             _veilStartTick = 0;
+            _spaceMode = false;
+            _spacePinCount = 0;
+            _spaceWindowCount = 0;
             if (Opacity != TargetOpacity) Opacity = TargetOpacity;
 
             ApplyMonitor(monitorBounds);
@@ -212,6 +349,11 @@ namespace DesktopTurntable
             _animating = false;
             _animT = 1f;
             _veilStartTick = 0;
+            _spaceMode = false;
+            _spacePinCount = 0;
+            _spaceWindowCount = 0;
+            _effectSeconds = 0.0;
+            DisposeBackdropStatic();
         }
 
         public void SetPageData(FolderCatalog catalog, LoadedPage page, int pageIndex)
@@ -309,6 +451,23 @@ namespace DesktopTurntable
                 if (_animT >= 1f) _animating = false;
                 Invalidate();
             }
+            if (_effect != null && _effect.Animated && Visible)
+            {
+                int dt = _lastEffectTick == 0 ? 0 : unchecked(nowTick - _lastEffectTick);
+                if (dt < 0) dt = 0;
+                if (dt > 120) dt = 120;
+                _lastEffectTick = nowTick;
+                _effectSeconds += dt / 1000.0;
+                if (unchecked(nowTick - _lastEffectInvalidate) >= 33)
+                {
+                    _lastEffectInvalidate = nowTick;
+                    Invalidate();
+                }
+            }
+            else
+            {
+                _lastEffectTick = nowTick;
+            }
         }
 
         private float RingProgress(int ring, float t)
@@ -336,8 +495,8 @@ namespace DesktopTurntable
             g.CompositingQuality = CompositingQuality.HighSpeed;
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
 
-            // Plain uniform dim: the form's Opacity does the veiling, nothing else to draw.
-            g.Clear(BackColor);
+            // Backdrop ("灰幕") effect: cached static layer plus an optional animated layer.
+            DrawBackdrop(g, w, h);
 
             float cx = _layout != null ? _layout.CenterX : _centerX;
             float cy = _layout != null ? _layout.CenterY : _centerY;
@@ -477,10 +636,64 @@ namespace DesktopTurntable
                     g.DrawImage(_page.FolderIcon, new RectangleF(cx - folderSize * 0.5f, cy - folderSize * 0.5f, folderSize, folderSize));
                     g.InterpolationMode = savedMode;
                 }
+                else if (_spaceMode)
+                {
+                    DrawSpaceGlyph(g, cx, cy, hub * 0.90f, Color.FromArgb(225, 170, 215, 255));
+                }
                 else
                 {
                     DrawFolderGlyph(g, cx, cy, hub * 0.85f, Color.FromArgb(220, 245, 190, 80));
                 }
+            }
+        }
+
+        private void DrawBackdrop(Graphics g, int w, int h)
+        {
+            BackdropEffect fx = _effect;
+            if (fx == null)
+            {
+                g.Clear(BackColor);
+                return;
+            }
+            if (_backdropStatic == null || _backdropOwner != fx || _backdropWidth != w || _backdropHeight != h || Math.Abs(_backdropDpi - _dpi) > 0.001f)
+            {
+                DisposeBackdropStatic();
+                try
+                {
+                    Bitmap bmp = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
+                    bmp.SetResolution(96f, 96f);
+                    using (Graphics bg = Graphics.FromImage(bmp))
+                    {
+                        bg.SmoothingMode = SmoothingMode.AntiAlias;
+                        bg.PixelOffsetMode = PixelOffsetMode.Half;
+                        bg.CompositingQuality = CompositingQuality.HighSpeed;
+                        bg.Clear(BackColor);
+                        fx.PaintStatic(bg, new Rectangle(0, 0, w, h), _dpi);
+                    }
+                    _backdropStatic = bmp;
+                    _backdropOwner = fx;
+                    _backdropWidth = w;
+                    _backdropHeight = h;
+                    _backdropDpi = _dpi;
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Error("Paint backdrop failed", ex);
+                    _backdropStatic = null;
+                }
+            }
+            if (_backdropStatic != null) g.DrawImageUnscaled(_backdropStatic, 0, 0);
+            else g.Clear(BackColor);
+            if (fx.Animated && _effectSeconds > 0.0001)
+            {
+                GraphicsState saved = g.Save();
+                try
+                {
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    fx.PaintFrame(g, new Rectangle(0, 0, w, h), _dpi, _effectSeconds);
+                }
+                catch (Exception ex) { AppLog.Error("Paint backdrop frame failed", ex); }
+                finally { g.Restore(saved); }
             }
         }
 
@@ -529,8 +742,9 @@ namespace DesktopTurntable
             float dpi = _dpi;
             if (_state == OverlayState.Loading || _state == OverlayState.PageLoading)
             {
-                // Static folder glyph; no spinner.
-                DrawFolderGlyph(g, cx, cy, 40f * dpi, Color.FromArgb(170, 255, 255, 255));
+                // Static glyph; no spinner.
+                if (_spaceMode) DrawSpaceGlyph(g, cx, cy, 62f * dpi, Color.FromArgb(180, 175, 215, 255));
+                else DrawFolderGlyph(g, cx, cy, 40f * dpi, Color.FromArgb(170, 255, 255, 255));
             }
             else if (_state == OverlayState.Empty)
             {
@@ -544,6 +758,10 @@ namespace DesktopTurntable
                 if (_page != null && _page.FolderIcon != null)
                 {
                     g.DrawImage(_page.FolderIcon, new RectangleF(cx - folderSize * 0.5f, cy - folderSize * 0.5f, folderSize, folderSize));
+                }
+                else if (_spaceMode)
+                {
+                    DrawSpaceGlyph(g, cx, cy, 76f * dpi, Color.FromArgb(180, 175, 215, 255));
                 }
                 else
                 {
@@ -629,10 +847,45 @@ namespace DesktopTurntable
             }
         }
 
+        private void DrawSpaceGlyph(Graphics g, float cx, float cy, float size, Color color)
+        {
+            float w = Math.Max(12f, size);
+            float r = w * 0.42f;
+            float penW = Math.Max(1.5f, size * 0.045f);
+            try
+            {
+                using (Pen pen = new Pen(color, penW))
+                {
+                    pen.LineJoin = LineJoin.Round;
+                    g.DrawEllipse(pen, cx - r, cy - r, r * 2f, r * 2f);
+                }
+                using (SolidBrush b = new SolidBrush(color))
+                {
+                    float dot = w * 0.085f;
+                    g.FillEllipse(b, cx - dot, cy - dot, dot * 2f, dot * 2f);
+                    for (int i = 0; i < 6; i++)
+                    {
+                        double a = (-90.0 + 60.0 * i) * Math.PI / 180.0;
+                        float x = cx + (float)(Math.Cos(a) * r * 1.55f);
+                        float y = cy + (float)(Math.Sin(a) * r * 1.55f);
+                        g.FillEllipse(b, x - dot, y - dot, dot * 2f, dot * 2f);
+                    }
+                }
+            }
+            catch { }
+        }
+
         private string BuildTitleSuffix()
         {
             if (_state == OverlayState.Loading) return "正在读取…";
             if (_state == OverlayState.Error) return "读取失败";
+            if (_spaceMode)
+            {
+                StringBuilder space = new StringBuilder();
+                space.Append("常用 ").Append(_spacePinCount).Append(" 个");
+                space.Append("  ·  运行中 ").Append(_spaceWindowCount).Append(" 个");
+                return space.ToString();
+            }
             if (_catalog == null) return "";
             StringBuilder sb = new StringBuilder();
             if (_catalog.PageCount > 1)
@@ -699,6 +952,20 @@ namespace DesktopTurntable
 
         private string DefaultHint()
         {
+            if (_spaceMode)
+            {
+                switch (_state)
+                {
+                    case OverlayState.Loading: return "正在展开转盘空间…";
+                    case OverlayState.PageLoading: return "正在翻页…";
+                    case OverlayState.Error: return "无法读取转盘空间，松开退出";
+                    case OverlayState.Empty: return "转盘空间还没有内容  ·  右键托盘“转盘空间常用项…”添加";
+                    case OverlayState.Ready:
+                        if (_spacePinCount + _spaceWindowCount == 0) return "转盘空间还没有内容  ·  右键托盘“转盘空间常用项…”添加";
+                        return "拖到文件夹可展开  ·  拖到应用或窗口松开启动/切换  ·  其他位置松开退出";
+                }
+                return "";
+            }
             switch (_state)
             {
                 case OverlayState.Loading: return "正在展开文件夹…";
@@ -735,9 +1002,16 @@ namespace DesktopTurntable
             {
                 hover = true;
                 line1 = hovered.Name;
-                line2 = (_catalog != null && _catalog.PageCount > 1)
-                    ? "松开启动  ·  拖到其他位置取消  ·  滚轮翻页"
-                    : "松开启动  ·  拖到其他位置取消";
+                if (hovered.SpaceKind == WheelItem.KindSpaceFolder)
+                    line2 = "松开打开文件夹  ·  停留 0.5 秒展开  ·  拖到其他位置取消";
+                else if (hovered.SpaceKind == WheelItem.KindSpaceApp)
+                    line2 = "松开启动  ·  拖到其他位置取消";
+                else if (hovered.SpaceKind == WheelItem.KindSpaceWindow)
+                    line2 = "松开切换到该窗口  ·  拖到其他位置取消";
+                else
+                    line2 = (_catalog != null && _catalog.PageCount > 1)
+                        ? "松开启动  ·  拖到其他位置取消  ·  滚轮翻页"
+                        : "松开启动  ·  拖到其他位置取消";
             }
             else
             {

@@ -110,6 +110,26 @@ namespace DesktopTurntable
             }
         }
 
+        /// <summary>True when the point is over the desktop list view but not over any icon or label.</summary>
+        public static bool IsBlankDesktopPoint(Native.POINT screenPoint)
+        {
+            IntPtr lv = Find();
+            if (lv == IntPtr.Zero) return false;
+            if (!IsPointOnDesktop(lv, screenPoint)) return false;
+            try
+            {
+                using (RemoteListView remote = RemoteListView.Open(lv))
+                {
+                    if (remote == null) return false;
+                    int item;
+                    uint flags;
+                    if (!remote.HitTest(screenPoint, out item, out flags)) return true;
+                    return (flags & Native.LVHT_ONITEM) == 0;
+                }
+            }
+            catch { return false; }
+        }
+
         public static bool TryResolveDesktopFolder(string displayName, out string folderPath)
         {
             string sourcePath;

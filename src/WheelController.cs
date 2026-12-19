@@ -74,6 +74,12 @@ namespace DesktopTurntable
         private WheelGeometry _geometry;
         private string _sourcePath;
 
+        // Wheel space (desktop blank long-press).
+        private bool _spaceMode;
+        private int _spacePinCount;
+        private int _spaceWindowCount;
+        private volatile string _backdropEffectId;
+
         // Multi-level navigation. Each entry below the current level keeps its catalog,
         // loaded page and geometry so popping back is instant. Pages are owned by exactly
         // one level and disposed when that level leaves the stack.
@@ -99,6 +105,9 @@ namespace DesktopTurntable
             public Rectangle MonitorRect;
             public float Dpi;
             public WheelGeometry Geometry;
+            public bool IsSpace;
+            public int SpacePinCount;
+            public int SpaceWindowCount;
 
             public void Dispose()
             {
@@ -124,6 +133,12 @@ namespace DesktopTurntable
         internal int TestCenterX;
         internal int TestCenterY;
         internal string TestSourcePath;
+        internal bool TestBlank;
+        internal IntPtr TestSwitchedHwnd;
+        internal int TestSwitchCount;
+        internal bool TestSpaceMode { get { return _spaceMode; } }
+        internal int TestSpacePinCount { get { return _spacePinCount; } }
+        internal int TestSpaceWindowCount { get { return _spaceWindowCount; } }
         internal int TestDepth { get { return _levels.Count; } }
         internal string TestCurrentFolderPath { get { return _folderPath; } }
         internal string TestCurrentSourcePath { get { return _sourcePath; } }
@@ -243,6 +258,26 @@ namespace DesktopTurntable
             }
         }
 
+        /// <summary>Applies a backdrop effect id (see BackdropEffectRegistry) to the overlay.</summary>
+        public void SetBackdropEffect(string effectId)
+        {
+            _backdropEffectId = effectId;
+            WheelForm form = _form;
+            if (form == null) return;
+            try
+            {
+                if (form.IsHandleCreated && !form.IsDisposed)
+                {
+                    form.BeginInvoke(new Action(delegate
+                    {
+                        try { if (_form != null) _form.SetBackdropEffect(_backdropEffectId); }
+                        catch { }
+                    }));
+                }
+            }
+            catch { }
+        }
+
         public bool Start(out string error)
         {
             error = null;
@@ -317,6 +352,13 @@ namespace DesktopTurntable
                 catch { _hookLeftDown = false; }
                 _form = new WheelForm();
                 _form.Prepare();
+                try
+                {
+                    string effectId = _backdropEffectId;
+                    if (string.IsNullOrEmpty(effectId)) effectId = AppSettings.GetBackdropEffect();
+                    _form.SetBackdropEffect(effectId);
+                }
+                catch { }
 
                 _timerProc = new Native.TimerProc(TimerProc);
                 if (!TestMode)
@@ -635,21 +677,31 @@ namespace DesktopTurntable
             string sourcePath = null;
             Native.POINT iconCenter = pt;
             bool found;
+            bool blank = false;
 #if TESTHOOKS
             if (TestMode)
             {
-                folder = TestFolderPath;
-                found = !string.IsNullOrEmpty(folder);
-                iconCenter.X = TestCenterX;
-                iconCenter.Y = TestCenterY;
-                sourcePath = string.IsNullOrEmpty(TestSourcePath) ? folder : TestSourcePath;
+                if (TestBlank)
+                {
+                    found = false;
+                    blank = true;
+                }
+                else
+                {
+                    folder = TestFolderPath;
+                    found = !string.IsNullOrEmpty(folder);
+                    iconCenter.X = TestCenterX;
+                    iconCenter.Y = TestCenterY;
+                    sourcePath = string.IsNullOrEmpty(TestSourcePath) ? folder : TestSourcePath;
+                }
             }
             else
 #endif
             {
                 found = DesktopListView.TryGetFolderAtPoint(pt, out folder, out iconCenter, out sourcePath);
+                if (!found) blank = DesktopListView.IsBlankDesktopPoint(pt);
             }
-            if (!found)
+            if (!found && !blank)
             {
                 CancelPress();
                 return;
@@ -657,10 +709,6 @@ namespace DesktopTurntable
 
             _pressed = false;
             _active = true;
-            _folderPath = folder;
-            _sourcePath = string.IsNullOrEmpty(sourcePath) ? folder : sourcePath;
-            _folderName = Path.GetFileName(folder.TrimEnd('\\'));
-            if (string.IsNullOrEmpty(_folderName)) _folderName = folder;
             _levels.Clear();
             ResetDwell();
             _enterX = pt.X;
@@ -670,6 +718,9 @@ namespace DesktopTurntable
             _pageIndex = 0;
             _catalog = null;
             _page = null;
+            _spaceMode = blank;
+            _spacePinCount = 0;
+            _spaceWindowCount = 0;
 
             try
             {
@@ -683,6 +734,29 @@ namespace DesktopTurntable
                 }
                 _monitorRect = Rectangle.FromLTRB(mi.rcMonitor.Left, mi.rcMonitor.Top, mi.rcMonitor.Right, mi.rcMonitor.Bottom);
                 _dpi = GetMonitorDpi(monitor);
+
+                if (blank)
+                {
+                    // Long press on blank desktop: the wheel space is centred on the monitor.
+                    _folderPath = null;
+                    _sourcePath = null;
+                    _folderName = "转盘空间";
+                    _centerX = _monitorRect.Width * 0.5f;
+                    _centerY = _monitorRect.Height * 0.5f;
+                    _geometry = new WheelGeometry(_monitorRect.Width, _monitorRect.Height, _dpi, _centerX, _centerY);
+                    if (_pressLv != IntPtr.Zero && Native.IsWindow(_pressLv))
+                        Native.PostMessage(_pressLv, Native.WM_CANCELMODE, IntPtr.Zero, IntPtr.Zero);
+                    _form.ShowSpaceOverlay(_monitorRect, _dpi, _centerX, _centerY);
+                    try { Native.SetCapture(_form.Handle); } catch { }
+                    AppLog.Debug("Enter wheel space");
+                    BeginLoadSpace();
+                    return;
+                }
+
+                _folderPath = folder;
+                _sourcePath = string.IsNullOrEmpty(sourcePath) ? folder : sourcePath;
+                _folderName = Path.GetFileName(folder.TrimEnd('\\'));
+                if (string.IsNullOrEmpty(_folderName)) _folderName = folder;
 
                 // The wheel is centred on the folder icon itself, not on the monitor.
                 // Test mode supplies monitor-local coordinates directly.
@@ -780,6 +854,53 @@ namespace DesktopTurntable
                     _form.SetPageData(catalog, page, 0);
                     if (old != null && old != page) old.Dispose();
                     AppLog.Debug("Catalog loaded: " + catalog.TotalCount + " items, " + catalog.PageCount + " page(s)");
+                    UpdateHoverToCursor();
+                });
+            });
+        }
+
+        private void BeginLoadSpace()
+        {
+            int request = Interlocked.Increment(ref _loadRequest);
+            WheelGeometry geometry = _geometry;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                LoadedPage page = null;
+                int pins = 0;
+                int windows = 0;
+                string error = null;
+                try
+                {
+                    if (request == Volatile.Read(ref _loadRequest))
+                        page = WheelSpaceBuilder.Build(geometry, out pins, out windows);
+                }
+                catch (Exception ex)
+                {
+                    error = ex.Message;
+                    AppLog.Error("Load space failed", ex);
+                }
+                PostToWheel(delegate
+                {
+                    if (!_active || !_spaceMode || request != _loadRequest)
+                    {
+                        if (page != null) page.Dispose();
+                        return;
+                    }
+                    LoadedPage old = _page;
+                    _page = null;
+                    if (error != null || page == null)
+                    {
+                        _form.SetError("转盘空间");
+                        if (old != null) old.Dispose();
+                        AppLog.Debug("Load space error: " + (error ?? "unknown"));
+                        return;
+                    }
+                    _spacePinCount = pins;
+                    _spaceWindowCount = windows;
+                    _page = page;
+                    _form.SetSpacePage(page, pins, windows, true);
+                    if (old != null && old != page) old.Dispose();
+                    AppLog.Debug("Space loaded: pins=" + pins + ", windows=" + windows);
                     UpdateHoverToCursor();
                 });
             });
@@ -1024,6 +1145,9 @@ namespace DesktopTurntable
             parent.MonitorRect = _monitorRect;
             parent.Dpi = _dpi;
             parent.Geometry = _geometry;
+            parent.IsSpace = _spaceMode;
+            parent.SpacePinCount = _spacePinCount;
+            parent.SpaceWindowCount = _spaceWindowCount;
             _levels.Push(parent);
 
             Interlocked.Increment(ref _loadRequest);
@@ -1035,6 +1159,9 @@ namespace DesktopTurntable
             _page = null;
             _pageIndex = 0;
             _hoverIndex = -1;
+            _spaceMode = false;
+            _spacePinCount = 0;
+            _spaceWindowCount = 0;
             _monitorRect = rect;
             _dpi = dpi;
             // The new level opens where the cursor currently is, not at the parent's center.
@@ -1073,11 +1200,22 @@ namespace DesktopTurntable
             _monitorRect = level.MonitorRect;
             _dpi = level.Dpi;
             _geometry = level.Geometry;
+            _spaceMode = level.IsSpace;
+            _spacePinCount = level.SpacePinCount;
+            _spaceWindowCount = level.SpaceWindowCount;
             ResetDwell();
 
-            _form.RestoreLevel(_monitorRect, _dpi, _folderName, _centerX, _centerY, _catalog, _page, _pageIndex);
+            if (_spaceMode)
+            {
+                if (string.IsNullOrEmpty(_folderName)) _folderName = "转盘空间";
+                _form.RestoreSpaceLevel(_monitorRect, _dpi, _centerX, _centerY, _page, _spacePinCount, _spaceWindowCount);
+            }
+            else
+            {
+                _form.RestoreLevel(_monitorRect, _dpi, _folderName, _centerX, _centerY, _catalog, _page, _pageIndex);
+            }
             UpdateHoverToCursor();
-            AppLog.Debug("Return to parent level: " + _folderPath);
+            AppLog.Debug("Return to parent level: " + (_spaceMode ? "转盘空间" : _folderPath));
         }
 
         private void UpdateHoverToCursor()
@@ -1121,17 +1259,41 @@ namespace DesktopTurntable
             if (!_active) return;
             UpdatePointer(x, y, true);
             string launchPath = null;
+            IntPtr switchHwnd = IntPtr.Zero;
             WheelLayout layout = _form.CurrentLayout;
             LoadedPage page = _form.Page;
             if (_dragArmed && _hoverIndex >= 0 && layout != null && page != null && _hoverIndex < layout.Items.Count)
             {
                 int idx = layout.Items[_hoverIndex].ItemIndex;
-                if (idx >= 0 && idx < page.Items.Count) launchPath = page.Items[idx].FullPath;
+                if (idx >= 0 && idx < page.Items.Count)
+                {
+                    WheelItem item = page.Items[idx];
+                    if (item.SpaceKind == WheelItem.KindSpaceWindow) switchHwnd = item.WindowHandle;
+                    else launchPath = item.FullPath;
+                }
             }
-            EndWheel(launchPath);
+            EndWheel(launchPath, switchHwnd);
+        }
+
+        private void SwitchToWindow(IntPtr hwnd)
+        {
+#if TESTHOOKS
+            if (_testMode)
+            {
+                TestSwitchedHwnd = hwnd;
+                TestSwitchCount++;
+                return;
+            }
+#endif
+            WindowSwitcher.SwitchTo(hwnd);
         }
 
         private void EndWheel(string launchPath)
+        {
+            EndWheel(launchPath, IntPtr.Zero);
+        }
+
+        private void EndWheel(string launchPath, IntPtr switchHwnd)
         {
             bool wasActive = _active;
             _active = false;
@@ -1155,6 +1317,9 @@ namespace DesktopTurntable
                 _folderName = null;
                 _sourcePath = null;
                 _pageIndex = 0;
+                _spaceMode = false;
+                _spacePinCount = 0;
+                _spaceWindowCount = 0;
                 if (old != null)
                 {
                     try { old.Dispose(); } catch { }
@@ -1162,9 +1327,13 @@ namespace DesktopTurntable
                 DisposeLevels();
                 if (_pressLv != IntPtr.Zero && Native.IsWindow(_pressLv))
                     Native.PostMessage(_pressLv, Native.WM_CANCELMODE, IntPtr.Zero, IntPtr.Zero);
-                AppLog.Debug(string.IsNullOrEmpty(launchPath) ? "Wheel cancelled" : "Wheel launch: " + launchPath);
+                if (switchHwnd != IntPtr.Zero)
+                    AppLog.Debug("Wheel switch window: " + switchHwnd);
+                else
+                    AppLog.Debug(string.IsNullOrEmpty(launchPath) ? "Wheel cancelled" : "Wheel launch: " + launchPath);
             }
             StopTimer();
+            if (switchHwnd != IntPtr.Zero) SwitchToWindow(switchHwnd);
             if (!string.IsNullOrEmpty(launchPath)) Launch(launchPath);
         }
 

@@ -9,6 +9,7 @@ namespace DesktopTurntable
     {
         private const string SettingsKey = @"Software\DesktopTurntable";
         private const string EnabledValue = "Enabled";
+        private const string EffectValue = "BackdropEffect";
         private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string RunValue = "DesktopTurntable";
 
@@ -37,6 +38,35 @@ namespace DesktopTurntable
                 }
             }
             catch (Exception ex) { AppLog.Error("Save enabled setting failed", ex); }
+        }
+
+        public static string GetBackdropEffect()
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(SettingsKey))
+                {
+                    if (key != null)
+                    {
+                        string value = key.GetValue(EffectValue) as string;
+                        if (!string.IsNullOrEmpty(value)) return value;
+                    }
+                }
+            }
+            catch { }
+            return BackdropEffectRegistry.DefaultId;
+        }
+
+        public static void SetBackdropEffect(string effectId)
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(SettingsKey))
+                {
+                    if (key != null) key.SetValue(EffectValue, effectId ?? "", RegistryValueKind.String);
+                }
+            }
+            catch (Exception ex) { AppLog.Error("Save backdrop effect failed", ex); }
         }
 
         public static bool IsAutoStart()

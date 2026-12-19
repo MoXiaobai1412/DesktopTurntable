@@ -333,6 +333,64 @@ namespace DesktopTurntable
 
         [DllImport("user32.dll")]
         public static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        // ---- open windows / task switching ----
+        public const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+        public const int GWL_EXSTYLE = -20;
+        public const int GWL_STYLE = -16;
+        public const uint GW_OWNER = 4;
+        public const int WS_EX_TOOLWINDOW = 0x00000080;
+        public const int WS_EX_NOACTIVATE = 0x08000000;
+        public const int WS_VISIBLE = 0x10000000;
+        public const int DWMWA_CLOAKED = 14;
+        public const int GCL_HICON = -14;
+        public const uint WM_GETICON = 0x007F;
+        public const int ICON_BIG = 1;
+        public const int SW_RESTORE = 9;
+        public const int SW_SHOW = 5;
+
+        [DllImport("user32.dll")]
+        public static extern bool IsIconic(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+        [DllImport("user32.dll")]
+        public static extern void SwitchToThisWindow(IntPtr hWnd, bool fAltTab);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        public static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        public static extern int GetWindowTextLength(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        public static extern IntPtr GetWindow(IntPtr hWnd, uint uCmd);
+
+        [DllImport("user32.dll", EntryPoint = "GetWindowLong")]
+        public static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+
+        [DllImport("user32.dll", EntryPoint = "GetClassLongPtrW")]
+        private static extern IntPtr GetClassLongPtr64(IntPtr hWnd, int nIndex);
+
+        [DllImport("user32.dll", EntryPoint = "GetClassLongW")]
+        private static extern uint GetClassLong32(IntPtr hWnd, int nIndex);
+
+        public static IntPtr GetWindowClassIcon(IntPtr hWnd, int index)
+        {
+            try
+            {
+                if (IntPtr.Size == 8) return GetClassLongPtr64(hWnd, index);
+                return new IntPtr(unchecked((int)GetClassLong32(hWnd, index)));
+            }
+            catch { return IntPtr.Zero; }
+        }
+
+        [DllImport("dwmapi.dll")]
+        public static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        public static extern bool QueryFullProcessImageName(IntPtr hProcess, uint dwFlags, StringBuilder lpExeName, ref int lpdwSize);
     }
 
     [ComImport]
