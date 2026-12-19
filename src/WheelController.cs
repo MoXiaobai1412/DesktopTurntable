@@ -1002,7 +1002,7 @@ namespace DesktopTurntable
                 {
                     if (request == Volatile.Read(ref _loadRequest))
                     {
-                        List<BrowserTabInfo> tabs = BrowserTabs.GetTabs(hwnd);
+                        List<BrowserTabInfo> tabs = BrowserTabs.GetTabsForProcess(hwnd, exePath);
                         if (tabs != null && tabs.Count > 0)
                         {
                             FolderCatalog cat = new FolderCatalog();
@@ -1016,7 +1016,8 @@ namespace DesktopTurntable
                                 e.DisplayName = tabs[i].Title;
                                 e.FullPath = exePath;
                                 e.IsDirectory = false;
-                                e.TabIndex = i;
+                                e.TabIndex = tabs[i].Index;
+                                e.TabWindow = tabs[i].Window;
                                 cat.Entries.Add(e);
                             }
                             catalog = cat;
@@ -1487,7 +1488,7 @@ namespace DesktopTurntable
                         // A tab of the expanded browser window: select it after the wheel closes.
                         if (item.Entry != null && item.Entry.TabIndex >= 0)
                         {
-                            _pendingTabHwnd = _tabsHwnd;
+                            _pendingTabHwnd = item.Entry.TabWindow != IntPtr.Zero ? item.Entry.TabWindow : _tabsHwnd;
                             _pendingTabIndex = item.Entry.TabIndex;
                         }
                     }

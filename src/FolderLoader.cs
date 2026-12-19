@@ -16,6 +16,7 @@ namespace DesktopTurntable
         public string FullPath;
         public bool IsDirectory;
         public int TabIndex = -1;
+        public IntPtr TabWindow;
     }
 
     public sealed class FolderCatalog
