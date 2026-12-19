@@ -9,6 +9,12 @@ namespace DesktopTurntable
         [STAThread]
         private static void Main(string[] args)
         {
+            if (args != null && args.Length >= 2 && string.Equals(args[0], "--pin-space", StringComparison.OrdinalIgnoreCase))
+            {
+                SpacePinCommand.PinToSpace(args[1]);
+                return;
+            }
+
             if (args != null && args.Length >= 2 && string.Equals(args[0], "--change-icon", StringComparison.OrdinalIgnoreCase))
             {
                 Application.EnableVisualStyles();

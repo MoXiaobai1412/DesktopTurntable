@@ -80,6 +80,125 @@ namespace DesktopTurntable
                 return false;
             }
         }
+
+        /// <summary>Adds a path to the pinned list. Returns false with a user-facing message when it is full, duplicate or missing.</summary>
+        public static bool TryAdd(string path, out string message)
+        {
+            message = "";
+            try
+            {
+                if (string.IsNullOrEmpty(path)) { message = "路径无效。"; return false; }
+                string full;
+                try { full = System.IO.Path.GetFullPath(path.Trim().Trim('"')); }
+                catch { message = "路径无效。"; return false; }
+                if (!Directory.Exists(full) && !File.Exists(full)) { message = "找不到要固定的文件夹或应用。"; return false; }
+                List<string> list = Load();
+                for (int i = 0; i < list.Count; i++)
+                {
+                    if (string.Equals(list[i], full, StringComparison.OrdinalIgnoreCase))
+                    {
+                        message = "「" + SpacePins.DisplayNameOf(full) + "」已经在转盘空间里了。";
+                        return false;
+                    }
+                }
+                if (list.Count >= MaxPins)
+                {
+                    message = "最多只能固定 " + MaxPins + " 个常用项，请先在托盘“转盘空间常用项…”中移除一个。";
+                    return false;
+                }
+                list.Add(full);
+                if (!Save(list)) { message = "保存失败，请检查 " + DataFile + " 是否可写。"; return false; }
+                message = "已固定到转盘空间：「" + DisplayNameOf(full) + "」（" + list.Count + "/" + MaxPins + "）";
+                return true;
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("Pin to space failed: " + path, ex);
+                message = "固定失败：" + ex.Message;
+                return false;
+            }
+        }
+
+        public static string DisplayNameOf(string path)
+        {
+            try
+            {
+                if (Directory.Exists(path)) return Path.GetFileName(path.TrimEnd('\\', '/'));
+                string stem = Path.GetFileNameWithoutExtension(path);
+                return string.IsNullOrEmpty(stem) ? Path.GetFileName(path) : stem;
+            }
+            catch { return path; }
+        }
+    }
+
+    /// <summary>Handles the shell context-menu "固定到转盘" command (--pin-space "path").</summary>
+    public static class SpacePinCommand
+    {
+        public const string HiddenWindowTitle = "DesktopTurntable.HiddenWindow";
+        public const int CopyDataMagic = 0x44545031;
+
+        public static int PinToSpace(string path)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(path)) return 1;
+                string full;
+                try { full = Path.GetFullPath(path.Trim().Trim('"')); }
+                catch { return 1; }
+                if (!Directory.Exists(full) && !File.Exists(full)) return 1;
+                IntPtr target = Native.FindWindow(null, HiddenWindowTitle);
+                if (target != IntPtr.Zero)
+                {
+                    // Hand the path to the running tray app so it can update and show a balloon.
+                    byte[] data = Encoding.Unicode.GetBytes(full + "\0");
+                    IntPtr buf = IntPtr.Zero;
+                    IntPtr cdsPtr = IntPtr.Zero;
+                    try
+                    {
+                        buf = Marshal.AllocHGlobal(data.Length);
+                        Marshal.Copy(data, 0, buf, data.Length);
+                        Native.COPYDATASTRUCT cds = new Native.COPYDATASTRUCT();
+                        cds.dwData = new IntPtr(CopyDataMagic);
+                        cds.cbData = data.Length;
+                        cds.lpData = buf;
+                        cdsPtr = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(Native.COPYDATASTRUCT)));
+                        Marshal.StructureToPtr(cds, cdsPtr, false);
+                        IntPtr result;
+                        Native.SendMessageTimeout(target, Native.WM_COPYDATA, IntPtr.Zero, cdsPtr, Native.SMTO_ABORTIFHUNG, 1500, out result);
+                        if (result != IntPtr.Zero) return 0;
+                    }
+                    finally
+                    {
+                        if (cdsPtr != IntPtr.Zero) Marshal.FreeHGlobal(cdsPtr);
+                        if (buf != IntPtr.Zero) Marshal.FreeHGlobal(buf);
+                    }
+                }
+                string message;
+                SpacePins.TryAdd(full, out message);
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("Pin command failed", ex);
+                return 1;
+            }
+        }
+
+        /// <summary>Decodes a WM_COPYDATA payload carrying a path; returns null when it is not ours.</summary>
+        public static string DecodeCopyData(IntPtr lParam)
+        {
+            try
+            {
+                if (lParam == IntPtr.Zero) return null;
+                Native.COPYDATASTRUCT cds = (Native.COPYDATASTRUCT)Marshal.PtrToStructure(lParam, typeof(Native.COPYDATASTRUCT));
+                if (cds.dwData != new IntPtr(CopyDataMagic) || cds.cbData <= 0 || cds.lpData == IntPtr.Zero) return null;
+                byte[] data = new byte[cds.cbData];
+                Marshal.Copy(cds.lpData, data, 0, data.Length);
+                string text = Encoding.Unicode.GetString(data).TrimEnd('\0');
+                return text;
+            }
+            catch { return null; }
+        }
     }
 
     public sealed class OpenWindowInfo
@@ -92,6 +211,9 @@ namespace DesktopTurntable
     /// <summary>Builds the wheel-space page: pinned favourites first, then currently open windows.</summary>
     public static class WheelSpaceBuilder
     {
+        /// <summary>Maximum number of open windows kept across all pages (the ring shows 18 per page).</summary>
+        public const int MaxSpaceWindows = 48;
+
 #if TESTHOOKS
         internal static List<OpenWindowInfo> TestWindows;
 #endif
@@ -145,7 +267,7 @@ namespace DesktopTurntable
             pinCount = items.Count;
 
             List<OpenWindowInfo> windows = EnumerateWindows();
-            for (int i = 0; i < windows.Count && items.Count < pinCount + WheelLayout.SpaceWindowCap; i++)
+            for (int i = 0; i < windows.Count && items.Count < pinCount + MaxSpaceWindows; i++)
             {
                 OpenWindowInfo w = windows[i];
                 if (w == null || w.Hwnd == IntPtr.Zero) continue;

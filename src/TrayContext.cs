@@ -27,8 +27,9 @@ namespace DesktopTurntable
             _controller = controller;
             _instance = this;
 
-            // Hidden window used purely as a marshalling target for errors from other threads.
-            _invoker = new Form();
+            // Hidden window used as a marshalling target for errors from other threads and to
+            // receive WM_COPYDATA from the shell "固定到转盘" command.
+            _invoker = new HiddenWindow(OnSpacePinFromShell);
             _invoker.ShowInTaskbar = false;
             _invoker.FormBorderStyle = FormBorderStyle.None;
             _invoker.StartPosition = FormStartPosition.Manual;
@@ -97,6 +98,45 @@ namespace DesktopTurntable
             }
             catch { }
             return (Icon)SystemIcons.Application.Clone();
+        }
+
+        private void OnSpacePinFromShell(string path)
+        {
+            string message;
+            SpacePins.TryAdd(path, out message);
+            try
+            {
+                if (_tray != null) _tray.ShowBalloonTip(3200, "桌面转盘", message, ToolTipIcon.Info);
+            }
+            catch { }
+        }
+
+        /// <summary>Top-level hidden window with a fixed title so --pin-space can find it.</summary>
+        private sealed class HiddenWindow : Form
+        {
+            private readonly Action<string> _onPin;
+
+            public HiddenWindow(Action<string> onPin)
+            {
+                _onPin = onPin;
+                Text = SpacePinCommand.HiddenWindowTitle;
+            }
+
+            protected override void WndProc(ref Message m)
+            {
+                if (m.Msg == Native.WM_COPYDATA)
+                {
+                    string path = SpacePinCommand.DecodeCopyData(m.LParam);
+                    if (path != null)
+                    {
+                        try { if (_onPin != null) _onPin(path); }
+                        catch { }
+                        m.Result = new IntPtr(1);
+                        return;
+                    }
+                }
+                base.WndProc(ref m);
+            }
         }
 
         public static void ReportError(string message)
@@ -237,15 +277,16 @@ namespace DesktopTurntable
                 "4. 转盘圆心在桌面图标所在位置，最多 3 层圆环；一页放不下时用滚轮、PageUp / PageDown 翻页。\r\n" +
                 "5. 多层展开：鼠标停在某个子文件夹或文件夹快捷方式上约 0.5 秒，会在当前鼠标位置展开该文件夹（层数不限），上一层自动退到灰幕之下。\r\n" +
                 "   鼠标停在空白位置约 1 秒，退回上一层文件夹。每层都可以独立翻页。\r\n" +
-                "6. 转盘空间：在桌面空白处按住鼠标左键约 0.5 秒进入。第一层是最多 6 个常用文件夹（含文件夹快捷方式）或应用，可在托盘右键“转盘空间常用项…”中设置；停在文件夹上 0.5 秒可继续多层展开，拖到应用上松开即启动。\r\n" +
-                "   第二层显示当前已打开的应用窗口（类似圆形任务栏），拖到窗口图标上松开即可切换到该窗口。\r\n" +
+                "6. 转盘空间：在桌面空白处按住鼠标左键约 0.5 秒进入，圆心就在按下的鼠标位置。第一层（内环）是最多 6 个常用文件夹（含文件夹快捷方式）或应用，可在托盘右键“转盘空间常用项…”，或在桌面图标上右键“固定到转盘”添加；停在文件夹上 0.5 秒可继续多层展开，拖到应用上松开即启动。\r\n" +
+                "   第二层（外环）显示当前已打开的应用窗口（类似圆形任务栏），拖到窗口图标上松开即可切换到该窗口。窗口多时用滚轮 / PageUp / PageDown 翻页，翻页只切换第二层，第一层的常用项保持不变；靠近屏幕边缘时会自动避开放不下的位置。\r\n" +
                 "7. 灰幕背景与动态特效：托盘右键“灰幕背景特效”可选择经典灰幕、深空渐变以及极光、星尘、水波、网格、夜雨、光斑等动态特效。\r\n" +
                 "   扩展：把实现 DesktopTurntable.BackdropEffect 的 .dll 放进 %LOCALAPPDATA%\\DesktopTurntable\\effects，再点“重新加载特效插件”（详见 README）。\r\n" +
-                "8. 右键桌面文件夹（或目标为文件夹的快捷方式）选择“更改图标”，可粘贴 SVG 代码或选择 .svg 文件设置自定义图标；保存后桌面图标和转盘图标会一起替换，“恢复默认图标”会同时还原桌面图标。\r\n" +
+                "8. 右键桌面上的文件夹、快捷方式或应用可选择“固定到转盘”，快速加入转盘空间第一层（最多 6 个）。\r\n" +
+                "   右键桌面文件夹（或目标为文件夹的快捷方式）选择“更改图标”，可粘贴 SVG 代码或选择 .svg 文件设置自定义图标；保存后桌面图标和转盘图标会一起替换，“恢复默认图标”会同时还原桌面图标。\r\n" +
                 "   文件夹的桌面图标由 Windows 资源管理器缓存，保存/恢复后程序会询问是否重启资源管理器以立即刷新（会关闭已打开的文件夹窗口）；快捷方式图标会立即更新。\r\n" +
                 "9. 列表中的名称不再显示 .lnk / .url 等扩展名；.url 快捷方式会读取其中的图标设置。\r\n" +
                 "10. 右键托盘图标可以启用/暂停、设置开机启动或退出。\r\n\r\n" +
-                "（“更改图标”属于经典菜单项，在 Windows 11 中可能位于“显示更多选项”里。）\r\n" +
+                "（“更改图标”“固定到转盘”属于经典菜单项，在 Windows 11 中可能位于“显示更多选项”里。）\r\n" +
                 "转盘不会修改或移动任何文件，也不联网。";
             MessageBox.Show(text, "桌面转盘 · 使用说明", MessageBoxButtons.OK, MessageBoxIcon.Information);
         }

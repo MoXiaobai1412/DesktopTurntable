@@ -66,7 +66,7 @@ namespace DesktopTurntable
 
         public const int SpacePinCap = 6;
         public const int SpaceWindowCap = 18;
-        private static readonly double[] SpaceRadiiFractions = { 0.32, 0.70 };
+        private static readonly double[] SpaceRadiiFractions = { 0.40, 0.58 };
         private static readonly int[] RingCaps = { 8, 16, 24 };
         private static readonly double[][] RadiiFractions =
         {
@@ -405,11 +405,24 @@ namespace DesktopTurntable
             return GetIconPx(2, dpiScale);
         }
 
+        /// <summary>True when the whole footprint (tile + label) is inside the screen and clear of the title/hint bars.</summary>
+        private static bool IsFootprintVisible(RectangleF fp, float width, float height, float dpiScale)
+        {
+            if (fp.Left < 0f || fp.Right > width) return false;
+            float top = TopReserveDip * dpiScale;
+            float bottom = height - BottomReserveDip * dpiScale;
+            if (fp.Top < top || fp.Bottom > bottom) return false;
+            return true;
+        }
+
         /// <summary>
-        /// Layout for the desktop "wheel space": ring 0 = up to 6 pinned folders/apps evenly spaced,
-        /// ring 1 = up to 18 open windows evenly spaced. Item indices are pins first, then windows.
+        /// Layout for the desktop "wheel space" centred on the mouse press point.
+        /// Ring 0 shows the pinned folders/apps (at most 6, not paged) that are visible around the
+        /// centre; ring 1 shows open windows (at most 18 per page) placed in the visible candidate
+        /// slots. Paging (pageIndex) only changes ring 1. Item indices: pins 0..pinCount-1, then
+        /// windows pinCount + pageIndex * windowSlots .. in the full space page.
         /// </summary>
-        public static WheelLayout BuildSpace(Rectangle bounds, float dpiScale, float centerX, float centerY, int pinCount, int windowCount)
+        public static WheelLayout BuildSpace(Rectangle bounds, float dpiScale, float centerX, float centerY, int pinCount, int windowCount, int pageIndex)
         {
             WheelLayout layout = new WheelLayout();
             layout.IsSpace = true;
@@ -420,10 +433,12 @@ namespace DesktopTurntable
             if (pinCount < 0) pinCount = 0;
             if (pinCount > SpacePinCap) pinCount = SpacePinCap;
             if (windowCount < 0) windowCount = 0;
-            if (windowCount > SpaceWindowCap) windowCount = SpaceWindowCap;
-            layout.PageCount = 1;
+            // SpaceWindowCap is the number of slots on the window ring; windows beyond it page.
+            if (windowCount > 48) windowCount = 48;
             layout.TotalCount = pinCount + windowCount;
-            if (layout.TotalCount == 0 || bounds.Width <= 0 || bounds.Height <= 0)
+            layout.PageIndex = 0;
+            layout.PageCount = 1;
+            if (bounds.Width <= 0 || bounds.Height <= 0)
             {
                 layout.RingCount = 0;
                 layout.IconPx = 0;
@@ -432,40 +447,100 @@ namespace DesktopTurntable
                 return layout;
             }
             float dpi = layout.DpiScale;
+            float w = bounds.Width;
+            float h = bounds.Height;
             float rmax = ComputeRmax(bounds.Width, bounds.Height);
             int iconPx = SpaceIconPx(dpi);
             layout.Rmax = rmax;
             layout.IconPx = iconPx;
-            layout.RingCount = windowCount > 0 ? 2 : 1;
 
-            int idx = 0;
+            // Ring 0 candidate slots (pins): evenly spaced over the pins, filtered for visibility.
+            List<Slot> pinSlots = new List<Slot>();
             if (pinCount > 0)
             {
-                float radius = (float)(rmax * SpaceRadiiFractions[0]);
+                float r0 = (float)(rmax * SpaceRadiiFractions[0]);
                 for (int i = 0; i < pinCount; i++)
                 {
                     double angle = (-90.0 + 360.0 * i / pinCount) * Math.PI / 180.0;
-                    PlacedItem pi = new PlacedItem();
-                    pi.X = centerX + (float)(Math.Cos(angle) * radius);
-                    pi.Y = centerY + (float)(Math.Sin(angle) * radius);
-                    pi.Ring = 0;
-                    pi.RingIndex = i;
-                    pi.ItemIndex = idx++;
-                    layout.Items.Add(pi);
+                    float x = centerX + (float)(Math.Cos(angle) * r0);
+                    float y = centerY + (float)(Math.Sin(angle) * r0);
+                    if (!IsFootprintVisible(GetItemFootprint(x, y, iconPx, dpi), w, h, dpi)) continue;
+                    Slot slot = new Slot();
+                    slot.X = x;
+                    slot.Y = y;
+                    slot.Ring = 0;
+                    slot.SlotIndex = i;
+                    pinSlots.Add(slot);
                 }
             }
+
+            // Ring 1 candidate slots (open windows): 18 evenly spaced slots, filtered for visibility;
+            // only these visible slots take part in paging.
+            List<Slot> windowSlots = new List<Slot>();
             if (windowCount > 0)
             {
-                float radius = (float)(rmax * SpaceRadiiFractions[1]);
-                for (int i = 0; i < windowCount; i++)
+                float r1 = (float)(rmax * SpaceRadiiFractions[1]);
+                for (int i = 0; i < SpaceWindowCap; i++)
                 {
-                    double angle = (-90.0 + 360.0 * i / windowCount) * Math.PI / 180.0;
+                    double angle = (-90.0 + 360.0 * i / SpaceWindowCap) * Math.PI / 180.0;
+                    float x = centerX + (float)(Math.Cos(angle) * r1);
+                    float y = centerY + (float)(Math.Sin(angle) * r1);
+                    if (!IsFootprintVisible(GetItemFootprint(x, y, iconPx, dpi), w, h, dpi)) continue;
+                    Slot slot = new Slot();
+                    slot.X = x;
+                    slot.Y = y;
+                    slot.Ring = 1;
+                    slot.SlotIndex = i;
+                    windowSlots.Add(slot);
+                }
+            }
+            int perPage = windowSlots.Count;
+            int pageCount = 1;
+            if (windowCount > 0)
+            {
+                if (perPage <= 0) perPage = 0;
+                else pageCount = (windowCount + perPage - 1) / perPage;
+                if (pageCount < 1) pageCount = 1;
+            }
+            if (pageIndex < 0) pageIndex = 0;
+            if (pageIndex >= pageCount) pageIndex = pageCount - 1;
+            layout.PageIndex = pageIndex;
+            layout.PageCount = pageCount;
+            layout.RingCount = windowCount > 0 ? 2 : (pinCount > 0 ? 1 : 0);
+            if (pinCount + windowCount == 0)
+            {
+                layout.RingCount = 0;
+                layout.HubRadius = 0f;
+                return layout;
+            }
+
+            int idx = 0;
+            for (int i = 0; i < pinSlots.Count; i++)
+            {
+                Slot slot = pinSlots[i];
+                PlacedItem pi = new PlacedItem();
+                pi.X = slot.X;
+                pi.Y = slot.Y;
+                pi.Ring = 0;
+                pi.RingIndex = slot.SlotIndex;
+                pi.ItemIndex = slot.SlotIndex >= 0 && slot.SlotIndex < pinCount ? slot.SlotIndex : idx;
+                layout.Items.Add(pi);
+                idx++;
+            }
+            if (windowCount > 0 && perPage > 0)
+            {
+                int startIndex = pageIndex * perPage;
+                int count = windowCount - startIndex;
+                if (count > perPage) count = perPage;
+                for (int i = 0; i < count && i < windowSlots.Count; i++)
+                {
+                    Slot slot = windowSlots[i];
                     PlacedItem pi = new PlacedItem();
-                    pi.X = centerX + (float)(Math.Cos(angle) * radius);
-                    pi.Y = centerY + (float)(Math.Sin(angle) * radius);
+                    pi.X = slot.X;
+                    pi.Y = slot.Y;
                     pi.Ring = 1;
-                    pi.RingIndex = i;
-                    pi.ItemIndex = idx++;
+                    pi.RingIndex = slot.SlotIndex;
+                    pi.ItemIndex = pinCount + startIndex + i;
                     layout.Items.Add(pi);
                 }
             }
@@ -473,12 +548,12 @@ namespace DesktopTurntable
             float innerR = (float)(rmax * (pinCount > 0 ? SpaceRadiiFractions[0] : SpaceRadiiFractions[1]));
             float tileR = TileRadius(iconPx);
             float hub = innerR - tileR - 14f * dpi;
-            float minHub = 34f * dpi;
+            float minHub = 30f * dpi;
             float maxHub = 96f * dpi;
             if (hub < minHub) hub = minHub;
             if (hub > maxHub) hub = maxHub;
             if (hub > innerR * 0.92f) hub = innerR * 0.92f;
-            float edge = Math.Min(Math.Min(centerX, bounds.Width - centerX), Math.Min(centerY, bounds.Height - centerY));
+            float edge = Math.Min(Math.Min(centerX, w - centerX), Math.Min(centerY, h - centerY));
             float maxByEdge = edge - 6f * dpi;
             if (maxByEdge < 0f) maxByEdge = 0f;
             if (hub > maxByEdge) hub = maxByEdge;

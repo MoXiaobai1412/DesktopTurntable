@@ -78,6 +78,7 @@ namespace DesktopTurntable
         private bool _spaceMode;
         private int _spacePinCount;
         private int _spaceWindowCount;
+        private int _spacePageIndex;
         private volatile string _backdropEffectId;
 
         // Multi-level navigation. Each entry below the current level keeps its catalog,
@@ -108,6 +109,7 @@ namespace DesktopTurntable
             public bool IsSpace;
             public int SpacePinCount;
             public int SpaceWindowCount;
+            public int SpacePageIndex;
 
             public void Dispose()
             {
@@ -737,12 +739,21 @@ namespace DesktopTurntable
 
                 if (blank)
                 {
-                    // Long press on blank desktop: the wheel space is centred on the monitor.
+                    // Long press on blank desktop: the wheel space is centred on the mouse press point.
                     _folderPath = null;
                     _sourcePath = null;
                     _folderName = "转盘空间";
-                    _centerX = _monitorRect.Width * 0.5f;
-                    _centerY = _monitorRect.Height * 0.5f;
+                    _spacePageIndex = 0;
+                    if (TestMode)
+                    {
+                        _centerX = pt.X;
+                        _centerY = pt.Y;
+                    }
+                    else
+                    {
+                        _centerX = pt.X - _monitorRect.Left;
+                        _centerY = pt.Y - _monitorRect.Top;
+                    }
                     _geometry = new WheelGeometry(_monitorRect.Width, _monitorRect.Height, _dpi, _centerX, _centerY);
                     if (_pressLv != IntPtr.Zero && Native.IsWindow(_pressLv))
                         Native.PostMessage(_pressLv, Native.WM_CANCELMODE, IntPtr.Zero, IntPtr.Zero);
@@ -898,7 +909,8 @@ namespace DesktopTurntable
                     _spacePinCount = pins;
                     _spaceWindowCount = windows;
                     _page = page;
-                    _form.SetSpacePage(page, pins, windows, true);
+                    _spacePageIndex = 0;
+                    _form.SetSpacePage(page, pins, windows, 0, true);
                     if (old != null && old != page) old.Dispose();
                     AppLog.Debug("Space loaded: pins=" + pins + ", windows=" + windows);
                     UpdateHoverToCursor();
@@ -908,7 +920,23 @@ namespace DesktopTurntable
 
         private void ChangePage(int delta)
         {
-            if (!_active || _catalog == null) return;
+            if (!_active) return;
+            if (_spaceMode)
+            {
+                // The wheel space pages only the second ring (open windows); the pinned ring stays.
+                WheelLayout spaceLayout = _form.CurrentLayout;
+                if (spaceLayout == null || spaceLayout.PageCount <= 1) return;
+                int spaceTarget = spaceLayout.PageIndex + delta;
+                if (spaceTarget < 0 || spaceTarget >= spaceLayout.PageCount) return;
+                _spacePageIndex = spaceTarget;
+                _hoverIndex = -1;
+                ResetDwell();
+                _form.SetSpacePageIndex(spaceTarget);
+                UpdateHoverToCursor();
+                AppLog.Debug("Space page: " + (spaceTarget + 1) + "/" + spaceLayout.PageCount);
+                return;
+            }
+            if (_catalog == null) return;
             if (_catalog.PageCount <= 1) return;
             int target = _pageIndex + delta;
             if (target < 0 || target >= _catalog.PageCount) return;
@@ -1148,6 +1176,7 @@ namespace DesktopTurntable
             parent.IsSpace = _spaceMode;
             parent.SpacePinCount = _spacePinCount;
             parent.SpaceWindowCount = _spaceWindowCount;
+            parent.SpacePageIndex = _spacePageIndex;
             _levels.Push(parent);
 
             Interlocked.Increment(ref _loadRequest);
@@ -1162,6 +1191,7 @@ namespace DesktopTurntable
             _spaceMode = false;
             _spacePinCount = 0;
             _spaceWindowCount = 0;
+            _spacePageIndex = 0;
             _monitorRect = rect;
             _dpi = dpi;
             // The new level opens where the cursor currently is, not at the parent's center.
@@ -1203,12 +1233,13 @@ namespace DesktopTurntable
             _spaceMode = level.IsSpace;
             _spacePinCount = level.SpacePinCount;
             _spaceWindowCount = level.SpaceWindowCount;
+            _spacePageIndex = level.SpacePageIndex;
             ResetDwell();
 
             if (_spaceMode)
             {
                 if (string.IsNullOrEmpty(_folderName)) _folderName = "转盘空间";
-                _form.RestoreSpaceLevel(_monitorRect, _dpi, _centerX, _centerY, _page, _spacePinCount, _spaceWindowCount);
+                _form.RestoreSpaceLevel(_monitorRect, _dpi, _centerX, _centerY, _page, _spacePinCount, _spaceWindowCount, _spacePageIndex);
             }
             else
             {
@@ -1320,6 +1351,7 @@ namespace DesktopTurntable
                 _spaceMode = false;
                 _spacePinCount = 0;
                 _spaceWindowCount = 0;
+                _spacePageIndex = 0;
                 if (old != null)
                 {
                     try { old.Dispose(); } catch { }

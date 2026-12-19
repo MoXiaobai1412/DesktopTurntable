@@ -44,6 +44,7 @@ internal static class SpaceTests
             Scenario_SpaceLayout();
             Scenario_Builder();
             Scenario_Controller();
+            Scenario_Paging();
         }
         catch (Exception ex)
         {
@@ -83,40 +84,96 @@ internal static class SpaceTests
         Check(loaded.Count == 2, "duplicate pins are collapsed (" + loaded.Count + ")");
         File.Delete(_spaceFile);
         Check(SpacePins.Load().Count == 0, "missing pin file loads as empty");
+        string msg;
+        Check(SpacePins.TryAdd(_folderPin, out msg) && SpacePins.Load().Count == 1, "TryAdd pins a new item");
+        Check(!SpacePins.TryAdd(_folderPin, out msg) && msg.Length > 0, "TryAdd reports an existing pin");
+        for (int i = 2; i <= 6; i++) SpacePins.Save(AddPins(i));
+        Check(!SpacePins.TryAdd(_appPin, out msg) && msg.IndexOf("6") >= 0, "TryAdd refuses a 7th pin");
+    }
+
+    private static List<string> AddPins(int count)
+    {
+        List<string> pins = new List<string>();
+        for (int i = 0; i < count; i++) pins.Add(@"C:\pins\item" + i);
+        return pins;
     }
 
     private static void Scenario_SpaceLayout()
     {
         Console.WriteLine("BuildSpace layout");
         Rectangle bounds = new Rectangle(0, 0, 2560, 1600);
-        WheelLayout l = WheelLayout.BuildSpace(bounds, 1.5f, 1280f, 800f, 6, 18);
+        WheelLayout l = WheelLayout.BuildSpace(bounds, 1.5f, 1280f, 800f, 6, 18, 0);
         Check(l.IsSpace && l.RingCount == 2 && l.Items.Count == 24, "6 pins + 18 windows yields 24 items over 2 rings (got " + l.Items.Count + ")");
         bool ringsOk = true;
         bool inBounds = true;
         bool hitOk = true;
         double rmax = Math.Min(2560, 1600) * 0.44;
+        int pinItems = 0, windowItems = 0;
         for (int i = 0; i < l.Items.Count; i++)
         {
             PlacedItem it = l.Items[i];
-            if (i < 6 && it.Ring != 0) ringsOk = false;
-            if (i >= 6 && it.Ring != 1) ringsOk = false;
+            if (it.Ring == 0) { pinItems++; if (it.ItemIndex < 0 || it.ItemIndex >= 6) ringsOk = false; }
+            else { windowItems++; if (it.ItemIndex < 6 || it.ItemIndex >= 24) ringsOk = false; }
             double dist = Math.Sqrt((it.X - 1280.0) * (it.X - 1280.0) + (it.Y - 800.0) * (it.Y - 800.0));
-            double expected = i < 6 ? rmax * 0.32 : rmax * 0.70;
+            double expected = it.Ring == 0 ? rmax * 0.40 : rmax * 0.58;
             if (Math.Abs(dist - expected) > 1.0) ringsOk = false;
             RectangleF fp = WheelLayout.GetItemFootprint(it.X, it.Y, l.IconPx, l.DpiScale);
             if (fp.Left < 0 || fp.Right > bounds.Width || fp.Top < 58 * 1.5 || fp.Bottom > bounds.Height - 90 * 1.5) inBounds = false;
             if (l.HitTest(it.X, it.Y) != i) hitOk = false;
         }
-        Check(ringsOk, "items sit on the two space radii in order");
+        Check(pinItems == 6 && windowItems == 18, "ring 0 holds the 6 pins and ring 1 the 18 windows");
+        Check(ringsOk, "items sit on the two space radii with expected indices");
         Check(inBounds, "all footprints avoid the edges and title/hint bars");
         Check(hitOk, "HitTest finds every space item");
+        Check(l.PageCount == 1 && l.PageIndex == 0, "center space fits on one page");
         Check(l.HubRadius > 20f && l.HubRadius < 200f, "space hub stays reasonable (" + l.HubRadius + ")");
-        WheelLayout empty = WheelLayout.BuildSpace(bounds, 1.5f, 1280f, 800f, 0, 0);
+        double gap = rmax * (0.58 - 0.40);
+        Check(gap < rmax * 0.22, "the two space rings are close together (gap " + gap.ToString("0") + "px)");
+
+        WheelLayout empty = WheelLayout.BuildSpace(bounds, 1.5f, 1280f, 800f, 0, 0, 0);
         Check(empty.RingCount == 0 && empty.Items.Count == 0, "empty space has no rings or items");
-        WheelLayout pinsOnly = WheelLayout.BuildSpace(bounds, 1.5f, 1280f, 800f, 6, 0);
+        WheelLayout pinsOnly = WheelLayout.BuildSpace(bounds, 1.5f, 1280f, 800f, 6, 0, 0);
         Check(pinsOnly.RingCount == 1 && pinsOnly.Items.Count == 6, "pins only uses a single ring");
-        WheelLayout winOnly = WheelLayout.BuildSpace(bounds, 1.5f, 1280f, 800f, 0, 3);
+        WheelLayout winOnly = WheelLayout.BuildSpace(bounds, 1.5f, 1280f, 800f, 0, 3, 0);
         Check(winOnly.Items.Count == 3 && winOnly.HitTest(winOnly.Items[0].X, winOnly.Items[0].Y) == 0, "windows without pins still lay out");
+
+        // Near the right edge: fewer visible window slots, so windows page; pins stay on ring 0.
+        WheelLayout edge = WheelLayout.BuildSpace(bounds, 1.5f, 2400f, 800f, 6, 20, 0);
+        int visibleSlots = 0;
+        for (int i = 0; i < edge.Items.Count; i++) if (edge.Items[i].Ring == 1) visibleSlots++;
+        Check(edge.PageIndex == 0 && edge.PageCount > 1, "edge center paginates the window ring (" + edge.PageCount + " pages)");
+        Check(edge.PageCount == (20 + visibleSlots - 1) / visibleSlots, "space page count follows visible window slots");
+        int edgePinCount = 0;
+        bool edgePinsOk = true;
+        for (int i = 0; i < edge.Items.Count; i++) if (edge.Items[i].Ring == 0) edgePinCount++;
+        WheelLayout edge2 = WheelLayout.BuildSpace(bounds, 1.5f, 2400f, 800f, 6, 20, 1);
+        int edgePinCount2 = 0;
+        bool pinIdxSame = true;
+        System.Collections.Generic.List<int> p1 = new System.Collections.Generic.List<int>();
+        System.Collections.Generic.List<int> p2 = new System.Collections.Generic.List<int>();
+        for (int i = 0; i < edge.Items.Count; i++) if (edge.Items[i].Ring == 0) p1.Add(edge.Items[i].ItemIndex);
+        for (int i = 0; i < edge2.Items.Count; i++) if (edge2.Items[i].Ring == 0) p2.Add(edge2.Items[i].ItemIndex);
+        edgePinCount = p1.Count; edgePinCount2 = p2.Count;
+        if (p1.Count != p2.Count) pinIdxSame = false;
+        else for (int i = 0; i < p1.Count; i++) if (p1[i] != p2[i]) pinIdxSame = false;
+        Check(edge2.PageIndex == 1 && pinIdxSame && edgePinCount == edgePinCount2, "paging only changes the window ring; the pin ring stays identical");
+        bool edgeWindowsOk = true;
+        for (int i = 0; i < edge2.Items.Count; i++)
+        {
+            if (edge2.Items[i].Ring != 1) continue;
+            if (edge2.Items[i].ItemIndex < 6 + visibleSlots || edge2.Items[i].ItemIndex >= 26) edgeWindowsOk = false;
+        }
+        Check(edgeWindowsOk, "second page shows the next slice of windows");
+        WheelLayout corner = WheelLayout.BuildSpace(bounds, 1.5f, 2510f, 1510f, 6, 18, 0);
+        Check(corner.PageCount > 1, "corner center offsets the space with paging (" + corner.PageCount + " pages)");
+        bool cornerVisible = true;
+        for (int i = 0; i < corner.Items.Count; i++)
+        {
+            PlacedItem it = corner.Items[i];
+            RectangleF fp = WheelLayout.GetItemFootprint(it.X, it.Y, corner.IconPx, corner.DpiScale);
+            if (fp.Left < 0 || fp.Right > bounds.Width || fp.Top < 58 * 1.5 || fp.Bottom > bounds.Height - 90 * 1.5) cornerVisible = false;
+        }
+        Check(cornerVisible, "corner space drops slots that would leave the screen");
     }
 
     private static void Scenario_Builder()
@@ -229,7 +286,7 @@ internal static class SpaceTests
 
     private static bool StartSpaceAndWaitLoaded()
     {
-        Press(300, 300);
+        Press(1280, 800);
         bool active = WaitFor(IsActive, 2500);
         bool loaded = active && WaitFor(delegate
         {
@@ -240,6 +297,73 @@ internal static class SpaceTests
             });
         }, 8000);
         return active && loaded;
+    }
+
+    private static void Scenario_Paging()
+    {
+        Console.WriteLine("Wheel space paging");
+        if (_c == null) return;
+        List<OpenWindowInfo> saved = WheelSpaceBuilder.TestWindows;
+        List<OpenWindowInfo> many = new List<OpenWindowInfo>();
+        for (int i = 0; i < 20; i++)
+        {
+            many.Add(new OpenWindowInfo { Hwnd = new IntPtr(0x3000 + i), Title = "测试窗口 " + (i + 1), ProcessPath = _appPin });
+        }
+        WheelSpaceBuilder.TestWindows = many;
+        SpacePins.Save(new List<string> { _folderPin, _appPin });
+        try
+        {
+            Check(StartSpaceAndWaitLoaded(), "space with 20 windows opens");
+            Check(OnWheel(delegate
+            {
+                WheelLayout l = _c.TestForm.CurrentLayout;
+                if (!_c.TestSpaceMode || _c.TestSpacePinCount != 2 || _c.TestSpaceWindowCount != 20) return false;
+                if (l.PageCount != 2 || l.PageIndex != 0) return false;
+                int pins = 0, wins = 0;
+                for (int i = 0; i < l.Items.Count; i++) { if (l.Items[i].Ring == 0) pins++; else wins++; }
+                return pins == 2 && wins == 18;
+            }), "20 windows paginate as 18 + 2 with both pins on ring 0");
+
+            int switchBefore = 0, launchBefore = 0;
+            OnWheel(delegate { switchBefore = _c.TestSwitchCount; launchBefore = _c.TestLaunchCountValue; });
+            OnWheel(delegate { _c.TestMouse(Native.WM_MOUSEWHEEL, 1280, 800, unchecked((int)((uint)(ushort)(short)(-120) << 16))); });
+            bool page2 = WaitFor(delegate { return OnWheel(delegate { return _c.TestForm.CurrentLayout != null && _c.TestForm.CurrentLayout.PageIndex == 1; }); }, 1500);
+            Check(page2, "mouse wheel flips the space to page 2");
+            Check(OnWheel(delegate
+            {
+                WheelLayout l = _c.TestForm.CurrentLayout;
+                int pins = 0, wins = 0, firstWin = -1;
+                for (int i = 0; i < l.Items.Count; i++)
+                {
+                    if (l.Items[i].Ring == 0) pins++;
+                    else { wins++; if (firstWin < 0) firstWin = l.Items[i].ItemIndex; }
+                }
+                // pins keep indices 0,1; windows on page 2 start at 2 + 18 = 20.
+                return pins == 2 && wins == 2 && firstWin == 20 && l.PageIndex == 1 && l.PageCount == 2;
+            }), "page 2 shows the remaining 2 windows and the same pin ring");
+            OnWheel(delegate { _c.TestKey(Native.WM_KEYDOWN, Native.VK_PRIOR); _c.TestKey(Native.WM_KEYUP, Native.VK_PRIOR); });
+            Check(WaitFor(delegate { return OnWheel(delegate { return _c.TestForm.CurrentLayout != null && _c.TestForm.CurrentLayout.PageIndex == 0; }); }, 1500), "PageUp returns to page 1");
+            OnWheel(delegate { _c.TestKey(Native.WM_KEYDOWN, Native.VK_NEXT); _c.TestKey(Native.WM_KEYUP, Native.VK_NEXT); });
+            Check(WaitFor(delegate { return OnWheel(delegate { return _c.TestForm.CurrentLayout != null && _c.TestForm.CurrentLayout.PageIndex == 1; }); }, 1500), "PageDown returns to page 2");
+
+            Check(HoverKind(WheelItem.KindSpaceWindow), "window on page 2 can be highlighted");
+            ReleaseAtHover();
+            WaitFor(delegate { return OnWheel(delegate { return !_c.TestActive; }); }, 1500);
+            Check(OnWheel(delegate { return _c.TestSwitchCount == switchBefore + 1 && _c.TestSwitchedHwnd == new IntPtr(0x3012) && _c.TestLaunchCountValue == launchBefore; }), "releasing on page 2 switches to the 19th window");
+            Check(OnWheel(delegate { return _c.TestLaunchCountValue == launchBefore; }), "paging itself launches nothing");
+        }
+        catch (Exception ex)
+        {
+            _fail++;
+            Console.WriteLine("PAGING EXCEPTION: " + ex);
+            try { OnWheel(delegate { _c.TestSetButton(false); if (_c.TestActive) _c.TestKey(Native.WM_KEYDOWN, Native.VK_ESCAPE); }); } catch { }
+        }
+        finally
+        {
+            WheelSpaceBuilder.TestWindows = saved;
+            SpacePins.Save(new List<string> { _folderPin, _appPin });
+            WaitFor(delegate { return OnWheel(delegate { return !_c.TestActive; }); }, 1000);
+        }
     }
 
     private static void Scenario_Controller()
@@ -255,6 +379,7 @@ internal static class SpaceTests
 
         Check(StartSpaceAndWaitLoaded(), "blank long press opens the wheel space");
         Check(OnWheel(delegate { return _c.TestSpaceMode && _c.TestSpacePinCount == 2 && _c.TestSpaceWindowCount == 2 && _c.TestForm.CurrentLayout.Items.Count == 4 && _c.TestForm.CurrentLayout.RingCount == 2; }), "space reports 2 pins + 2 windows on 2 rings");
+        Check(OnWheel(delegate { WheelLayout l = _c.TestForm.CurrentLayout; return Math.Abs(l.CenterX - 1280f) < 1f && Math.Abs(l.CenterY - 800f) < 1f; }), "space is centred on the mouse press point, not the screen centre");
 
         Check(HoverKind(WheelItem.KindSpaceFolder), "pinned folder can be highlighted");
         bool expanded = WaitFor(delegate
@@ -302,7 +427,7 @@ internal static class SpaceTests
         Check(OnWheel(delegate { return _c.TestLaunchCountValue == launchesBefore + 1 && string.Equals(_c.TestLaunchedPath, _appPin, StringComparison.OrdinalIgnoreCase) && _c.TestSwitchCount == switchesBefore + 1; }), "releasing on a pinned app launches it");
 
         Check(StartSpaceAndWaitLoaded(), "space opens again for cancel test");
-        OnWheel(delegate { _c.TestSetButton(false); _c.TestMouse(Native.WM_LBUTTONUP, 300, 300, 0); _c.TestSetCursor(300, 300); });
+        OnWheel(delegate { _c.TestSetButton(false); _c.TestMouse(Native.WM_LBUTTONUP, 1280, 800, 0); _c.TestSetCursor(1280, 800); });
         WaitFor(delegate { return OnWheel(delegate { return !_c.TestActive; }); }, 1500);
         Check(OnWheel(delegate { return _c.TestLaunchCountValue == launchesBefore + 1 && _c.TestSwitchCount == switchesBefore + 1 && _c.TestLaunchedPath == _appPin; }), "releasing in place cancels without launching");
 
@@ -312,7 +437,7 @@ internal static class SpaceTests
         SpacePins.Save(new List<string>());
         try
         {
-            Press(300, 300);
+            Press(1280, 800);
             WaitFor(IsActive, 2500);
             bool emptyOk = WaitFor(delegate
             {
@@ -322,7 +447,7 @@ internal static class SpaceTests
                 });
             }, 4000);
             Check(emptyOk, "space without pins or windows reports Empty");
-            OnWheel(delegate { _c.TestSetButton(false); _c.TestMouse(Native.WM_LBUTTONUP, 300, 300, 0); });
+            OnWheel(delegate { _c.TestSetButton(false); _c.TestMouse(Native.WM_LBUTTONUP, 1280, 800, 0); });
             WaitFor(delegate { return OnWheel(delegate { return !_c.TestActive; }); }, 1500);
         }
         finally

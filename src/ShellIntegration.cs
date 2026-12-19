@@ -12,14 +12,22 @@ namespace DesktopTurntable
     internal static class ShellIntegration
     {
         private const string VerbKey = "DesktopTurntableChangeIcon";
+        private const string PinVerbKey = "DesktopTurntablePinSpace";
 
         public static void Register()
         {
             try
             {
                 string exe = Application.ExecutablePath;
-                RegisterVerb(@"Software\Classes\Directory\shell\" + VerbKey, exe);
-                RegisterVerb(@"Software\Classes\lnkfile\shell\" + VerbKey, exe);
+                string changeIcon = "\"" + exe + "\" --change-icon \"%1\"";
+                string pinSpace = "\"" + exe + "\" --pin-space \"%1\"";
+                RegisterVerb(@"Software\Classes\Directory\shell\" + VerbKey, exe, "更改图标", changeIcon);
+                RegisterVerb(@"Software\Classes\lnkfile\shell\" + VerbKey, exe, "更改图标", changeIcon);
+                // "固定到转盘": folders, shortcuts, every file type and internet shortcuts.
+                RegisterVerb(@"Software\Classes\Directory\shell\" + PinVerbKey, exe, "固定到转盘", pinSpace);
+                RegisterVerb(@"Software\Classes\lnkfile\shell\" + PinVerbKey, exe, "固定到转盘", pinSpace);
+                RegisterVerb(@"Software\Classes\*\shell\" + PinVerbKey, exe, "固定到转盘", pinSpace);
+                RegisterVerb(@"Software\Classes\InternetShortcut\shell\" + PinVerbKey, exe, "固定到转盘", pinSpace);
             }
             catch (Exception ex)
             {
@@ -27,17 +35,17 @@ namespace DesktopTurntable
             }
         }
 
-        private static void RegisterVerb(string subKey, string exe)
+        private static void RegisterVerb(string subKey, string exe, string label, string commandLine)
         {
             using (RegistryKey key = Registry.CurrentUser.CreateSubKey(subKey))
             {
                 if (key == null) return;
-                key.SetValue("", "更改图标", RegistryValueKind.String);
+                key.SetValue("", label, RegistryValueKind.String);
                 key.SetValue("Icon", "\"" + exe + "\",0", RegistryValueKind.String);
                 using (RegistryKey command = key.CreateSubKey("command"))
                 {
                     if (command != null)
-                        command.SetValue("", "\"" + exe + "\" --change-icon \"%1\"", RegistryValueKind.String);
+                        command.SetValue("", commandLine, RegistryValueKind.String);
                 }
             }
         }

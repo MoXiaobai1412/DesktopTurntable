@@ -59,6 +59,7 @@ namespace DesktopTurntable
         private BackdropEffect _effect;
         private string _effectId = "";
         private Bitmap _backdropStatic;
+        private IntPtr _backdropHBitmap;
         private int _backdropWidth;
         private int _backdropHeight;
         private float _backdropDpi;
@@ -66,6 +67,8 @@ namespace DesktopTurntable
         private double _effectSeconds;
         private int _lastEffectTick;
         private int _lastEffectInvalidate;
+        private int _lastTopMostTick;
+        private int _spacePageIndex;
 
         // Wheel space (desktop blank long-press).
         private bool _spaceMode;
@@ -157,6 +160,11 @@ namespace DesktopTurntable
 
         private void DisposeBackdropStatic()
         {
+            if (_backdropHBitmap != IntPtr.Zero)
+            {
+                try { Native.DeleteObject(_backdropHBitmap); } catch { }
+                _backdropHBitmap = IntPtr.Zero;
+            }
             if (_backdropStatic != null)
             {
                 try { _backdropStatic.Dispose(); } catch { }
@@ -222,7 +230,7 @@ namespace DesktopTurntable
         }
 
         /// <summary>Sets the loaded content of the wheel space (pins + open windows).</summary>
-        public void SetSpacePage(LoadedPage page, int pinCount, int windowCount, bool animate)
+        public void SetSpacePage(LoadedPage page, int pinCount, int windowCount, int pageIndex, bool animate)
         {
             _catalog = null;
             _page = page;
@@ -231,17 +239,34 @@ namespace DesktopTurntable
             _spaceWindowCount = windowCount;
             _pageIndex = 0;
             _hoverIndex = -1;
-            Rectangle bounds = new Rectangle(0, 0, Math.Max(1, _monitorBounds.Width), Math.Max(1, _monitorBounds.Height));
-            _layout = WheelLayout.BuildSpace(bounds, _dpi, _centerX, _centerY, pinCount, windowCount);
-            _state = (pinCount + windowCount) == 0 ? OverlayState.Empty : OverlayState.Ready;
+            ApplySpaceLayout(page, pinCount, windowCount, pageIndex);
             _animStartTick = Environment.TickCount;
             _animating = animate && _state == OverlayState.Ready && _layout != null && _layout.Items.Count > 0;
             _animT = _animating ? 0f : 1f;
             Invalidate();
         }
 
+        /// <summary>Switches the wheel space page (only the second ring, the open windows, changes).</summary>
+        public void SetSpacePageIndex(int pageIndex)
+        {
+            if (!_spaceMode || _page == null) return;
+            _hoverIndex = -1;
+            ApplySpaceLayout(_page, _spacePinCount, _spaceWindowCount, pageIndex);
+            _animating = false;
+            _animT = 1f;
+            Invalidate();
+        }
+
+        private void ApplySpaceLayout(LoadedPage page, int pinCount, int windowCount, int pageIndex)
+        {
+            Rectangle bounds = new Rectangle(0, 0, Math.Max(1, _monitorBounds.Width), Math.Max(1, _monitorBounds.Height));
+            _layout = WheelLayout.BuildSpace(bounds, _dpi, _centerX, _centerY, pinCount, windowCount, pageIndex);
+            _spacePageIndex = _layout.PageIndex;
+            _state = (pinCount + windowCount) == 0 ? OverlayState.Empty : OverlayState.Ready;
+        }
+
         /// <summary>Restores the wheel space after a child folder level was popped.</summary>
-        public void RestoreSpaceLevel(Rectangle monitorBounds, float dpiScale, float centerX, float centerY, LoadedPage page, int pinCount, int windowCount)
+        public void RestoreSpaceLevel(Rectangle monitorBounds, float dpiScale, float centerX, float centerY, LoadedPage page, int pinCount, int windowCount, int pageIndex)
         {
             _monitorBounds = monitorBounds;
             _dpi = dpiScale <= 0f ? 1f : dpiScale;
@@ -256,9 +281,7 @@ namespace DesktopTurntable
             _spaceMode = true;
             _spacePinCount = pinCount;
             _spaceWindowCount = windowCount;
-            Rectangle bounds = new Rectangle(0, 0, Math.Max(1, monitorBounds.Width), Math.Max(1, monitorBounds.Height));
-            _layout = WheelLayout.BuildSpace(bounds, _dpi, _centerX, _centerY, pinCount, windowCount);
-            _state = (pinCount + windowCount) == 0 ? OverlayState.Empty : OverlayState.Ready;
+            ApplySpaceLayout(page, pinCount, windowCount, pageIndex);
             _animating = false;
             _animT = 1f;
             _veilStartTick = 0;
@@ -335,6 +358,7 @@ namespace DesktopTurntable
             Bounds = monitorBounds;
             if (!Visible) Show();
             Native.SetWindowPos(Handle, Native.HWND_TOPMOST, monitorBounds.Left, monitorBounds.Top, monitorBounds.Width, monitorBounds.Height, Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
+            _lastTopMostTick = Environment.TickCount;
         }
 
         public void HideOverlay()
@@ -468,6 +492,15 @@ namespace DesktopTurntable
             {
                 _lastEffectTick = nowTick;
             }
+            if (Visible && unchecked(nowTick - _lastTopMostTick) >= 400)
+            {
+                _lastTopMostTick = nowTick;
+                try
+                {
+                    Native.SetWindowPos(Handle, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
+                }
+                catch { }
+            }
         }
 
         private float RingProgress(int ring, float t)
@@ -576,7 +609,7 @@ namespace DesktopTurntable
                         {
                             int sx = (int)Math.Round(x - sprite.Width * 0.5f);
                             int sy = (int)Math.Round(y - WheelLayout.SpriteTileOffsetY(L.IconPx, dpi));
-                            g.DrawImageUnscaled(sprite, sx, sy);
+                            g.DrawImage(sprite, new Rectangle(sx, sy, sprite.Width, sprite.Height), 0, 0, sprite.Width, sprite.Height, GraphicsUnit.Pixel);
                         }
                         else
                         {
@@ -600,7 +633,7 @@ namespace DesktopTurntable
                         {
                             int ix = (int)Math.Round(x - iconSize * 0.5f);
                             int iy = (int)Math.Round(y - iconSize * 0.5f);
-                            g.DrawImageUnscaled(item.Icon, ix, iy);
+                            g.DrawImage(item.Icon, new Rectangle(ix, iy, item.Icon.Width, item.Icon.Height), 0, 0, item.Icon.Width, item.Icon.Height, GraphicsUnit.Pixel);
                         }
                         else
                         {
@@ -617,6 +650,8 @@ namespace DesktopTurntable
             }
 
             // Hub: flat dark disc with the folder icon. Drawn last so items appear to emerge from it.
+            // The wheel space deliberately has no hub icon.
+            if (_spaceMode) return;
             float hub = L.HubRadius;
             if (hub > 4f)
             {
@@ -671,6 +706,8 @@ namespace DesktopTurntable
                         fx.PaintStatic(bg, new Rectangle(0, 0, w, h), _dpi);
                     }
                     _backdropStatic = bmp;
+                    try { _backdropHBitmap = bmp.GetHbitmap(); }
+                    catch { _backdropHBitmap = IntPtr.Zero; }
                     _backdropOwner = fx;
                     _backdropWidth = w;
                     _backdropHeight = h;
@@ -682,7 +719,33 @@ namespace DesktopTurntable
                     _backdropStatic = null;
                 }
             }
-            if (_backdropStatic != null) g.DrawImageUnscaled(_backdropStatic, 0, 0);
+            if (_backdropStatic != null)
+            {
+                bool blitted = false;
+                if (_backdropHBitmap != IntPtr.Zero)
+                {
+                    try
+                    {
+                        RectangleF vis = g.VisibleClipBounds;
+                        if (vis.Width >= w - 1f && vis.Height >= h - 1f)
+                        {
+                            IntPtr hdc = g.GetHdc();
+                            try
+                            {
+                                IntPtr mem = Native.CreateCompatibleDC(hdc);
+                                IntPtr old = Native.SelectObject(mem, _backdropHBitmap);
+                                Native.BitBlt(hdc, 0, 0, w, h, mem, 0, 0, Native.SRCCOPY);
+                                Native.SelectObject(mem, old);
+                                Native.DeleteDC(mem);
+                                blitted = true;
+                            }
+                            finally { g.ReleaseHdc(hdc); }
+                        }
+                    }
+                    catch { blitted = false; }
+                }
+                if (!blitted) g.DrawImage(_backdropStatic, new Rectangle(0, 0, w, h), 0, 0, _backdropStatic.Width, _backdropStatic.Height, GraphicsUnit.Pixel);
+            }
             else g.Clear(BackColor);
             if (fx.Animated && _effectSeconds > 0.0001)
             {
@@ -882,6 +945,8 @@ namespace DesktopTurntable
             if (_spaceMode)
             {
                 StringBuilder space = new StringBuilder();
+                if (_layout != null && _layout.PageCount > 1)
+                    space.Append("第 ").Append(_layout.PageIndex + 1).Append("/").Append(_layout.PageCount).Append(" 页  ·  ");
                 space.Append("常用 ").Append(_spacePinCount).Append(" 个");
                 space.Append("  ·  运行中 ").Append(_spaceWindowCount).Append(" 个");
                 return space.ToString();
@@ -962,6 +1027,8 @@ namespace DesktopTurntable
                     case OverlayState.Empty: return "转盘空间还没有内容  ·  右键托盘“转盘空间常用项…”添加";
                     case OverlayState.Ready:
                         if (_spacePinCount + _spaceWindowCount == 0) return "转盘空间还没有内容  ·  右键托盘“转盘空间常用项…”添加";
+                        if (_layout != null && _layout.PageCount > 1)
+                            return "拖到文件夹可展开  ·  拖到应用或窗口松开启动/切换  ·  其他位置松开退出  ·  滚轮翻页";
                         return "拖到文件夹可展开  ·  拖到应用或窗口松开启动/切换  ·  其他位置松开退出";
                 }
                 return "";

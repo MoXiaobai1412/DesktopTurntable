@@ -5,6 +5,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 
 namespace DesktopTurntable
 {
@@ -252,20 +253,30 @@ namespace DesktopTurntable
         }
     }
 
-    /// <summary>Soft circular blob cached as a small bitmap so animated glows are cheap blits.</summary>
+    /// <summary>
+    /// Soft circular blob cached as a small premultiplied DIBSection (128x128) and composited with
+    /// GDI AlphaBlend, which is far faster than GDI+ scaling of alpha images for large glows.
+    /// </summary>
     internal static class BackdropBlob
     {
-        private static readonly Dictionary<int, Bitmap> Cache = new Dictionary<int, Bitmap>();
-        private const int Size = 96;
+        private sealed class Blob
+        {
+            public IntPtr HBitmap;
+            public IntPtr Hdc;
+            public IntPtr Old;
+        }
 
-        private static Bitmap Get(Color color)
+        private static readonly Dictionary<int, Blob> Cache = new Dictionary<int, Blob>();
+        private const int Size = 128;
+
+        private static Blob Get(Color color)
         {
             int key = (color.R << 16) | (color.G << 8) | color.B;
             lock (Cache)
             {
-                Bitmap bmp;
-                if (Cache.TryGetValue(key, out bmp)) return bmp;
-                bmp = new Bitmap(Size, Size, PixelFormat.Format32bppPArgb);
+                Blob cached;
+                if (Cache.TryGetValue(key, out cached)) return cached;
+                Bitmap bmp = new Bitmap(Size, Size, PixelFormat.Format32bppPArgb);
                 bmp.SetResolution(96f, 96f);
                 using (Graphics g = Graphics.FromImage(bmp))
                 using (GraphicsPath path = new GraphicsPath())
@@ -280,32 +291,122 @@ namespace DesktopTurntable
                         g.FillPath(br, path);
                     }
                 }
-                Cache[key] = bmp;
-                return bmp;
+                byte[] data = new byte[Size * Size * 4];
+                BitmapData bd = bmp.LockBits(new Rectangle(0, 0, Size, Size), ImageLockMode.ReadOnly, PixelFormat.Format32bppPArgb);
+                try
+                {
+                    for (int y = 0; y < Size; y++)
+                        Marshal.Copy(IntPtr.Add(bd.Scan0, y * bd.Stride), data, y * Size * 4, Size * 4);
+                }
+                finally { bmp.UnlockBits(bd); }
+                bmp.Dispose();
+
+                Native.BITMAPINFOHEADER bi = new Native.BITMAPINFOHEADER();
+                bi.biSize = (uint)Marshal.SizeOf(typeof(Native.BITMAPINFOHEADER));
+                bi.biWidth = Size;
+                bi.biHeight = -Size;
+                bi.biPlanes = 1;
+                bi.biBitCount = 32;
+                bi.biCompression = 0;
+                IntPtr scratch = Native.CreateCompatibleDC(IntPtr.Zero);
+                IntPtr bits;
+                IntPtr hbmp = Native.CreateDIBSection(scratch, ref bi, 0, out bits, IntPtr.Zero, 0);
+                if (hbmp == IntPtr.Zero || bits == IntPtr.Zero)
+                {
+                    if (hbmp != IntPtr.Zero) Native.DeleteObject(hbmp);
+                    Native.DeleteDC(scratch);
+                    throw new InvalidOperationException("CreateDIBSection failed");
+                }
+                Marshal.Copy(data, 0, bits, data.Length);
+                Blob blob = new Blob();
+                blob.HBitmap = hbmp;
+                blob.Hdc = Native.CreateCompatibleDC(scratch);
+                Native.DeleteDC(scratch);
+                blob.Old = Native.SelectObject(blob.Hdc, blob.HBitmap);
+                Cache[key] = blob;
+                return blob;
             }
         }
 
         public static void Draw(Graphics g, float cx, float cy, float radius, Color color, int alpha)
         {
-            if (radius <= 1f) return;
+            Draw(g, cx, cy, radius, radius, color, alpha);
+        }
+
+        /// <summary>Draws an elliptical soft blob with GDI AlphaBlend. Cheap for large radii.</summary>
+        public static void Draw(Graphics g, float cx, float cy, float rx, float ry, Color color, int alpha)
+        {
+            if (rx <= 1f || ry <= 1f) return;
             int a = alpha;
             if (a < 0) a = 0;
             if (a > 255) a = 255;
             if (a == 0) return;
-            Bitmap blob = Get(color);
-            PointF[] dest = new PointF[]
+            int x = (int)Math.Round(cx - rx);
+            int y = (int)Math.Round(cy - ry);
+            int w = (int)Math.Round(rx * 2f);
+            int h = (int)Math.Round(ry * 2f);
+            if (w < 1 || h < 1) return;
+            try
             {
-                new PointF(cx + radius, cy),
-                new PointF(cx, cy + radius),
-                new PointF(cx - radius, cy)
-            };
-            using (ImageAttributes ia = new ImageAttributes())
-            {
-                ColorMatrix cm = new ColorMatrix();
-                cm.Matrix33 = a / 255f;
-                ia.SetColorMatrix(cm);
-                g.DrawImage(blob, dest, new RectangleF(0f, 0f, Size, Size), GraphicsUnit.Pixel, ia);
+                Blob blob = Get(color);
+                IntPtr hdc = g.GetHdc();
+                try
+                {
+                    Native.BLENDFUNCTION bf = new Native.BLENDFUNCTION();
+                    bf.BlendOp = 0;
+                    bf.BlendFlags = 0;
+                    bf.SourceConstantAlpha = (byte)a;
+                    bf.AlphaFormat = 1;
+                    Native.SetStretchBltMode(hdc, Native.HALFTONE);
+                    Native.AlphaBlend(hdc, x, y, w, h, blob.Hdc, 0, 0, Size, Size, bf);
+                }
+                finally { g.ReleaseHdc(hdc); }
             }
+            catch { }
+        }
+
+        /// <summary>One blob to draw in a batched pass (one GetHdc / SetStretchBltMode for all blobs).</summary>
+        public struct Request
+        {
+            public float CX, CY, RX, RY;
+            public Color Color;
+            public int Alpha;
+        }
+
+        public static void DrawMany(Graphics g, List<Request> items)
+        {
+            if (items == null || items.Count == 0) return;
+            try
+            {
+                // Resolve the cached DIB blobs first (allocation may happen here, outside GetHdc).
+                Blob[] blobs = new Blob[items.Count];
+                for (int i = 0; i < items.Count; i++) blobs[i] = Get(items[i].Color);
+                IntPtr hdc = g.GetHdc();
+                try
+                {
+                    Native.SetStretchBltMode(hdc, Native.HALFTONE);
+                    for (int i = 0; i < items.Count; i++)
+                    {
+                        Request r = items[i];
+                        int a = r.Alpha;
+                        if (a <= 0) continue;
+                        if (a > 255) a = 255;
+                        int x = (int)Math.Round(r.CX - r.RX);
+                        int y = (int)Math.Round(r.CY - r.RY);
+                        int w = (int)Math.Round(r.RX * 2f);
+                        int h = (int)Math.Round(r.RY * 2f);
+                        if (w < 1 || h < 1) continue;
+                        Native.BLENDFUNCTION bf = new Native.BLENDFUNCTION();
+                        bf.BlendOp = 0;
+                        bf.BlendFlags = 0;
+                        bf.SourceConstantAlpha = (byte)a;
+                        bf.AlphaFormat = 1;
+                        Native.AlphaBlend(hdc, x, y, w, h, blobs[i].Hdc, 0, 0, Size, Size, bf);
+                    }
+                }
+                finally { g.ReleaseHdc(hdc); }
+            }
+            catch { }
         }
     }
 
@@ -328,9 +429,8 @@ namespace DesktopTurntable
             BackdropPaint.FillGradient(g, bounds, Color.FromArgb(255, 30, 36, 52), Color.FromArgb(255, 13, 15, 22));
             float w = bounds.Width, h = bounds.Height;
             float min = Math.Min(w, h);
-            BackdropPaint.DrawEllipseGlow(g, bounds, w * 0.28f, h * 0.24f, min * 0.62f, min * 0.55f, Color.FromArgb(42, 72, 132, 220));
-            BackdropPaint.DrawEllipseGlow(g, bounds, w * 0.78f, h * 0.78f, min * 0.66f, min * 0.58f, Color.FromArgb(38, 128, 82, 214));
-            BackdropPaint.DrawEllipseGlow(g, bounds, w * 0.52f, h * 0.52f, min * 0.40f, min * 0.40f, Color.FromArgb(18, 255, 255, 255));
+            BackdropPaint.DrawEllipseGlow(g, bounds, w * 0.30f, h * 0.26f, min * 0.36f, min * 0.30f, Color.FromArgb(46, 72, 132, 220));
+            BackdropPaint.DrawEllipseGlow(g, bounds, w * 0.76f, h * 0.76f, min * 0.34f, min * 0.28f, Color.FromArgb(42, 128, 82, 214));
         }
     }
 
@@ -344,7 +444,7 @@ namespace DesktopTurntable
             BackdropPaint.FillGradient(g, bounds, Color.FromArgb(255, 18, 22, 35), Color.FromArgb(255, 8, 10, 16));
             float w = bounds.Width, h = bounds.Height;
             float min = Math.Min(w, h);
-            BackdropPaint.DrawEllipseGlow(g, bounds, w * 0.5f, h * 0.55f, min * 0.55f, min * 0.45f, Color.FromArgb(14, 110, 160, 200));
+            BackdropPaint.DrawEllipseGlow(g, bounds, w * 0.5f, h * 0.55f, min * 0.36f, min * 0.28f, Color.FromArgb(16, 110, 160, 200));
         }
         public override void PaintFrame(Graphics g, Rectangle bounds, float dpiScale, double seconds)
         {
@@ -354,18 +454,19 @@ namespace DesktopTurntable
             float a1 = 0.5f + 0.5f * BackdropPaint.Sin(t * 0.22);
             float a2 = 0.5f + 0.5f * BackdropPaint.Sin(t * 0.17 + 1.3);
             float a3 = 0.5f + 0.5f * BackdropPaint.Sin(t * 0.25 + 2.1);
-            float c1x = w * (0.30f + 0.16f * BackdropPaint.Sin(t * 0.11));
-            float c1y = h * (0.36f + 0.12f * BackdropPaint.Cos(t * 0.09));
-            BackdropBlob.Draw(g, c1x, c1y, min * 0.52f, Color.FromArgb(255, 40, 205, 190), (int)(44 + 22 * a1));
-            float c2x = w * (0.72f + 0.14f * BackdropPaint.Cos(t * 0.08));
-            float c2y = h * (0.62f + 0.10f * BackdropPaint.Sin(t * 0.12));
-            BackdropBlob.Draw(g, c2x, c2y, min * 0.56f, Color.FromArgb(255, 134, 92, 240), (int)(40 + 20 * a2));
-            float c3x = w * (0.50f + 0.24f * BackdropPaint.Sin(t * 0.07 + 0.9));
-            float c3y = h * (0.18f + 0.08f * BackdropPaint.Cos(t * 0.10));
-            BackdropBlob.Draw(g, c3x, c3y, min * 0.44f, Color.FromArgb(255, 62, 118, 232), (int)(30 + 16 * a3));
-            float c4x = w * (0.86f + 0.07f * BackdropPaint.Sin(t * 0.13));
-            float c4y = h * (0.24f + 0.08f * BackdropPaint.Cos(t * 0.07));
-            BackdropBlob.Draw(g, c4x, c4y, min * 0.30f, Color.FromArgb(255, 248, 170, 94), (int)(16 + 12 * a2));
+            System.Collections.Generic.List<BackdropBlob.Request> blobs = new System.Collections.Generic.List<BackdropBlob.Request>();
+            AddBlob(blobs, w * (0.30f + 0.16f * BackdropPaint.Sin(t * 0.11)), h * (0.36f + 0.12f * BackdropPaint.Cos(t * 0.09)), min * 0.36f, Color.FromArgb(255, 40, 205, 190), (int)(44 + 22 * a1));
+            AddBlob(blobs, w * (0.72f + 0.14f * BackdropPaint.Cos(t * 0.08)), h * (0.62f + 0.10f * BackdropPaint.Sin(t * 0.12)), min * 0.38f, Color.FromArgb(255, 134, 92, 240), (int)(40 + 20 * a2));
+            AddBlob(blobs, w * (0.50f + 0.24f * BackdropPaint.Sin(t * 0.07 + 0.9)), h * (0.18f + 0.08f * BackdropPaint.Cos(t * 0.10)), min * 0.28f, Color.FromArgb(255, 62, 118, 232), (int)(30 + 16 * a3));
+            AddBlob(blobs, w * (0.86f + 0.07f * BackdropPaint.Sin(t * 0.13)), h * (0.24f + 0.08f * BackdropPaint.Cos(t * 0.07)), min * 0.18f, Color.FromArgb(255, 248, 170, 94), (int)(16 + 12 * a2));
+            BackdropBlob.DrawMany(g, blobs);
+        }
+
+        private static void AddBlob(System.Collections.Generic.List<BackdropBlob.Request> list, float cx, float cy, float radius, Color color, int alpha)
+        {
+            BackdropBlob.Request r = new BackdropBlob.Request();
+            r.CX = cx; r.CY = cy; r.RX = radius; r.RY = radius; r.Color = color; r.Alpha = alpha;
+            list.Add(r);
         }
     }
 
@@ -380,8 +481,7 @@ namespace DesktopTurntable
             BackdropPaint.FillGradient(g, bounds, Color.FromArgb(255, 12, 18, 38), Color.FromArgb(255, 5, 6, 12));
             float w = bounds.Width, h = bounds.Height;
             float min = Math.Min(w, h);
-            BackdropPaint.DrawEllipseGlow(g, bounds, w * 0.26f, h * 0.30f, min * 0.55f, min * 0.42f, Color.FromArgb(30, 70, 100, 200));
-            BackdropPaint.DrawEllipseGlow(g, bounds, w * 0.76f, h * 0.68f, min * 0.50f, min * 0.42f, Color.FromArgb(24, 120, 80, 190));
+            BackdropPaint.DrawEllipseGlow(g, bounds, w * 0.30f, h * 0.32f, min * 0.34f, min * 0.26f, Color.FromArgb(26, 70, 100, 200));
         }
         public override void PaintFrame(Graphics g, Rectangle bounds, float dpiScale, double seconds)
         {
@@ -408,7 +508,12 @@ namespace DesktopTurntable
                     g.FillEllipse(b, x - radius, y - radius, radius * 2f, radius * 2f);
                     if (r3 > 0.93)
                     {
-                        BackdropBlob.Draw(g, x, y, radius * 6f, Color.FromArgb(255, 170, 200, 255), alpha / 3);
+                        b.Color = Color.FromArgb(Math.Max(6, alpha / 5), 170, 200, 255);
+                        float hr = radius * 3f;
+                        g.FillEllipse(b, x - hr, y - hr, hr * 2f, hr * 2f);
+                        b.Color = Color.FromArgb(Math.Max(6, alpha / 3), 232, 240, 255);
+                        float hr2 = radius * 1.8f;
+                        g.FillEllipse(b, x - hr2, y - hr2, hr2 * 2f, hr2 * 2f);
                     }
                 }
             }
@@ -425,7 +530,7 @@ namespace DesktopTurntable
             BackdropPaint.FillGradient(g, bounds, Color.FromArgb(255, 16, 24, 32), Color.FromArgb(255, 8, 11, 16));
             float w = bounds.Width, h = bounds.Height;
             float min = Math.Min(w, h);
-            BackdropPaint.DrawEllipseGlow(g, bounds, w * 0.5f, h * 0.5f, min * 0.50f, min * 0.42f, Color.FromArgb(26, 66, 150, 170));
+            BackdropPaint.DrawEllipseGlow(g, bounds, w * 0.5f, h * 0.5f, min * 0.30f, min * 0.24f, Color.FromArgb(24, 66, 150, 170));
         }
         public override void PaintFrame(Graphics g, Rectangle bounds, float dpiScale, double seconds)
         {
@@ -462,7 +567,7 @@ namespace DesktopTurntable
             BackdropPaint.FillGradient(g, bounds, Color.FromArgb(255, 14, 18, 30), Color.FromArgb(255, 7, 9, 14));
             float w = bounds.Width, h = bounds.Height;
             float min = Math.Min(w, h);
-            BackdropPaint.DrawEllipseGlow(g, bounds, w * 0.5f, h * 0.58f, min * 0.55f, min * 0.24f, Color.FromArgb(34, 70, 120, 220));
+            BackdropPaint.DrawEllipseGlow(g, bounds, w * 0.5f, h * 0.58f, min * 0.34f, min * 0.17f, Color.FromArgb(30, 70, 120, 220));
         }
         public override void PaintFrame(Graphics g, Rectangle bounds, float dpiScale, double seconds)
         {
@@ -510,7 +615,7 @@ namespace DesktopTurntable
             BackdropPaint.FillGradient(g, bounds, Color.FromArgb(255, 16, 22, 30), Color.FromArgb(255, 8, 10, 15));
             float w = bounds.Width, h = bounds.Height;
             float min = Math.Min(w, h);
-            BackdropPaint.DrawEllipseGlow(g, bounds, w * 0.5f, h * 0.30f, min * 0.55f, min * 0.40f, Color.FromArgb(22, 70, 100, 140));
+            BackdropPaint.DrawEllipseGlow(g, bounds, w * 0.5f, h * 0.30f, min * 0.32f, min * 0.22f, Color.FromArgb(20, 70, 100, 140));
         }
         public override void PaintFrame(Graphics g, Rectangle bounds, float dpiScale, double seconds)
         {
@@ -556,7 +661,7 @@ namespace DesktopTurntable
             BackdropPaint.FillGradient(g, bounds, Color.FromArgb(255, 20, 22, 34), Color.FromArgb(255, 9, 10, 16));
             float w = bounds.Width, h = bounds.Height;
             float min = Math.Min(w, h);
-            BackdropPaint.DrawEllipseGlow(g, bounds, w * 0.70f, h * 0.30f, min * 0.5f, min * 0.42f, Color.FromArgb(18, 120, 80, 200));
+            BackdropPaint.DrawEllipseGlow(g, bounds, w * 0.70f, h * 0.30f, min * 0.28f, min * 0.22f, Color.FromArgb(16, 120, 80, 200));
         }
         public override void PaintFrame(Graphics g, Rectangle bounds, float dpiScale, double seconds)
         {
@@ -565,6 +670,7 @@ namespace DesktopTurntable
             float min = Math.Min(w, h);
             float t = (float)seconds;
             int count = 14;
+            System.Collections.Generic.List<BackdropBlob.Request> blobs = new System.Collections.Generic.List<BackdropBlob.Request>();
             for (int i = 0; i < count; i++)
             {
                 double r1 = BackdropPaint.Rand01(i * 9 + 301);
@@ -578,9 +684,11 @@ namespace DesktopTurntable
                 float radius = (0.045f + (float)r3 * 0.075f) * min;
                 float tw = 0.55f + 0.45f * BackdropPaint.Sin(t * (0.35 + r1 * 0.5) + i);
                 int alpha = (int)((14 + 34 * r3) * tw);
-                Color c = Palette[i % Palette.Length];
-                BackdropBlob.Draw(g, x, y, radius, c, alpha);
+                BackdropBlob.Request r = new BackdropBlob.Request();
+                r.CX = x; r.CY = y; r.RX = radius; r.RY = radius; r.Color = Palette[i % Palette.Length]; r.Alpha = alpha;
+                blobs.Add(r);
             }
+            BackdropBlob.DrawMany(g, blobs);
         }
     }
 }
