@@ -18,7 +18,8 @@ param(
     [Parameter(Mandatory = $true)][string]$OutDir,
     [string]$ExpansionsDir = '',
     [string]$EffectsDir = '',
-    [string]$SpaceFile = ''
+    [string]$SpaceFile = '',
+    [string]$IconsDir = ''
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
@@ -39,6 +40,11 @@ if ($SpaceFile) {
     # SpacePins.OverrideFile keeps the demo pins out of the user's real space.txt.
     $spaceType = $asm.GetType('DesktopTurntable.SpacePins')
     $spaceType.GetField('OverrideFile').SetValue($null, (Resolve-Path $SpaceFile).Path)
+}
+if ($IconsDir) {
+    # Keep screenshots of uploaded SVGs out of the real per-user icon store.
+    $iconsType = $asm.GetType('DesktopTurntable.CustomIcons')
+    $iconsType.GetProperty('RootOverride').SetValue($null, (Resolve-Path $IconsDir).Path, $null)
 }
 $type = $asm.GetType('DesktopTurntable.ControlPanelForm')
 $flags = [Reflection.BindingFlags]'Instance,NonPublic,Public'

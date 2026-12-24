@@ -375,13 +375,45 @@ namespace DesktopTurntable
             {
                 string file = FileForId(id);
                 if (file == null) { error = "无效的图标标识。"; return false; }
-                if (!File.Exists(file)) { error = "图标已经不存在。"; return true; }
-                File.Delete(file);
+                if (File.Exists(file)) File.Delete(file);
                 Dictionary<string, string> names = LoadNames();
                 if (names.Remove(id)) SaveNames(names);
                 return true;
             }
             catch (Exception ex) { error = "删除图标失败：" + ex.Message; return false; }
+        }
+
+        /// <summary>
+        /// Deletes a library icon and clears it from every pin that references it.
+        /// Display names and the plain space.txt pin list are left untouched.
+        /// </summary>
+        public static bool RemoveAndUnbind(string id, out string error, out int unboundCount)
+        {
+            unboundCount = 0;
+            error = null;
+            if (!IsValidId(id)) { error = "无效的图标标识。"; return false; }
+            id = id.ToLowerInvariant();
+            try
+            {
+                List<string> pins = SpacePins.Load();
+                for (int i = 0; i < pins.Count; i++)
+                {
+                    SpacePinProfile profile = SpacePinStore.Get(pins[i]);
+                    if (!string.Equals(profile.IconId, id, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!SpacePinStore.Set(pins[i], profile.DisplayName, ""))
+                    {
+                        error = "解除常用项图标绑定失败，请检查 " + SpacePinStore.MetadataFile + " 是否可写。";
+                        return false;
+                    }
+                    unboundCount++;
+                }
+            }
+            catch (Exception ex)
+            {
+                error = "解除常用项图标绑定失败：" + ex.Message;
+                return false;
+            }
+            return Remove(id, out error);
         }
     }
 
@@ -400,6 +432,23 @@ namespace DesktopTurntable
     /// <summary>Aggregates uploaded library SVGs and the existing desktop-folder custom icons.</summary>
     public static class IconRepository
     {
+        /// <summary>Official Alibaba vector icon library recommended for finding SVGs.</summary>
+        public const string IconfontUrl = "https://www.iconfont.cn/";
+
+        /// <summary>Returns the configured pins whose icon override points at the given library id.</summary>
+        public static List<string> PinsUsing(string iconId)
+        {
+            List<string> result = new List<string>();
+            if (!CustomIconLibrary.IsValidId(iconId)) return result;
+            List<string> pins = SpacePins.Load();
+            for (int i = 0; i < pins.Count; i++)
+            {
+                SpacePinProfile profile = SpacePinStore.Get(pins[i]);
+                if (string.Equals(profile.IconId, iconId, StringComparison.OrdinalIgnoreCase)) result.Add(pins[i]);
+            }
+            return result;
+        }
+
         public static List<IconRepositoryItem> ListItems()
         {
             List<IconRepositoryItem> items = new List<IconRepositoryItem>();
@@ -437,8 +486,8 @@ namespace DesktopTurntable
                 int used;
                 usage.TryGetValue(entry.Id, out used);
                 item.UsedCount = used;
-                item.Removable = used == 0;
-                item.Subtitle = used > 0 ? "SVG 图标仓库 · 正被 " + used + " 个常用项使用" : "SVG 图标仓库 · 可在常用项编辑中选用";
+                item.Removable = true;
+                item.Subtitle = used > 0 ? "SVG 图标仓库 · 已绑定 " + used + " 个常用项" : "SVG 图标仓库 · 可绑定到任意常用项";
                 items.Add(item);
             }
 

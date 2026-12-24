@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
@@ -105,6 +106,7 @@ namespace DesktopTurntable
         private readonly IconPreviewPanel _preview;
         private readonly Label _status;
         private readonly PillButton _uploadButton;
+        private readonly PillButton _libraryButton;
         private readonly PillButton _defaultButton;
         private readonly PillButton _saveButton;
         private readonly PillButton _cancelButton;
@@ -155,6 +157,11 @@ namespace DesktopTurntable
             _uploadButton.Click += delegate { OnUploadSvg(); };
             Controls.Add(_uploadButton);
 
+            _libraryButton = new PillButton("从图标库选择…", PillButtonStyle.Secondary);
+            _libraryButton.Font = PanelTheme.GetFont(12.5f, FontStyle.Bold);
+            _libraryButton.Click += delegate { OnPickFromLibrary(); };
+            Controls.Add(_libraryButton);
+
             _defaultButton = new PillButton("恢复默认图标", PillButtonStyle.Secondary);
             _defaultButton.Font = PanelTheme.GetFont(12.5f, FontStyle.Bold);
             _defaultButton.Click += delegate { OnResetIcon(); };
@@ -191,9 +198,9 @@ namespace DesktopTurntable
             }
             if (_preview.ImageMissing) SetDefaultPreview();
             if (_preview.IsCustom)
-                _status.Text = "当前使用图标仓库中的 SVG 图标。可重新上传，或恢复为默认图标。";
+                _status.Text = "当前使用图标仓库中的 SVG。可更换图标库中的其他图标、重新上传，或恢复默认。";
             else
-                _status.Text = "当前使用默认图标。上传 SVG 后将立即替换转盘空间内环里的图标。";
+                _status.Text = "当前使用默认图标。可上传 SVG、从图标库选择，或恢复默认。";
 
             ApplyLayout();
         }
@@ -203,8 +210,9 @@ namespace DesktopTurntable
             int w = ClientSize.Width;
             _nameBox.SetBounds(PanelTheme.P(40), PanelTheme.P(176), PanelTheme.P(344), PanelTheme.P(34));
             _preview.SetBounds(PanelTheme.P(40), PanelTheme.P(272), PanelTheme.P(108), PanelTheme.P(108));
-            _uploadButton.SetBounds(PanelTheme.P(164), PanelTheme.P(276), PanelTheme.P(154), PanelTheme.P(36));
-            _defaultButton.SetBounds(PanelTheme.P(326), PanelTheme.P(276), PanelTheme.P(142), PanelTheme.P(36));
+            _uploadButton.SetBounds(PanelTheme.P(164), PanelTheme.P(276), PanelTheme.P(128), PanelTheme.P(36));
+            _libraryButton.SetBounds(PanelTheme.P(300), PanelTheme.P(276), PanelTheme.P(142), PanelTheme.P(36));
+            _defaultButton.SetBounds(PanelTheme.P(450), PanelTheme.P(276), PanelTheme.P(124), PanelTheme.P(36));
             _status.SetBounds(PanelTheme.P(165), PanelTheme.P(322), Math.Max(PanelTheme.P(120), w - PanelTheme.P(205)), PanelTheme.P(44));
             _saveButton.SetBounds(w - PanelTheme.P(40) - PanelTheme.P(124), PanelTheme.P(406), PanelTheme.P(124), PanelTheme.P(36));
             _cancelButton.SetBounds(_saveButton.Left - PanelTheme.P(8) - PanelTheme.P(96), PanelTheme.P(406), PanelTheme.P(96), PanelTheme.P(36));
@@ -233,7 +241,7 @@ namespace DesktopTurntable
             PanelTheme.DrawText(g, "显示名称", PanelTheme.GetFont(12.5f, FontStyle.Bold), PanelTheme.TextPrimary, 40f, 151f, 200f, 20f, StringAlignment.Near, StringAlignment.Center);
             PanelTheme.DrawText(g, "留空恢复默认「" + _defaultName + "」 · 最多 " + SpacePinStore.MaxDisplayNameLength + " 个字符", PanelTheme.GetFont(11f), PanelTheme.TextSecondary, 40f, 216f, w - 80f, 20f, StringAlignment.Near, StringAlignment.Center, false, true);
             PanelTheme.DrawText(g, "图标", PanelTheme.GetFont(12.5f, FontStyle.Bold), PanelTheme.TextPrimary, 40f, 244f, 120f, 20f, StringAlignment.Near, StringAlignment.Center);
-            PanelTheme.DrawText(g, "未上传时沿用系统图标；上传后以 SVG 为准。", PanelTheme.GetFont(11f), PanelTheme.TextSecondary, 40f, 384f, w - 80f, 18f, StringAlignment.Near, StringAlignment.Center);
+            PanelTheme.DrawText(g, "图标库中已有的 SVG 可直接选用；未绑定时沿用默认图标。", PanelTheme.GetFont(11f), PanelTheme.TextSecondary, 40f, 384f, w - 80f, 18f, StringAlignment.Near, StringAlignment.Center);
             using (Pen sep = new Pen(PanelTheme.Border, 1f)) g.DrawLine(sep, 40f, 398f, w - 40f, 398f);
         }
 
@@ -299,6 +307,7 @@ namespace DesktopTurntable
                     }
                     _pendingSvg = text.Trim();
                     _suggestedName = Path.GetFileNameWithoutExtension(od.FileName);
+                    _pendingIconId = "";
                     _preview.SetImage(test, true);
                     SetStatus("已选择「" + _suggestedName + "」。保存后会加入图标仓库并作为该常用项的图标。", false);
                 }
@@ -316,6 +325,31 @@ namespace DesktopTurntable
             _pendingIconId = "";
             SetDefaultPreview();
             SetStatus("保存后将恢复为默认图标。", false);
+        }
+
+        private void OnPickFromLibrary()
+        {
+            List<CustomIconEntry> entries = CustomIconLibrary.ListEntries();
+            if (entries.Count == 0)
+            {
+                SetStatus("图标库里还没有可用的 SVG。请先点「上传 SVG 图标…」，或在「自定义图标」页导入图标。", true);
+                return;
+            }
+            using (IconLibraryPickerDialog picker = new IconLibraryPickerDialog(entries, _pendingIconId ?? ""))
+            {
+                if (picker.ShowDialog(this) != DialogResult.OK || string.IsNullOrEmpty(picker.SelectedIconId)) return;
+                Bitmap selected = CustomIconLibrary.Render(picker.SelectedIconId, 128);
+                if (selected == null)
+                {
+                    SetStatus("无法读取选中的图标，它可能已经被删除。", true);
+                    return;
+                }
+                _pendingSvg = null;
+                _suggestedName = "";
+                _pendingIconId = picker.SelectedIconId;
+                _preview.SetImage(selected, true);
+                SetStatus("已从图标库选择「" + picker.SelectedName + "」，保存后绑定到该常用项。", false);
+            }
         }
 
         private void SaveChanges()
@@ -344,6 +378,258 @@ namespace DesktopTurntable
             if (defaultName && defaultIcon) ResultMessage = "已恢复「" + effective + "」的默认名称和图标。";
             else ResultMessage = "已更新常用项「" + effective + "」的名称和图标。";
             _pendingSvg = null;
+            DialogResult = DialogResult.OK;
+            Close();
+        }
+    }
+
+    /// <summary>Selectable grid of reusable SVG icons from the local custom icon library.</summary>
+    internal sealed class IconLibraryPickerBoard : Control
+    {
+        private List<CustomIconEntry> _entries = new List<CustomIconEntry>();
+        private readonly List<Bitmap> _previews = new List<Bitmap>();
+        private readonly Dictionary<string, int> _usage = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        private string _selectedId = "";
+        private int _hoverIndex = -1;
+
+        public event Action<string> IconChosen;
+
+        public IconLibraryPickerBoard()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            BackColor = PanelTheme.PageBg;
+            TabStop = false;
+        }
+
+        public void SetEntries(List<CustomIconEntry> entries, string selectedId)
+        {
+            _entries = entries ?? new List<CustomIconEntry>();
+            _selectedId = selectedId ?? "";
+            for (int i = 0; i < _previews.Count; i++) { if (_previews[i] != null) { try { _previews[i].Dispose(); } catch { } } }
+            _previews.Clear();
+            _usage.Clear();
+            for (int i = 0; i < _entries.Count; i++)
+            {
+                Bitmap preview = null;
+                try { preview = CustomIconLibrary.Render(_entries[i].Id, 96); } catch { preview = null; }
+                _previews.Add(preview);
+                try { _usage[_entries[i].Id] = IconRepository.PinsUsing(_entries[i].Id).Count; } catch { _usage[_entries[i].Id] = 0; }
+            }
+            _hoverIndex = -1;
+            Invalidate();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                for (int i = 0; i < _previews.Count; i++) { if (_previews[i] != null) { try { _previews[i].Dispose(); } catch { } } }
+                _previews.Clear();
+            }
+            base.Dispose(disposing);
+        }
+
+        public int PreferredHeightForWidth(int widthPx)
+        {
+            int cols = widthPx >= PanelTheme.P(480) ? 2 : 1;
+            int rows = Math.Max(1, (_entries.Count + cols - 1) / cols);
+            return PanelTheme.P(Math.Max(112f, rows * 112f));
+        }
+
+        private int Columns { get { return Width >= PanelTheme.P(480) ? 2 : 1; } }
+
+        private RectangleF CardRect(int index, float s)
+        {
+            float w = Width / s;
+            int cols = Columns;
+            float gap = 10f;
+            float cw = (w - gap * (cols - 1)) / cols;
+            int row = index / cols;
+            int col = index % cols;
+            return new RectangleF(col * (cw + gap), row * 112f, cw, 102f);
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            e.Graphics.Clear(Parent != null ? Parent.BackColor : PanelTheme.PageBg);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            PanelTheme.SetQuality(g);
+            float s = PanelTheme.UiScale;
+            float w = Width / s;
+            if (_entries.Count == 0)
+            {
+                RectangleF empty = new RectangleF(0.5f, 0.5f, Math.Max(10f, w - 1f), 98f);
+                PanelTheme.FillRound(g, empty, 16f, PanelTheme.Card);
+                PanelTheme.DrawRound(g, empty, 16f, PanelTheme.Border, 1f);
+                PanelTheme.DrawText(g, "图标库里还没有 SVG 图标", PanelTheme.GetFont(15f, FontStyle.Bold), PanelTheme.TextPrimary, 0f, 24f, w, 24f, StringAlignment.Center, StringAlignment.Center);
+                PanelTheme.DrawText(g, "请返回常用项窗口上传，或在「自定义图标」页导入 SVG。", PanelTheme.GetFont(12f), PanelTheme.TextSecondary, 0f, 56f, w, 22f, StringAlignment.Center, StringAlignment.Center);
+                return;
+            }
+            for (int i = 0; i < _entries.Count; i++)
+            {
+                CustomIconEntry entry = _entries[i];
+                RectangleF card = CardRect(i, s);
+                bool selected = string.Equals(entry.Id, _selectedId, StringComparison.OrdinalIgnoreCase);
+                bool hover = i == _hoverIndex;
+                Color fill = hover ? PanelTheme.AccentSoft : (selected ? Color.FromArgb(248, 250, 255) : PanelTheme.Card);
+                PanelTheme.FillRound(g, card, 15f, fill);
+                PanelTheme.DrawRound(g, card, 15f, selected ? PanelTheme.Accent : (hover ? PanelTheme.BorderStrong : PanelTheme.Border), selected ? 1.8f : 1f);
+
+                RectangleF tile = new RectangleF(card.X + 14f, card.Y + 23f, 56f, 56f);
+                using (LinearGradientBrush brush = new LinearGradientBrush(tile, Color.FromArgb(30, 41, 59), Color.FromArgb(51, 65, 85), 125f))
+                using (GraphicsPath tilePath = PanelTheme.RoundPath(tile, 15f)) g.FillPath(brush, tilePath);
+                if (i < _previews.Count && _previews[i] != null)
+                {
+                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    g.DrawImage(_previews[i], new RectangleF(tile.X + 7f, tile.Y + 7f, 42f, 42f));
+                }
+
+                float textX = tile.Right + 13f;
+                float textW = Math.Max(40f, card.Right - textX - 14f);
+                PanelTheme.DrawText(g, entry.Name, PanelTheme.GetFont(14f, FontStyle.Bold), PanelTheme.TextPrimary, textX, card.Y + 18f, textW, 22f, StringAlignment.Near, StringAlignment.Center, false, true);
+                int used;
+                _usage.TryGetValue(entry.Id, out used);
+                string hint = selected ? "当前图标 · 点击仍可选它" : (used > 0 ? "已绑定 " + used + " 个常用项 · 点击选用" : "尚未绑定 · 点击选用");
+                PanelTheme.DrawText(g, hint, PanelTheme.GetFont(11f), selected ? PanelTheme.Accent : PanelTheme.TextSecondary, textX, card.Y + 44f, textW, 18f, StringAlignment.Near, StringAlignment.Center, false, true);
+                PanelTheme.DrawText(g, "SVG 图标库 · " + entry.Id.Substring(0, Math.Min(10, entry.Id.Length)) + "…", PanelTheme.GetFont(10.5f), PanelTheme.TextMuted, textX, card.Y + 66f, textW, 16f, StringAlignment.Near, StringAlignment.Center, false, true);
+            }
+        }
+
+        private int HitIndex(int x, int y)
+        {
+            float s = PanelTheme.UiScale;
+            PointF p = new PointF(x / s, y / s);
+            for (int i = 0; i < _entries.Count; i++) if (CardRect(i, s).Contains(p)) return i;
+            return -1;
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            int idx = HitIndex(e.X, e.Y);
+            if (idx != _hoverIndex) { _hoverIndex = idx; Invalidate(); }
+            Cursor = idx >= 0 ? Cursors.Hand : Cursors.Default;
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            if (_hoverIndex != -1) { _hoverIndex = -1; Invalidate(); }
+        }
+
+        protected override void OnMouseClick(MouseEventArgs e)
+        {
+            base.OnMouseClick(e);
+            if (e.Button != MouseButtons.Left) return;
+            int idx = HitIndex(e.X, e.Y);
+            if (idx >= 0 && IconChosen != null) IconChosen(_entries[idx].Id);
+        }
+    }
+
+    /// <summary>Modal picker that returns an existing library icon id without uploading a new SVG.</summary>
+    internal sealed class IconLibraryPickerDialog : Form
+    {
+        private readonly List<CustomIconEntry> _entries;
+        private readonly IconLibraryPickerBoard _board;
+        private readonly Panel _scroll;
+        private readonly PillButton _cancelButton;
+
+        public string SelectedIconId { get; private set; }
+        public string SelectedName { get; private set; }
+
+        public IconLibraryPickerDialog(List<CustomIconEntry> entries, string selectedId)
+        {
+            _entries = entries ?? new List<CustomIconEntry>();
+            SelectedIconId = "";
+            SelectedName = "";
+            Text = "从图标库选择";
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            MinimizeBox = false;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.CenterParent;
+            BackColor = PanelTheme.PageBg;
+            Font = new Font("Microsoft YaHei UI", 9f);
+            AutoScaleMode = AutoScaleMode.None;
+            ClientSize = PanelTheme.P(660, 552);
+            DoubleBuffered = true;
+            KeyPreview = true;
+
+            _scroll = new Panel();
+            _scroll.BackColor = PanelTheme.PageBg;
+            _scroll.AutoScroll = true;
+            _scroll.TabStop = false;
+            Controls.Add(_scroll);
+
+            _board = new IconLibraryPickerBoard();
+            _board.IconChosen += OnChosen;
+            _scroll.Controls.Add(_board);
+            _board.SetEntries(_entries, selectedId ?? "");
+
+            _cancelButton = new PillButton("取消", PillButtonStyle.Secondary);
+            _cancelButton.Font = PanelTheme.GetFont(12.5f, FontStyle.Bold);
+            _cancelButton.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
+            Controls.Add(_cancelButton);
+            ApplyLayout();
+        }
+
+        private void ApplyLayout()
+        {
+            int margin = PanelTheme.P(28);
+            int top = PanelTheme.P(124);
+            int bottomY = ClientSize.Height - PanelTheme.P(22) - PanelTheme.P(38);
+            _scroll.SetBounds(margin, top, Math.Max(PanelTheme.P(280), ClientSize.Width - margin * 2), Math.Max(PanelTheme.P(140), bottomY - PanelTheme.P(14) - top));
+            int boardW = Math.Max(PanelTheme.P(260), _scroll.ClientSize.Width - PanelTheme.P(20));
+            _board.SetBounds(0, 0, boardW, _board.PreferredHeightForWidth(boardW));
+            _cancelButton.SetBounds(ClientSize.Width - margin - PanelTheme.P(96), bottomY, PanelTheme.P(96), PanelTheme.P(38));
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            if (_board != null) ApplyLayout();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            Graphics g = e.Graphics;
+            PanelTheme.SetQuality(g);
+            float s = PanelTheme.UiScale;
+            float w = ClientSize.Width / s;
+            RectangleF hero = new RectangleF(0, 0, w, 110f);
+            using (LinearGradientBrush brush = new LinearGradientBrush(hero, Color.FromArgb(29, 78, 216), Color.FromArgb(6, 182, 212), 15f))
+                g.FillRectangle(brush, new RectangleF(0, 0, w, 110f));
+            using (SolidBrush deco = new SolidBrush(Color.FromArgb(24, 255, 255, 255)))
+            {
+                g.FillEllipse(deco, w - 190f, -68f, 230f, 230f);
+                g.FillEllipse(deco, w - 92f, 22f, 120f, 120f);
+            }
+            PanelTheme.DrawText(g, "从图标库选择图标", PanelTheme.GetFont(21f, FontStyle.Bold), Color.White, 32f, 18f, w - 64f, 32f, StringAlignment.Near, StringAlignment.Center);
+            PanelTheme.DrawText(g, "点选一个已收藏的 SVG，立即预览；保存修改后即可绑定到当前常用项。", PanelTheme.GetFont(12.5f), Color.FromArgb(230, 255, 255, 255), 32f, 54f, w - 64f, 22f, StringAlignment.Near, StringAlignment.Center);
+            PanelTheme.DrawText(g, "素材不够？到阿里巴巴矢量图标库 iconfont.cn 下载 SVG，再返回上传。", PanelTheme.GetFont(11f), Color.FromArgb(200, 255, 255, 255), 32f, 80f, w - 64f, 18f, StringAlignment.Near, StringAlignment.Center);
+            PanelTheme.DrawText(g, "共 " + _entries.Count + " 个可复用图标 · 单击即可选择 · Esc 取消", PanelTheme.GetFont(11f), PanelTheme.TextSecondary, 28f, ClientSize.Height / s - 44f, 420f, 24f, StringAlignment.Near, StringAlignment.Center);
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); return true; }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        private void OnChosen(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return;
+            SelectedIconId = id;
+            SelectedName = "选中的图标";
+            for (int i = 0; i < _entries.Count; i++)
+            {
+                if (string.Equals(_entries[i].Id, id, StringComparison.OrdinalIgnoreCase)) { SelectedName = _entries[i].Name; break; }
+            }
             DialogResult = DialogResult.OK;
             Close();
         }

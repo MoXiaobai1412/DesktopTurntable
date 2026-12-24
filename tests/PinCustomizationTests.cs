@@ -67,15 +67,27 @@ internal static class PinCustomizationTests
             IconRepositoryItem libraryItem = null;
             for (int i = 0; i < repo.Count; i++) if (repo[i].Kind == "library" && repo[i].Id == id1) libraryItem = repo[i];
             Check(libraryItem != null, "uploaded icon appears in the custom icon repository");
-            Check(libraryItem != null && libraryItem.UsedCount == 1 && !libraryItem.Removable, "icon used by a pin reports usage and cannot be deleted");
+            Check(libraryItem != null && libraryItem.UsedCount == 1 && libraryItem.Removable, "library icon reports usage and stays deletable from the gallery");
             Check(libraryItem != null && libraryItem.Name == "绿色勾选", "repository shows the friendly icon name");
+            List<string> usingPins = IconRepository.PinsUsing(id1);
+            Check(usingPins.Count == 1 && SpacePinStore.Get(usingPins[0]).IconId == id1, "reverse lookup reports which pin is bound to the icon");
+            Check(IconRepository.IconfontUrl == "https://www.iconfont.cn/", "repository exposes the Alibaba iconfont link");
             string fakeDesktopFolder = Path.Combine(tempRoot, "桌面文件夹");
             Check(CustomIcons.SaveSvg(fakeDesktopFolder, svg2, out error), "legacy desktop icon SVG can be saved in the same icons root");
             repo = IconRepository.ListItems();
             bool desktopItem = false;
             for (int i = 0; i < repo.Count; i++) if (repo[i].Kind == "desktop" && repo[i].SvgPath.EndsWith(".svg", StringComparison.OrdinalIgnoreCase)) desktopItem = true;
             Check(desktopItem && repo.Count == 2, "repository also lists desktop custom icon SVGs");
-            Check(CustomIconLibrary.Remove(id1, out error) && !File.Exists(CustomIconLibrary.FileForId(id1)), "library icon can be removed by id");
+            int unbound;
+            Check(CustomIconLibrary.RemoveAndUnbind(id1, out error, out unbound) && !File.Exists(CustomIconLibrary.FileForId(id1)) && unbound == 1,
+                "deleting a used library icon also removes the file and unbinds its pin");
+            Check(SpacePinStore.Get(url).IconId == "" && SpacePinStore.Get(url).DisplayName == "我的 入口",
+                "unbinding on delete clears the icon but preserves the custom display name");
+            Check(IconRepository.PinsUsing(id1).Count == 0, "deleted library icon is no longer referenced by any pin");
+
+            string unusedId = CustomIconLibrary.ImportSvg(svg2, "橙色圆形.svg", out error);
+            Check(CustomIconLibrary.RemoveAndUnbind(unusedId, out error, out unbound) && unbound == 0 && !File.Exists(CustomIconLibrary.FileForId(unusedId)),
+                "unused library icon can still be deleted directly");
 
             // --- wheel-space first ring uses the override ---
             Check(SpacePinStore.Set(url, "我的 入口", ""), "name-only customization is stored");

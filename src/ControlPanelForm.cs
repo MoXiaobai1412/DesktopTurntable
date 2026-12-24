@@ -165,6 +165,7 @@ namespace DesktopTurntable
                 delegate { RefreshAll(); });
             _iconsPage = new IconRepositoryPage(
                 delegate(string m, bool ok) { ShowToast(m, ok); });
+            _iconsPage.PinsChanged += delegate { RefreshAll(); };
             _helpPage = new HelpPage(
                 delegate(string key) { Navigate(key); });
 
