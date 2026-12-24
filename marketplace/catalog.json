@@ -17,12 +17,12 @@
       "id": "example-nebula",
       "kind": "effect",
       "name": "星云幻境",
-      "version": "1.1.0",
-      "description": "深空紫蓝星云渐变，星点随呼吸明暗，大幅减少渐变重建以降低CPU占用。",
+      "version": "1.2.0",
+      "description": "深空紫蓝星云渐变，星点随呼吸明暗；星云预烘焙为位图逐帧直绘，大幅降低 CPU 占用。",
       "file": "NebulaDriftEffect.dll",
       "path": "effects/NebulaDriftEffect.dll",
-      "sha256": "c1dba1abea262c893544cebb41b80256704c281e18c2b19bc2627824ca0ed0ee",
-      "size": 5632
+      "sha256": "a78d7b0ffe7c1715a0773b2732f53df52cbe91e8e6894c15f0ccb018a005ea10",
+      "size": 8704
     },
     {
       "id": "example-tides",

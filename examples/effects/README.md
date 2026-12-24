@@ -9,6 +9,8 @@
 | `OceanTidesEffect.cs` | `example-tides` | 深海潮汐 | 月下四层蓝紫潮浪、碎月光与气泡 |
 | `OrreryEffect.cs` | `example-orrery` | 太阳系仪 | 太阳与八大行星、倾斜轨道、土星环、小行星带、月亮与闪烁星空 |
 
+> `NebulaDriftEffect.cs`（1.2.0）演示了高性能动画写法：在 `PaintStatic` 把四朵星云烘焙成全尺寸预乘 alpha 位图，`PaintFrame` 只做 1:1 `DrawImage` 平移叠加并复用星点画刷；避免每帧使用 `PathGradientBrush` 或带缩放的透明 `DrawImage`（两者都是 GDI+ 的慢路径）。
+
 一条命令编译安装（先退出桌面转盘）：
 
 ```powershell

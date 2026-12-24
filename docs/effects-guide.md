@@ -21,7 +21,7 @@
 
 | 文件 | 作用 |
 | --- | --- |
-| `NebulaDriftEffect.cs` | 多色 `PathGradientBrush` 星云漂移与呼吸，170 颗细星闪烁 |
+| `NebulaDriftEffect.cs` | 四朵多色星云漂移与呼吸（每朵在 `PaintStatic` 预烘焙成径向渐变位图，帧内 1:1 `DrawImage` 直绘），96 颗细星闪烁 |
 | `FirefliesEffect.cs` | 确定性分布的 34 只带多层暖光晕的流萤，静态层含芦苇剪影 |
 | `OceanTidesEffect.cs` | 四层 `GraphicsPath` 渐变海浪、月光碎线与气泡 |
 | `OrreryEffect.cs` | 太阳与八大行星、倾斜轨道、土星环、小行星带、月亮与闪烁星空 |
@@ -247,6 +247,7 @@ public sealed class MyStaticEffect : BackdropEffect
 - 粒子上限建议几十个；背景纹理用 `LinearGradientBrush`/`PathGradientBrush`，不要用逐像素 `SetPixel`（非常慢）。
 - 若静态层包含极大路径，只在 `PaintStatic` 画一次，不要在 `PaintFrame` 重复构建。
 - 可以在 `PaintStatic` 创建并缓存 `Bitmap` 纹理，但必须正确释放；更简单是直接由 `PaintStatic` 画矢量图形。`PaintStatic` 在尺寸 / DPI / 切换特效时只会重画一次。
+- GDI+ 的 `PathGradientBrush.FillPath` 是逐像素软件填充，**带缩放**的透明 `DrawImage` 也很慢：大面积每帧使用会掉到个位数帧率（例如星云幻境 1.1.0 在 2560×1600 下约 149 ms/帧）。做法是像星云幻境 1.2.0 那样：在 `PaintStatic`（或首次使用时）把柔和的径向渐变**烘焙成整尺寸的 32bppPArgb 位图**（`LockBits` 直接写像素，注意预乘 alpha），帧内只做**不缩放**的 1:1 `DrawImage` 平移叠加，约 12 ms/帧；若每帧变化的是亮度/颜色，就缓存多张或配合少量矢量绘制。
 - 连续动画的热路径（`PaintFrame`）尽量零分配：把 `SolidBrush`、`Pen`、`LinearGradientBrush`、`GraphicsPath` 放进实例字段并在尺寸变化时重建，帧中只改 `Color`/透明度/位置，或用完后在 `Dispose` 释放。不要每帧 `new Bitmap` 或反复 `string.Format`。
 
 ### 5.6 主题与可发现性

@@ -1,15 +1,72 @@
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
 
 namespace DesktopTurntable
 {
     /// <summary>
     /// Example backdrop plugin: slow, layered radial-gradient clouds and sparkling stars.
     /// PaintStatic fills the opaque base; PaintFrame draws only translucent overlays.
+    ///
+    /// Performance notes: GDI+ evaluates PathGradientBrush in software for every filled pixel,
+    /// and a scaled DrawImage of an alpha bitmap is just as slow. The four coloured clouds are
+    /// therefore baked once (per window size) into full-resolution premultiplied sprites with a
+    /// direct pixel loop, and every frame they are blitted 1:1 with an unscaled DrawImage.
+    /// The two original gradient passes (wide halo + brighter core) are folded into one radial
+    /// alpha profile per sprite, and all per-star brushes are cached by alpha level, so
+    /// PaintFrame allocates no GDI objects at all.
     /// </summary>
     public sealed class NebulaDriftEffect : BackdropEffect
     {
+        private const int CloudCount = 4;
+        private const int StarCount = 96;
+        private const int StarAlphaStep = 8;
+        private const int StarAlphaLevels = 256 / StarAlphaStep;
+
+        // The inner "core" pass was originally drawn at 0.56 of the outer radius with twice the alpha.
+        private const float CoreRadius = 0.56f;
+
+        private static readonly int[] CloudR = new int[] { 84, 30, 228, 255 };
+        private static readonly int[] CloudG = new int[] { 54, 124, 82, 166 };
+        private static readonly int[] CloudB = new int[] { 210, 206, 150, 88 };
+        private static readonly int[] CloudBaseAlpha = new int[] { 26, 22, 20, 18 };
+        private static readonly float[] CloudRadiusScale = new float[] { 0.43f, 0.40f, 0.29f, 0.22f };
+
+        private static readonly float[] StarX = new float[StarCount];
+        private static readonly float[] StarY = new float[StarCount];
+        private static readonly float[] StarBaseAlpha = new float[StarCount];
+        private static readonly float[] StarTwinkleSpeed = new float[StarCount];
+        private static readonly float[] StarPhase = new float[StarCount];
+        private static readonly bool[] StarLarge = new bool[StarCount];
+        private static readonly SolidBrush[] StarBrushes = new SolidBrush[StarAlphaLevels];
+
+        // Baked full-resolution cloud sprites for the current window size (rebuilt when the size changes).
+        private Bitmap[] _clouds;
+        private int _cloudWidth;
+        private int _cloudHeight;
+
+        static NebulaDriftEffect()
+        {
+            for (int level = 0; level < StarAlphaLevels; level++)
+                StarBrushes[level] = new SolidBrush(Color.FromArgb(level * StarAlphaStep, 224, 226, 255));
+
+            for (int i = 0; i < StarCount; i++)
+            {
+                float rx = Hash(i * 7 + 1);
+                float ry = Hash(i * 7 + 2);
+                float rr = Hash(i * 7 + 3);
+                // Bend the star band diagonally across the frame.
+                StarX[i] = rx * 0.76f + ry * 0.24f;
+                StarY[i] = 0.08f + ry * 0.86f;
+                StarBaseAlpha[i] = 26f + 155f * rr;
+                StarTwinkleSpeed[i] = 0.7f + rr * 1.5f;
+                StarPhase[i] = rr * 19f;
+                StarLarge[i] = rr > 0.90f;
+            }
+        }
+
         public override string Id { get { return "example-nebula"; } }
         public override string DisplayName { get { return "星云幻境"; } }
         public override bool Animated { get { return true; } }
@@ -26,6 +83,8 @@ namespace DesktopTurntable
             float min = Math.Min(w, h);
             DrawGlow(g, w * 0.22f, h * 0.25f, min * 0.42f, Color.FromArgb(36, 44, 28, 104));
             DrawGlow(g, w * 0.80f, h * 0.72f, min * 0.46f, Color.FromArgb(28, 16, 74, 108));
+            // Bake the cloud sprites here (once per size) so the first animated frame has no hitch.
+            EnsureClouds(bounds.Width, bounds.Height);
         }
 
         public override void PaintFrame(Graphics g, Rectangle bounds, float dpiScale, double seconds)
@@ -33,40 +92,144 @@ namespace DesktopTurntable
             float w = bounds.Width, h = bounds.Height;
             float min = Math.Min(w, h);
             float t = (float)seconds;
-            // Broad, low-alpha clouds. Drawing two passes per cloud gives a bright core and a soft halo.
-            for (int pass = 0; pass < 2; pass++)
+            float dpi = dpiScale <= 0f ? 1f : dpiScale;
+            float dpiSize = Math.Max(0.8f, dpi);
+
+            Bitmap[] sprites = EnsureClouds(bounds.Width, bounds.Height);
+            for (int i = 0; i < CloudCount; i++)
             {
-                float scale = pass == 0 ? 1.0f : 0.56f;
-                int alphaScale = pass == 0 ? 1 : 2;
-                DrawCloud(g, w * (0.28f + 0.10f * Sin(t * 0.070f)), h * (0.36f + 0.09f * Cos(t * 0.061f)),
-                    min * 0.43f * scale, Color.FromArgb(Math.Min(255, 26 * alphaScale), 84, 54, 210));
-                DrawCloud(g, w * (0.72f + 0.11f * Cos(t * 0.052f + 1.2f)), h * (0.58f + 0.08f * Sin(t * 0.083f)),
-                    min * 0.40f * scale, Color.FromArgb(Math.Min(255, 22 * alphaScale), 30, 124, 206));
-                DrawCloud(g, w * (0.51f + 0.22f * Sin(t * 0.044f + 2.1f)), h * (0.20f + 0.07f * Cos(t * 0.068f)),
-                    min * 0.29f * scale, Color.FromArgb(Math.Min(255, 20 * alphaScale), 228, 82, 150));
-                DrawCloud(g, w * (0.88f + 0.07f * Cos(t * 0.047f)), h * (0.26f + 0.10f * Sin(t * 0.071f)),
-                    min * 0.22f * scale, Color.FromArgb(Math.Min(255, 18 * alphaScale), 255, 166, 88));
+                float cx, cy;
+                CloudCenter(i, w, h, t, out cx, out cy);
+                float r = min * CloudRadiusScale[i];
+                if (r <= 1f) continue;
+                Bitmap sprite = sprites[i];
+                // Integer placement keeps DrawImage on its fast unscaled path. The clouds are so
+                // soft and slow that sub-pixel snapping is not visible.
+                int x = (int)Math.Round(cx - r);
+                int y = (int)Math.Round(cy - r * 0.72f);
+                g.DrawImage(sprite, x, y, sprite.Width, sprite.Height);
             }
+
             // A dust lane of stars with individual shimmer. Kept deterministic so frames remain coherent.
-            for (int i = 0; i < 96; i++)
+            // Alpha is quantised into 26 cached brushes so no brush is allocated per star or per frame.
+            for (int i = 0; i < StarCount; i++)
             {
-                float rx = Hash(i * 7 + 1);
-                float ry = Hash(i * 7 + 2);
-                float rr = Hash(i * 7 + 3);
-                // Bend the star band diagonally across the frame.
-                float x = w * (rx * 0.76f + ry * 0.24f);
-                float y = h * (0.08f + ry * 0.86f);
-                float twinkle = 0.50f + 0.50f * Sin(t * (0.7f + rr * 1.5f) + rr * 19f);
-                int alpha = (int)((26 + 155 * rr) * twinkle);
-                float size = (rr > 0.90f ? 1.8f : 0.95f) * Math.Max(0.8f, dpiScale);
-                using (SolidBrush b = new SolidBrush(Color.FromArgb(Math.Min(255, alpha), 224, 226, 255)))
-                {
-                    g.FillEllipse(b, x - size, y - size, size * 2f, size * 2f);
-                }
+                float twinkle = 0.50f + 0.50f * Sin(t * StarTwinkleSpeed[i] + StarPhase[i]);
+                int alpha = (int)(StarBaseAlpha[i] * twinkle);
+                if (alpha < 0) alpha = 0;
+                int level = alpha / StarAlphaStep;
+                if (level >= StarAlphaLevels) level = StarAlphaLevels - 1;
+                float x = w * StarX[i];
+                float y = h * StarY[i];
+                float size = (StarLarge[i] ? 1.8f : 0.95f) * dpiSize;
+                g.FillEllipse(StarBrushes[level], x - size, y - size, size * 2f, size * 2f);
             }
         }
 
-        private static void DrawCloud(Graphics g, float cx, float cy, float r, Color color)
+        /// <summary>Returns the cloud sprites for this window size, baking them on first use.</summary>
+        private Bitmap[] EnsureClouds(int width, int height)
+        {
+            if (_clouds != null && _cloudWidth == width && _cloudHeight == height) return _clouds;
+            DisposeClouds();
+            if (width < 2 || height < 2) return new Bitmap[CloudCount];
+
+            float min = Math.Min(width, height);
+            Bitmap[] sprites = new Bitmap[CloudCount];
+            for (int i = 0; i < CloudCount; i++)
+            {
+                float r = min * CloudRadiusScale[i];
+                int sw = Math.Max(2, (int)Math.Round(r * 2f));
+                int sh = Math.Max(2, (int)Math.Round(r * 1.44f));
+                sprites[i] = CreateCloudSprite(sw, sh, Color.FromArgb(CloudR[i], CloudG[i], CloudB[i]), CloudBaseAlpha[i]);
+            }
+            _clouds = sprites;
+            _cloudWidth = width;
+            _cloudHeight = height;
+            return sprites;
+        }
+
+        private void DisposeClouds()
+        {
+            if (_clouds != null)
+            {
+                for (int i = 0; i < _clouds.Length; i++)
+                {
+                    if (_clouds[i] != null) _clouds[i].Dispose();
+                }
+            }
+            _clouds = null;
+            _cloudWidth = 0;
+            _cloudHeight = 0;
+        }
+
+        /// <summary>
+        /// Bakes one soft elliptical cloud into a premultiplied 32bpp bitmap. The radial alpha profile
+        /// reproduces the original two-pass PathGradientBrush: halo = A*(1-d) plus a brighter core of
+        /// 2A*(1-d/0.56) inside 0.56, alpha-composited into a single sprite.
+        /// </summary>
+        private static Bitmap CreateCloudSprite(int width, int height, Color color, int baseAlpha)
+        {
+            Bitmap bmp = new Bitmap(width, height, PixelFormat.Format32bppPArgb);
+            BitmapData data = bmp.LockBits(new Rectangle(0, 0, width, height), ImageLockMode.WriteOnly, PixelFormat.Format32bppPArgb);
+            try
+            {
+                int[] pixels = new int[width * height];
+                float cx = (width - 1) * 0.5f;
+                float cy = (height - 1) * 0.5f;
+                float invX = 2f / width;
+                float invY = 2f / height;
+                int cr = color.R, cg = color.G, cb = color.B;
+                for (int y = 0; y < height; y++)
+                {
+                    float ny = (y - cy) * invY;
+                    float ny2 = ny * ny;
+                    int row = y * width;
+                    for (int x = 0; x < width; x++)
+                    {
+                        float nx = (x - cx) * invX;
+                        float d2 = nx * nx + ny2;
+                        if (d2 >= 1f) continue;
+                        float d = (float)Math.Sqrt(d2);
+                        float halo = baseAlpha * (1f - d);
+                        float core = d < CoreRadius ? 2f * baseAlpha * (1f - d / CoreRadius) : 0f;
+                        float a = halo + core - halo * core / 255f;
+                        if (a <= 0.5f) continue;
+                        if (a > 255f) a = 255f;
+                        int ai = (int)(a + 0.5f);
+                        // Premultiplied BGRA, little-endian int layout: A R G B.
+                        pixels[row + x] = (ai << 24) | ((cr * ai / 255) << 16) | ((cg * ai / 255) << 8) | (cb * ai / 255);
+                    }
+                }
+                Marshal.Copy(pixels, 0, data.Scan0, pixels.Length);
+            }
+            finally { bmp.UnlockBits(data); }
+            return bmp;
+        }
+
+        private static void CloudCenter(int index, float w, float h, float t, out float cx, out float cy)
+        {
+            switch (index)
+            {
+                case 0:
+                    cx = w * (0.28f + 0.10f * Sin(t * 0.070f));
+                    cy = h * (0.36f + 0.09f * Cos(t * 0.061f));
+                    break;
+                case 1:
+                    cx = w * (0.72f + 0.11f * Cos(t * 0.052f + 1.2f));
+                    cy = h * (0.58f + 0.08f * Sin(t * 0.083f));
+                    break;
+                case 2:
+                    cx = w * (0.51f + 0.22f * Sin(t * 0.044f + 2.1f));
+                    cy = h * (0.20f + 0.07f * Cos(t * 0.068f));
+                    break;
+                default:
+                    cx = w * (0.88f + 0.07f * Cos(t * 0.047f));
+                    cy = h * (0.26f + 0.10f * Sin(t * 0.071f));
+                    break;
+            }
+        }
+
+        private static void DrawGlow(Graphics g, float cx, float cy, float r, Color color)
         {
             if (r <= 1f) return;
             using (GraphicsPath path = new GraphicsPath())
@@ -76,16 +239,10 @@ namespace DesktopTurntable
                 {
                     brush.CenterPoint = new PointF(cx, cy);
                     brush.CenterColor = color;
-                    int edge = 0;
-                    brush.SurroundColors = new Color[] { Color.FromArgb(edge, color.R, color.G, color.B) };
+                    brush.SurroundColors = new Color[] { Color.FromArgb(0, color.R, color.G, color.B) };
                     g.FillPath(brush, path);
                 }
             }
-        }
-
-        private static void DrawGlow(Graphics g, float cx, float cy, float r, Color color)
-        {
-            DrawCloud(g, cx, cy, r, color);
         }
 
         private static float Hash(int n)
