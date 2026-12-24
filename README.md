@@ -19,6 +19,24 @@
 > 转盘展开期间，把鼠标停在任意**子文件夹 / 文件夹快捷方式**上 0.5 秒，就会在鼠标所在位置展开下一层；在空白处停 1 秒则退回上一层，层数不限。
 > 在桌面**空白处**长按 0.5 秒则进入**转盘空间**：第一层是最多 6 个常用文件夹/应用/网址（网址松开即用默认浏览器或你指定的浏览器打开），可继续展开文件夹；第二层是当前已打开的应用窗口，拖上去松开即可切换；鼠标停在某个窗口上 0.5 秒会按软件展开**转盘拓展**的第二层（随程序发布的 Chrome / Edge 标签页与收藏夹、资源管理器文件夹窗口、QQ 音乐插件，其它软件可用 DLL 插件定制，见 [docs/expansions.md](docs/expansions.md)）。灰幕背景、转盘空间、开机自启动、快捷方式小箭头与插件管理全部集中在托盘右键「打开控制面板…」里，背景与拓展都支持 DLL 插件扩展。
 
+## 🤖 AI Agent 一句话安装
+
+把下面这一整句复制给 **Codex、DeepSeek Harness、WorkBuddy** 等能执行终端命令的 AI Agent，它会自动从 GitHub 下载并装配「桌面转盘」：
+
+```text
+请帮我在 Windows 上下载并装配 GitHub 仓库 https://github.com/MoXiaobai1412/DesktopTurntable 的「桌面转盘 DesktopTurntable」：先用 git clone 获取仓库，若没有 git 就下载并解压 https://github.com/MoXiaobai1412/DesktopTurntable/archive/refs/heads/main.zip；然后在仓库根目录运行 powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1，把预编译主程序和随附拓展 DLL 安装到当前用户目录、创建桌面快捷方式并启动程序；最后确认托盘图标已出现，并告诉我安装目录和运行状态。
+```
+
+**自动下载与装配流程**（由仓库根目录的 [install.ps1](install.ps1) 完成，也可照着手动执行）：
+
+1. **下载仓库**：执行 `git clone https://github.com/MoXiaobai1412/DesktopTurntable.git`；没有 Git 时下载并解压 [main 分支 ZIP](https://github.com/MoXiaobai1412/DesktopTurntable/archive/refs/heads/main.zip)。进入仓库目录后，`dist\` 里已包含可直接运行的 `DesktopTurntable.exe` 和 4 个随附拓展 DLL，**不需要安装 .NET SDK，也不需要自己编译**。
+2. **装配主程序**：把 `dist\DesktopTurntable.exe` 复制到 `%LOCALAPPDATA%\Programs\DesktopTurntable\DesktopTurntable.exe`；如果覆盖正在运行的旧版本，脚本只结束目标目录中的旧进程。
+3. **装配随附拓展**：把 `dist\*.dll` 复制到 `%LOCALAPPDATA%\DesktopTurntable\expansions\`，程序启动后会自动加载。内容相同的文件跳过；同名旧文件先备份为 `*.backup-时间戳` 再更新。
+4. **创建快捷方式并启动**：在桌面创建 `DesktopTurntable.lnk`，目标指向刚安装的 exe，然后启动程序。见到右下角托盘图标后，右键它即可「打开控制面板…」；首次启动会自动注册右键菜单。
+5. **验证结果**：脚本最后打印安装目录、exe 是否更新、复制/跳过/备份的插件数量、快捷方式路径以及启动的进程 PID；也可以用 `Get-Process DesktopTurntable` 确认程序正在运行。
+
+> 适用于 Windows 11，只依赖系统自带的 .NET Framework 4.8 和 Windows PowerShell 5.1。安装到当前用户目录，**无需管理员权限 / UAC**，不会开启开机自启动，也不会改动已有的 `space.txt`、控制面板设置、自定义图标或其它插件文件。脚本可重复运行；再次运行只会升级有变化的主程序或 DLL。
+
 ## ✨ 特性
 
 - **长按触发，圆心跟随**：0.5 秒长按判定，转盘圆心就是当前文件夹图标在桌面上的位置，而不是屏幕中心。
@@ -66,7 +84,7 @@
 8. **转盘空间**：在桌面**空白处**（不是图标上）按住左键约 0.5 秒，**以鼠标所在位置为圆心**展开转盘空间（贴边/角落时自动裁掉放不下的槽位）：
    - **第一层**是最多 6 个常用文件夹（含文件夹快捷方式）、应用或网址，在托盘右键「打开控制面板…」→「转盘空间」页设置（可点「添加文件夹」「添加应用」「添加网址」选择，也可把文件夹/程序/快捷方式直接拖进列表，支持上移/下移/移除），或者直接在桌面图标上右键 → **固定到转盘** 一键加入；
    - 停在某个常用文件夹上 0.5 秒 → 展开该文件夹的转盘，可继续多层展开；在空白处停 1 秒退回转盘空间；拖到常用文件夹上松开则打开该文件夹，拖到应用上松开则启动；
-   - **网址常用项**：点「添加网址」输入 `example.com` 或 `https://example.com`（不写协议自动补全 `https://`，仅支持 http/https；无效地址会在输入框下方提示）。网址以紫色地球图标显示，标签取规范化后的域名；松开左键即用**系统默认浏览器**打开。内环所有常用项合计最多 6 个，可和文件夹、应用混排并一起排序。在转盘空间页底部的「网址打开方式」可点「选择浏览器…」指定程序（如 Chrome.exe、msedge.exe），或点「使用系统默认」恢复默认；该设置只影响网址常用项。
+   - **网址常用项**：点「添加网址」输入 `example.com` 或 `https://example.com`（不写协议自动补全 `https://`，仅支持 http/https；无效地址会在输入框下方提示）。网址以圆角渐变地球图标显示（颜色由域名确定性生成，同一域名颜色固定），标签取规范化后的域名；松开左键即用**系统默认浏览器**打开。内环所有常用项合计最多 6 个，可和文件夹、应用混排并一起排序。在转盘空间页底部的「网址打开方式」可点「选择浏览器…」指定程序（如 Chrome.exe、msedge.exe），或点「使用系统默认」恢复默认；该设置只影响网址常用项。
    - **第二层**（外环）列出当前已打开的应用窗口（例如浏览器、编辑器、文件夹等有标题的窗口，按应用去重，每页最多 18 个、总共最多 48 个），拖到窗口图标上松开即切换到该窗口（最小化的会还原）；窗口多时用**滚轮 / PageUp / PageDown 翻页，翻页只切换第二层窗口，第一层常用项保持不变**；中心不再显示圆形图标，两层间距更紧凑；悬停与取消方式和普通转盘一致。
    - **关闭窗口**：鼠标停在某个窗口图标上时，图标左上角会出现一个小 ×（悬停高亮为红色）；把鼠标移到 × 上松开左键即可关闭该应用窗口（发送 WM_CLOSE，应用可能弹出保存确认）。
    - **转盘拓展（第二层，按软件定制）**：把鼠标停在任意窗口图标上 **0.5 秒**，程序会询问所有拓展“是否负责这个窗口”（按进程名/路径/窗口标题等）并选用优先级最高的一个，在鼠标位置展开它的**第二层项目**；拖到某一项上松开即执行该拓展的选中动作，在圆心处松开会切回原来的窗口，空白处停 1 秒退回转盘空间。如果某个软件的拓展返回了空列表，会直接退回转盘空间而不显示空环。**Chrome / Edge 插件**（`chrome-tabs-bookmarks` / `edge-tabs-bookmarks`）：展开该浏览器的全部**标签页**（汇总同一浏览器所有已打开窗口的标签，标题取自 UI Automation）以及一个可继续展开的「**收藏夹**」——收藏夹栏、其他收藏夹、同步的收藏以及每个书签文件夹都能逐层下钻（鼠标停在上面 0.5 秒），文件夹与网页都按真实书签树显示，超过一页用滚轮 / PageUp / PageDown 翻页；标签页与书签项优先显示网页 favicon（取自浏览器 Favicons 缓存），取不到时回退到 Edge / Chrome 的默认图标。**资源管理器插件**（`explorer-folders`）：第二层列出本机所有已打开的文件资源管理器窗口，之后每层是该文件夹的子目录，可无限多层展开与翻页；松开文件夹项会切回对应窗口或在资源管理器中打开该路径。**QQ 音乐插件**（`qqmusic-control`）提供歌词开关、上一首、播放/暂停、下一首等控制。想加自己的软件：把 DLL 放进 `%LOCALAPPDATA%\DesktopTurntable\expansions`，再在控制面板「插件管理」页点「重新加载拓展」即可，详见 [docs/expansions.md](docs/expansions.md) 与示例 `examples\MyExpansion.cs`。
@@ -300,6 +318,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
 DesktopTurntable/
 ├─ dist/DesktopTurntable.exe    可直接运行的成品
 ├─ build.ps1                    一键构建脚本
+├─ install.ps1                  AI Agent / 命令行一句话安装脚本（当前用户目录，无需管理员）
 ├─ assets/app.ico               应用图标
 ├─ tools/make-icon.ps1          图标生成脚本
 ├─ tools/DemoGifFrames.cs       README 动图帧：用真实转盘渲染器与合成夹具生成转盘/空间/特效帧
