@@ -632,9 +632,91 @@ namespace DesktopTurntable
         protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
     }
 
+    /// <summary>External-link button that sits on the sidebar's gradient without painting a flat patch.</summary>
+    internal sealed class SidebarLinkButton : Control
+    {
+        private bool _hover;
+        private bool _pressed;
+        public readonly string Url;
+
+        public SidebarLinkButton(string text, string url)
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.ResizeRedraw | ControlStyles.Selectable | ControlStyles.SupportsTransparentBackColor, true);
+            Url = url;
+            Text = text;
+            BackColor = Color.Transparent;
+            Cursor = Cursors.Hand;
+            TabStop = true;
+            AccessibleRole = AccessibleRole.Link;
+            AccessibleName = text;
+            AccessibleDescription = url;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            PanelTheme.SetQuality(g);
+            float w = Width / PanelTheme.UiScale, h = Height / PanelTheme.UiScale;
+            RectangleF r = new RectangleF(0.5f, 0.5f, w - 1f, h - 1f);
+            Color fill = _pressed ? Color.FromArgb(64, 37, 99, 235)
+                : (_hover ? Color.FromArgb(52, 59, 130, 246) : Color.FromArgb(25, 59, 130, 246));
+            Color border = _hover ? Color.FromArgb(150, 96, 165, 250) : Color.FromArgb(76, 96, 165, 250);
+            PanelTheme.FillRound(g, r, 12f, fill);
+            PanelTheme.DrawRound(g, r, 12f, border, 1f);
+
+            Color ink = _hover ? Color.White : Color.FromArgb(219, 234, 254);
+            float cy = h / 2f;
+            // External-link glyph: an open rounded box with an arrow leaving the top-right corner.
+            using (Pen pen = new Pen(ink, 1.7f))
+            {
+                pen.StartCap = LineCap.Round;
+                pen.EndCap = LineCap.Round;
+                pen.LineJoin = LineJoin.Round;
+                g.DrawLines(pen, new[]
+                {
+                    new PointF(21f, cy - 2f),
+                    new PointF(21f, cy + 8f),
+                    new PointF(10f, cy + 8f),
+                    new PointF(10f, cy - 3f),
+                    new PointF(16f, cy - 3f)
+                });
+                g.DrawLine(pen, 16f, cy - 9f, 24f, cy - 9f);
+                g.DrawLine(pen, 24f, cy - 9f, 24f, cy - 1f);
+                g.DrawLine(pen, 15.5f, cy + 0.5f, 24f, cy - 9f);
+            }
+            PanelTheme.DrawText(g, Text, PanelTheme.GetFont(12.5f, FontStyle.Bold), ink,
+                38f, 0f, w - 52f, h, StringAlignment.Near, StringAlignment.Center);
+
+            if (Focused)
+            {
+                RectangleF focus = new RectangleF(3f, 3f, w - 6f, h - 6f);
+                PanelTheme.DrawRound(g, focus, 9f, Color.FromArgb(175, 147, 197, 253), 1f);
+            }
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; _pressed = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) { _pressed = true; Invalidate(); } base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { _pressed = false; Invalidate(); base.OnMouseUp(e); }
+        protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+        protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space)
+            {
+                e.Handled = true;
+                OnClick(EventArgs.Empty);
+                return;
+            }
+            base.OnKeyDown(e);
+        }
+    }
+
     internal sealed class SidebarControl : Panel
     {
         private readonly List<NavItem> _items = new List<NavItem>();
+        private SidebarLinkButton _link;
         private bool _wheelEnabled;
         private bool _autoStart;
         public event Action<string> PageRequested;
@@ -653,6 +735,14 @@ namespace DesktopTurntable
             item.Click += delegate { if (PageRequested != null) PageRequested(key); };
             _items.Add(item);
             Controls.Add(item);
+            Relayout();
+        }
+
+        public void AddLink(string text, string url, Action onClick)
+        {
+            _link = new SidebarLinkButton(text, url);
+            _link.Click += delegate { if (onClick != null) onClick(); };
+            Controls.Add(_link);
             Relayout();
         }
 
@@ -685,6 +775,7 @@ namespace DesktopTurntable
             {
                 _items[i].SetBounds(x, y + i * (h + gap), w, h);
             }
+            if (_link != null) _link.SetBounds(x, Height - PanelTheme.P(172), w, PanelTheme.P(40));
         }
 
         protected override void OnPaintBackground(PaintEventArgs e)

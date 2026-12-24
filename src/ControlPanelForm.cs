@@ -16,6 +16,7 @@ namespace DesktopTurntable
     {
         private const int LogicalWidth = 1040;
         private const int LogicalHeight = 650;
+        private const string GitHubUrl = "https://github.com/MoXiaobai1412/DesktopTurntable";
 
         private readonly WheelController _controller;
         private readonly string _startPage;
@@ -116,6 +117,7 @@ namespace DesktopTurntable
             _sidebar.AddItem("appearance", "外观与灰幕", GlyphKind.Backdrop);
             _sidebar.AddItem("plugins", "插件管理", GlyphKind.Sparkle);
             _sidebar.AddItem("help", "使用说明", GlyphKind.Help);
+            _sidebar.AddLink("GitHub 开源仓库", GitHubUrl, OpenGitHub);
             Controls.Add(_sidebar);
 
             _header = new ContentHeader();
@@ -127,6 +129,19 @@ namespace DesktopTurntable
 
             _toast = new ToastControl();
             _host.Controls.Add(_toast);
+        }
+
+        private void OpenGitHub()
+        {
+            try
+            {
+                Process.Start(new ProcessStartInfo { FileName = GitHubUrl, UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(this, "无法打开浏览器，请手动访问：\r\n" + GitHubUrl + "\r\n\r\n" + ex.Message,
+                    "GitHub 开源仓库", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
         }
 
         private void BuildPages()
