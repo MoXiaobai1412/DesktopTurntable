@@ -7,10 +7,10 @@
 [![Windows 11](https://img.shields.io/badge/Windows-11-0078D4?logo=windows11&logoColor=white)](#)
 [![.NET Framework 4.8](https://img.shields.io/badge/.NET%20Framework-4.8-512BD4?logo=dotnet&logoColor=white)](#)
 [![C# 5.0](https://img.shields.io/badge/C%23-5.0-239120?logo=csharp&logoColor=white)](#)
-[![EXE 228 KB](https://img.shields.io/badge/EXE-228%20KB-22c55e)](#)
+[![EXE 306 KB](https://img.shields.io/badge/EXE-306%20KB-22c55e)](#)
 [![License MIT](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
-![桌面转盘预览](docs/screenshots/preview.png)
+![桌面转盘动图：长按文件夹图标展开转盘，按住拖向子文件夹时金色高亮](docs/gifs/wheel-hero.gif)
 
 </div>
 
@@ -35,6 +35,12 @@
 - **丝滑简约**：灰幕约 0.26 秒淡入（逐渐变暗），退出时整个覆盖层约 0.26 秒淡出（逐渐变亮回桌面）；项目从文件夹图标中心由内环到外环依次扩散到位（约 0.32 秒缓出）；背景静态层只绘制缓存一次并通过 GDI 快速贴图，动态特效使用 GDI 合成（实测静态背景重绘约 8ms/帧、动态特效约 15–30ms/帧），仅在转盘展开时约 30 fps 播放；灰幕与转盘始终保持最顶层并每 0.4 秒重申一次置顶。
 - **极轻量**：单文件 exe 约 **300 KB**，只依赖系统自带的 .NET Framework 4.8；空闲常驻内存约 **34 MB**，转盘只在按住期间显示，退出或退回上一层即释放相应图标位图与背景缓存。
 - **安全克制**：不安装驱动、不需要管理员权限、不联网、不上传数据；读取或启动失败只写本地日志并气泡提示，不崩溃。
+
+## 🎛️ 控制面板
+
+![控制面板动图：依次展示概览、转盘空间、外观与灰幕、插件管理、使用说明五个页面](docs/gifs/control-panel.gif)
+
+> 🎥 循环演示五个页面：**概览**集中开关长按转盘、开机自启动、隐藏快捷方式小箭头并快速查看当前背景；**转盘空间**配置常用项；**外观与灰幕**挑选背景特效；**插件管理**启用、停用或删除转盘拓展与灰幕特效插件；**使用说明**通过图文卡片讲解玩法并可点击卡片直达对应页面。
 
 ## 📥 下载与运行
 
@@ -130,6 +136,10 @@
 
 ## 🌌 转盘空间
 
+![转盘空间动图：内环是常用文件夹，外环是已打开窗口，悬停窗口时左上角出现关闭按钮](docs/gifs/wheel-space.gif)
+
+> 🎥 桌面空白处长按后：内环是 6 个常用文件夹，外环是当前已打开的 8 个应用窗口；悬停窗口时圆环高亮、左上角出现可关闭窗口的 ×，底部显示操作提示。动图使用合成的夹具名称与公开演示图标，不包含个人文件或真实窗口标题。
+
 - **入口**：在桌面空白处按住左键 0.5 秒（不移动、不按在桌面图标上）。转盘空间**以鼠标按下位置为圆心**展开；靠近屏幕边缘/角落时只保留能完整显示的槽位（第一层放不下的固定项会被裁掉，第二层按可见槽位分页）。按在图标上仍是文件夹转盘，按在普通文件图标上不会触发。
 - **第一层（内环，最多 6 个，固定不翻页）**：常用文件夹（含文件夹快捷方式）或应用。设置位置：托盘右键 →「打开控制面板…」→「转盘空间」页，或在桌面图标上右键 →「固定到转盘」（通过命令行 `--pin-space "路径"` 交给运行中的程序处理并弹气泡提示；最多 6 个，重复/已满会提示）。
   - 支持「添加文件夹…」「添加应用…」（可多选 `.exe` / `.lnk` / `.url` / `.bat` / `.cmd`）、把文件/文件夹/快捷方式直接拖进列表、移除、上移、下移；最多 6 个，保存到 `%LOCALAPPDATA%\DesktopTurntable\space.txt`（每行一个路径）。
@@ -181,6 +191,10 @@ $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 - **测试**：`tests\ExpansionTests.cs`（35 条：发现、坏 DLL、优先级、重名 Id、Expand/Activate、Expandable / IconPng / ExpandItem）与 `tests\SpaceTests.cs` 的 `Scenario_WindowExpansion`（完整手势：悬停窗口 → 第二层 → 松开激活、空结果退回）。运行方式见下方「测试」。
 
 ## 🎨 灰幕背景特效与插件扩展
+
+![灰幕背景动态特效节选动图：星尘夜空、水波涟漪、透视网格、静谧夜雨依次演示](docs/gifs/backdrop-effects.gif)
+
+> 🎥 动态特效节选：**星尘夜空 → 水波涟漪 → 透视网格 → 静谧夜雨**，每段演示一轮后平滑切换。全部 8 种内置特效及切换方式见下表；实际显示时特效只在转盘 / 转盘空间展开期间播放。
 
 - 托盘右键 →「打开控制面板…」→「外观与灰幕」页：
 
@@ -277,7 +291,11 @@ DesktopTurntable/
 ├─ build.ps1                    一键构建脚本
 ├─ assets/app.ico               应用图标
 ├─ tools/make-icon.ps1          图标生成脚本
-├─ docs/screenshots/            README 截图
+├─ tools/DemoGifFrames.cs       README 动图帧：用真实转盘渲染器与合成夹具生成转盘/空间/特效帧
+├─ tools/RenderPanelFrames.ps1  控制面板五页离屏捕获（支持隔离演示目录与 SpacePins.OverrideFile）
+├─ tools/render_readme_gifs.py  README 动图合成：加转场、量化调色板并输出优化 GIF（Python 3 + Pillow）
+├─ docs/screenshots/            README 静态截图
+├─ docs/gifs/                   README 动图（900×562 循环 GIF）
 ├─ docs/expansions.md          转盘拓展（Wheel Expansion）开发文档
 ├─ src/
 │  ├─ Program.cs                入口（含 --change-icon 模式）、单实例互斥、异常兜底、右键菜单注册
