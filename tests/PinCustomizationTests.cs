@@ -1,0 +1,129 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.IO;
+using System.Text;
+using DesktopTurntable;
+
+internal static class PinCustomizationTests
+{
+    private static int _pass;
+    private static int _fail;
+
+    private static void Check(bool ok, string name)
+    {
+        if (ok) { _pass++; Console.WriteLine("  PASS " + name); }
+        else { _fail++; Console.WriteLine("  FAIL " + name); }
+    }
+
+    [STAThread]
+    private static int Main()
+    {
+        Console.OutputEncoding = Encoding.UTF8;
+        string tempRoot = Path.Combine(Path.GetTempPath(), "DesktopTurntablePinCustomizationTests_" + Guid.NewGuid().ToString("N"));
+        string oldSpace = SpacePins.OverrideFile;
+        string oldIcons = CustomIcons.RootOverride;
+        List<OpenWindowInfo> oldWindows = WheelSpaceBuilder.TestWindows;
+        try
+        {
+            Directory.CreateDirectory(tempRoot);
+            SpacePins.OverrideFile = Path.Combine(tempRoot, "space.txt");
+            CustomIcons.RootOverride = Path.Combine(tempRoot, "icons");
+            WheelSpaceBuilder.TestWindows = new List<OpenWindowInfo>();
+
+            string error;
+            string svg1 = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><rect width=\"64\" height=\"64\" rx=\"14\" fill=\"#22c55e\"/><path d=\"M18 32 L29 43 L47 21\" fill=\"none\" stroke=\"#fff\" stroke-width=\"7\"/></svg>";
+            string svg2 = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\"><circle cx=\"32\" cy=\"32\" r=\"26\" fill=\"#f97316\"/></svg>";
+
+            // --- reusable SVG library ---
+            string id1 = CustomIconLibrary.ImportSvg(svg1, "绿色勾选.svg", out error);
+            Check(!string.IsNullOrEmpty(id1) && CustomIconLibrary.IsValidId(id1), "valid SVG is stored and gets a content-addressed id");
+            Check(File.Exists(CustomIconLibrary.FileForId(id1)), "library SVG file exists on disk");
+            Check(CustomIconLibrary.ImportSvg(" " + svg1 + " ", "另一个名字", out error) == id1, "same markup is de-duplicated");
+            List<CustomIconEntry> entries = CustomIconLibrary.ListEntries();
+            Check(entries.Count == 1 && entries[0].Name == "绿色勾选" && entries[0].Id == id1, "library keeps the uploaded file name");
+            Check(CustomIconLibrary.ImportSvg("not an svg", "bad", out error) == null && !string.IsNullOrEmpty(error), "invalid SVG is rejected with a user-facing error");
+            Check(CustomIconLibrary.ImportSvg("", "empty", out error) == null, "empty SVG is rejected");
+            Check(!CustomIconLibrary.IsValidId("../escape") && !CustomIconLibrary.IsValidId("abc"), "unsafe icon ids are rejected");
+            using (Bitmap rendered = CustomIconLibrary.Render(id1, 64))
+                Check(rendered != null && rendered.Width == 64 && rendered.Height == 64, "library icon renders at the requested size");
+
+            // --- sidecar metadata on top of the existing plain space.txt ---
+            string url = "https://example.com/";
+            string github = "https://github.com/MoXiaobai1412/DesktopTurntable";
+            SpacePins.Save(new List<string> { url, github });
+            Check(File.ReadAllLines(SpacePins.DataFile).Length == 2, "space.txt remains the same plain two-line format");
+            Check(SpacePinStore.Set(url, "  我的  入口\t", id1), "custom display name and icon id are saved");
+            SpacePinProfile profile = SpacePinStore.Get("example.com");
+            Check(profile.DisplayName == "我的 入口", "display name is trimmed and whitespace is normalized");
+            Check(profile.IconId == id1, "profile keeps the selected library icon id");
+            Check(SpacePinStore.EffectiveName("https://example.com") == "我的 入口", "effective name uses the custom label");
+            Check(SpacePinStore.EffectiveName(github) == "github.com", "pins without metadata keep their default label");
+            Check(File.ReadAllLines(SpacePins.DataFile)[0] == "https://example.com", "metadata never rewrites the pin list");
+            Check(File.ReadAllText(SpacePinStore.MetadataFile, Encoding.UTF8).Contains(id1), "sidecar metadata contains the icon id on disk");
+
+            // --- icon repository aggregation ---
+            List<IconRepositoryItem> repo = IconRepository.ListItems();
+            IconRepositoryItem libraryItem = null;
+            for (int i = 0; i < repo.Count; i++) if (repo[i].Kind == "library" && repo[i].Id == id1) libraryItem = repo[i];
+            Check(libraryItem != null, "uploaded icon appears in the custom icon repository");
+            Check(libraryItem != null && libraryItem.UsedCount == 1 && !libraryItem.Removable, "icon used by a pin reports usage and cannot be deleted");
+            Check(libraryItem != null && libraryItem.Name == "绿色勾选", "repository shows the friendly icon name");
+            string fakeDesktopFolder = Path.Combine(tempRoot, "桌面文件夹");
+            Check(CustomIcons.SaveSvg(fakeDesktopFolder, svg2, out error), "legacy desktop icon SVG can be saved in the same icons root");
+            repo = IconRepository.ListItems();
+            bool desktopItem = false;
+            for (int i = 0; i < repo.Count; i++) if (repo[i].Kind == "desktop" && repo[i].SvgPath.EndsWith(".svg", StringComparison.OrdinalIgnoreCase)) desktopItem = true;
+            Check(desktopItem && repo.Count == 2, "repository also lists desktop custom icon SVGs");
+            Check(CustomIconLibrary.Remove(id1, out error) && !File.Exists(CustomIconLibrary.FileForId(id1)), "library icon can be removed by id");
+
+            // --- wheel-space first ring uses the override ---
+            Check(SpacePinStore.Set(url, "我的 入口", ""), "name-only customization is stored");
+            SpacePinStore.Set(github, "GitHub 仓库", id1); // file was just removed: the builder must fall back safely
+            WheelGeometry geometry = new WheelGeometry(1000, 700, 1f, 500f, 350f);
+            int pinCount, windowCount;
+            LoadedPage page = WheelSpaceBuilder.Build(geometry, out pinCount, out windowCount);
+            try
+            {
+                Check(pinCount == 2 && windowCount == 0, "space builder keeps both customized pins");
+                Check(page.Items[0].Name == "我的 入口", "first-ring item uses the custom display name");
+                Check(page.Items[0].SpaceKind == WheelItem.KindSpaceUrl && page.Items[0].Icon != null, "custom-named URL still renders its default icon when no override exists");
+                Check(page.Items[1].Name == "GitHub 仓库" && page.Items[1].Icon != null, "missing custom icon falls back to the default pin icon");
+            }
+            finally { page.Dispose(); }
+
+            // valid icon override is actually rendered into the first ring
+            string idGood = CustomIconLibrary.ImportSvg(svg1, "绿色勾选", out error);
+            Check(idGood == id1, "re-importing the same SVG restores the same content-addressed id");
+            Check(SpacePinStore.Set(github, "GitHub 仓库", idGood), "icon + name override is saved");
+            LoadedPage page2 = WheelSpaceBuilder.Build(geometry, out pinCount, out windowCount);
+            try
+            {
+                Check(page2.Items.Count == 2 && page2.Items[1].Icon != null, "space builder renders customized item with custom icon");
+                Check(page2.Items[1].Name == "GitHub 仓库", "custom name still applies with custom icon");
+                Check(page2.Items[1].Icon != null && page2.Items[1].Icon.Width > 0, "custom icon is a usable bitmap");
+            }
+            finally { page2.Dispose(); }
+
+            // --- reset / cleanup ---
+            Check(SpacePinStore.Set(url, "example.com", ""), "setting default name and empty icon clears the override");
+            Check(SpacePinStore.Get(url).DisplayName == "" && SpacePinStore.Get(url).IconId == "", "cleared profile is empty");
+            Check(SpacePinStore.Remove(github), "removing one pin removes its metadata entry");
+            Check(SpacePinStore.Get(github).DisplayName == "" && !File.ReadAllText(SpacePinStore.MetadataFile, Encoding.UTF8).Contains("R2l0SHVi"), "other pin metadata survives and removed pin is gone");
+        }
+        catch (Exception ex)
+        {
+            _fail++;
+            Console.WriteLine("  FAIL exception: " + ex);
+        }
+        finally
+        {
+            SpacePins.OverrideFile = oldSpace;
+            CustomIcons.RootOverride = oldIcons;
+            WheelSpaceBuilder.TestWindows = oldWindows;
+            try { if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, true); } catch { }
+        }
+        Console.WriteLine("Passed: " + _pass + ", Failed: " + _fail);
+        return _fail == 0 ? 0 : 1;
+    }
+}

@@ -1831,12 +1831,12 @@ namespace DesktopTurntable
                     string name = path;
                     if (SpacePins.IsWebUrl(path))
                     {
-                        name = SpacePins.DisplayNameOf(path);
+                        name = SpacePinStore.EffectiveName(path);
                         ReportError("无法用浏览器打开「" + name + "」：" + ex.Message);
                     }
                     else
                     {
-                        try { name = Path.GetFileName(path); } catch { }
+                        try { name = SpacePinStore.EffectiveName(path); } catch { name = Path.GetFileName(path); }
                         ReportError("无法启动「" + name + "」：" + ex.Message);
                     }
                 }

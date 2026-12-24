@@ -201,11 +201,24 @@ namespace DesktopTurntable.Tests
             pins.Add("https://docs.python.org/3/");
             pins.Add("https://www.bilibili.com/");
             string oldOverride = SpacePins.OverrideFile;
+            string oldIcons = CustomIcons.RootOverride;
             List<OpenWindowInfo> oldWindows = WheelSpaceBuilder.TestWindows;
             try
             {
                 SpacePins.OverrideFile = Path.Combine(temp, "space.txt");
+                CustomIcons.RootOverride = Path.Combine(temp, "icons");
                 SpacePins.Save(pins);
+                // Show name + uploaded-SVG customization on the first three items.
+                string gridSvg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 96 96\"><defs><linearGradient id=\"g\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\"><stop offset=\"0\" stop-color=\"#2563eb\"/><stop offset=\"1\" stop-color=\"#06b6d4\"/></linearGradient></defs><rect width=\"96\" height=\"96\" rx=\"24\" fill=\"url(#g)\"/><rect x=\"22\" y=\"22\" width=\"21\" height=\"21\" rx=\"5\" fill=\"#fff\"/><rect x=\"53\" y=\"22\" width=\"21\" height=\"21\" rx=\"5\" fill=\"#bfdbfe\"/><rect x=\"22\" y=\"53\" width=\"21\" height=\"21\" rx=\"5\" fill=\"#bfdbfe\"/><rect x=\"53\" y=\"53\" width=\"21\" height=\"21\" rx=\"5\" fill=\"#fff\"/></svg>";
+                string starSvg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 96 96\"><defs><linearGradient id=\"g\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\"><stop offset=\"0\" stop-color=\"#f97316\"/><stop offset=\"1\" stop-color=\"#ec4899\"/></linearGradient></defs><rect width=\"96\" height=\"96\" rx=\"24\" fill=\"url(#g)\"/><path d=\"M48 18 L57 38 L79 41 L63 57 L67 79 L48 68 L29 79 L33 57 L17 41 L39 38 Z\" fill=\"#fff\"/></svg>";
+                string codeSvg = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 96 96\"><defs><linearGradient id=\"g\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\"><stop offset=\"0\" stop-color=\"#0f172a\"/><stop offset=\"1\" stop-color=\"#4f46e5\"/></linearGradient></defs><rect width=\"96\" height=\"96\" rx=\"24\" fill=\"url(#g)\"/><path d=\"M36 30 L18 48 L36 66 M60 30 L78 48 L60 66 M54 26 L42 70\" fill=\"none\" stroke=\"#fff\" stroke-width=\"7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>";
+                string importError;
+                string workIcon = CustomIconLibrary.ImportSvg(gridSvg, "工作台", out importError);
+                string starIcon = CustomIconLibrary.ImportSvg(starSvg, "设计素材", out importError);
+                string codeIcon = CustomIconLibrary.ImportSvg(codeSvg, "GitHub 图标", out importError);
+                if (workIcon != null) SpacePinStore.Set(pins[0], "项目资料库", workIcon);
+                if (starIcon != null) SpacePinStore.Set(pins[1], "灵感设计", starIcon);
+                if (codeIcon != null) SpacePinStore.Set(pins[3], "GitHub 仓库", codeIcon);
                 string sys = Environment.GetFolderPath(Environment.SpecialFolder.System);
                 List<OpenWindowInfo> wins = new List<OpenWindowInfo>();
                 wins.Add(Window("项目计划 - 记事本", Path.Combine(sys, "notepad.exe"), 0));
@@ -315,6 +328,7 @@ namespace DesktopTurntable.Tests
             {
                 WheelSpaceBuilder.TestWindows = oldWindows;
                 SpacePins.OverrideFile = oldOverride;
+                CustomIcons.RootOverride = oldIcons;
             }
         }
 

@@ -1038,7 +1038,7 @@ namespace DesktopTurntable
             _names.Clear();
             if (pins != null)
             {
-                for (int i = 0; i < pins.Count; i++) _names.Add(SpacePins.DisplayNameOf(pins[i]));
+                for (int i = 0; i < pins.Count; i++) _names.Add(SpacePinStore.EffectiveName(pins[i]));
             }
             _count = _names.Count;
             Invalidate();
@@ -1096,26 +1096,33 @@ namespace DesktopTurntable
     {
         public readonly int Index;
         public readonly string PinPath;
+        public readonly string CustomIconId;
         public string DisplayName;
         private Bitmap _icon;
         private int _hoverButton = -1;
         private bool _hover;
+        private static readonly int[] ButtonOrder = { 3, 0, 1, 2 };
 
-        public event Action<PinRowControl, int> ActionRequested; // 0 move up, 1 move down, 2 remove
+        public event Action<PinRowControl, int> ActionRequested; // 0 up, 1 down, 2 remove, 3 edit name/icon
 
-        public PinRowControl(int index, string path, string displayName)
+        public PinRowControl(int index, string path, string displayName, string customIconId)
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             Index = index;
             PinPath = path;
+            CustomIconId = customIconId ?? "";
             DisplayName = displayName;
             BackColor = PanelTheme.Card;
-            try
+            try { if (CustomIconId.Length > 0) _icon = CustomIconLibrary.Render(CustomIconId, 32); } catch { _icon = null; }
+            if (_icon == null)
             {
-                if (SpacePins.IsWebUrl(path)) _icon = SpacePins.CreateUrlIcon(32, path);
-                else _icon = IconExtractor.ExtractIconForPath(path, 32);
+                try
+                {
+                    if (SpacePins.IsWebUrl(path)) _icon = SpacePins.CreateUrlIcon(32, path);
+                    else _icon = IconExtractor.ExtractIconForPath(path, 32);
+                }
+                catch { _icon = null; }
             }
-            catch { _icon = null; }
         }
 
         protected override void Dispose(bool disposing)
@@ -1131,7 +1138,8 @@ namespace DesktopTurntable
             float rh = 30f, ry = (h - rh) / 2f;
             if (which == 2) return new RectangleF(right - 50f, ry, 50f, rh);
             if (which == 1) return new RectangleF(right - 50f - 4f - 28f, ry, 28f, rh);
-            return new RectangleF(right - 50f - 4f - 28f - 4f - 28f, ry, 28f, rh);
+            if (which == 0) return new RectangleF(right - 50f - 4f - 28f - 4f - 28f, ry, 28f, rh);
+            return new RectangleF(right - 50f - 4f - 28f - 4f - 28f - 6f - 50f, ry, 50f, rh);
         }
 
         protected override void OnResize(EventArgs e) { base.OnResize(e); Invalidate(); }
@@ -1165,15 +1173,16 @@ namespace DesktopTurntable
             }
 
             float textX = 56f;
-            float textW = w - textX - 136f;
+            float textW = w - textX - 192f;
             PanelTheme.DrawText(g, DisplayName, PanelTheme.GetFont(14f, FontStyle.Bold), PanelTheme.TextPrimary, textX, 8f, textW, 19f, StringAlignment.Near, StringAlignment.Center, false, true);
             PanelTheme.DrawText(g, PinPath, PanelTheme.GetFont(11f), PanelTheme.TextMuted, textX, 26f, textW, 16f, StringAlignment.Near, StringAlignment.Center, false, true);
 
             // Action buttons.
-            string[] labels = { "↑", "↓", "移除" };
+            string[] labels = { "↑", "↓", "移除", "编辑" };
             bool canUp = Index > 0;
-            for (int i = 0; i < 3; i++)
+            for (int k = 0; k < ButtonOrder.Length; k++)
             {
+                int i = ButtonOrder[k];
                 RectangleF br = ButtonRect(i, w, h);
                 bool hovered = _hoverButton == i;
                 Color fill = hovered ? (i == 2 ? Color.FromArgb(254, 226, 226) : Color.FromArgb(219, 234, 254)) : Color.FromArgb(241, 245, 249);
@@ -1190,7 +1199,7 @@ namespace DesktopTurntable
             float s = PanelTheme.UiScale;
             float w = Width / s, h = Height / s;
             PointF lp = new PointF(x / s, y / s);
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < 4; i++)
                 if (ButtonRect(i, w, h).Contains(lp)) return i;
             return -1;
         }
@@ -1494,7 +1503,9 @@ namespace DesktopTurntable
             _rows.Clear();
             for (int i = 0; i < _pins.Count; i++)
             {
-                PinRowControl row = new PinRowControl(i, _pins[i], SpacePins.DisplayNameOf(_pins[i]));
+                SpacePinProfile profile = SpacePinStore.Get(_pins[i]);
+                string name = profile.DisplayName.Length > 0 ? profile.DisplayName : SpacePins.DisplayNameOf(_pins[i]);
+                PinRowControl row = new PinRowControl(i, _pins[i], name, profile.IconId);
                 row.ActionRequested += OnRowAction;
                 row.AllowDrop = true;
                 row.DragEnter += OnDragEnter;
@@ -1543,7 +1554,7 @@ namespace DesktopTurntable
             PanelTheme.FillRound(g, card, 16f, PanelTheme.Card);
             PanelTheme.DrawRound(g, card, 16f, _dropHover ? PanelTheme.AccentBright : PanelTheme.Border, _dropHover ? 2f : 1f);
             PanelTheme.DrawText(g, "转盘空间常用项", PanelTheme.GetFont(15.5f, FontStyle.Bold), PanelTheme.TextPrimary, 20f, 15f, w - 300f, 24f, StringAlignment.Near, StringAlignment.Center);
-            PanelTheme.DrawText(g, "最多 " + SpacePins.MaxPins + " 个 · 文件夹、应用或网址 · 顺序即内环排列", PanelTheme.GetFont(11.5f), PanelTheme.TextSecondary, 20f, 38f, w - 360f, 20f, StringAlignment.Near, StringAlignment.Center);
+            PanelTheme.DrawText(g, "最多 " + SpacePins.MaxPins + " 个 · 文件夹、应用或网址 · 点「编辑」可自定义名称和图标", PanelTheme.GetFont(11.5f), PanelTheme.TextSecondary, 20f, 38f, w - 300f, 20f, StringAlignment.Near, StringAlignment.Center);
 
             if (_pins.Count == 0)
             {
@@ -1628,9 +1639,21 @@ namespace DesktopTurntable
             for (int i = 0; i < pins.Count; i++)
                 if (string.Equals(pins[i], row.PinPath, StringComparison.OrdinalIgnoreCase)) { idx = i; break; }
             if (idx < 0) { ReloadFromDisk(); return; }
+            if (action == 3)
+            {
+                using (PinEditDialog dialog = new PinEditDialog(row.PinPath))
+                {
+                    if (dialog.ShowDialog(FindForm()) != DialogResult.OK) return;
+                    ReloadFromDisk();
+                    if (PinsChanged != null) PinsChanged(this, EventArgs.Empty);
+                    if (Notify != null) Notify(dialog.ResultMessage, true);
+                }
+                return;
+            }
             if (action == 2)
             {
                 pins.RemoveAt(idx);
+                SpacePinStore.Remove(row.PinPath);
             }
             else if (action == 0 && idx > 0)
             {

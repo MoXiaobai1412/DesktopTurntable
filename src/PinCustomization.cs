@@ -1,0 +1,496 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace DesktopTurntable
+{
+    /// <summary>Optional display name and reusable icon override for one pinned space item.</summary>
+    public sealed class SpacePinProfile
+    {
+        public string DisplayName = "";
+        public string IconId = "";
+    }
+
+    /// <summary>
+    /// Sidecar metadata for the pins in space.txt. The pin list stays a plain,
+    /// version-tolerant path/URL list; names and icon references live in a small
+    /// base64-encoded TSV next to it so old space.txt files keep working as-is.
+    /// </summary>
+    public static class SpacePinStore
+    {
+        public const int MaxDisplayNameLength = 32;
+
+        public static string MetadataFile
+        {
+            get { return SpacePins.DataFile + ".meta"; }
+        }
+
+        private static string Encode(string value)
+        {
+            return Convert.ToBase64String(Encoding.UTF8.GetBytes(value ?? ""));
+        }
+
+        private static string Decode(string value)
+        {
+            try { return Encoding.UTF8.GetString(Convert.FromBase64String(value ?? "")); }
+            catch { return ""; }
+        }
+
+        private static string NormalizeKey(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return "";
+            string text = path.Trim();
+            string normalizedUrl;
+            if (SpacePins.TryNormalizeWebUrl(text, out normalizedUrl)) return normalizedUrl;
+            try
+            {
+                string full = Path.GetFullPath(text);
+                if (full.Length > 3) full = full.TrimEnd('\\', '/');
+                return full;
+            }
+            catch { return text; }
+        }
+
+        public static Dictionary<string, SpacePinProfile> Load()
+        {
+            Dictionary<string, SpacePinProfile> result = new Dictionary<string, SpacePinProfile>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                string file = MetadataFile;
+                if (!File.Exists(file)) return result;
+                string[] lines = File.ReadAllLines(file, Encoding.UTF8);
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    string line = lines[i] ?? "";
+                    if (line.Length == 0) continue;
+                    string[] parts = line.Split('\t');
+                    if (parts.Length < 2) continue;
+                    string key = NormalizeKey(Decode(parts[0]));
+                    if (key.Length == 0) continue;
+                    SpacePinProfile profile = new SpacePinProfile();
+                    profile.DisplayName = CleanName(Decode(parts[1]));
+                    profile.IconId = parts.Length > 2 && CustomIconLibrary.IsValidId(parts[2]) ? parts[2].ToLowerInvariant() : "";
+                    if (profile.DisplayName.Length == 0 && profile.IconId.Length == 0) continue;
+                    result[key] = profile;
+                }
+            }
+            catch (Exception ex) { AppLog.Error("Load space pin metadata failed", ex); }
+            return result;
+        }
+
+        private static bool Save(Dictionary<string, SpacePinProfile> profiles)
+        {
+            try
+            {
+                string file = MetadataFile;
+                string dir = Path.GetDirectoryName(file);
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                StringBuilder sb = new StringBuilder();
+                foreach (KeyValuePair<string, SpacePinProfile> kv in profiles)
+                {
+                    if (kv.Value == null || (string.IsNullOrEmpty(kv.Value.DisplayName) && string.IsNullOrEmpty(kv.Value.IconId))) continue;
+                    sb.Append(Encode(kv.Key)).Append('\t').Append(Encode(kv.Value.DisplayName)).Append('\t').Append(kv.Value.IconId ?? "").AppendLine();
+                }
+                string tmp = file + ".tmp";
+                File.WriteAllText(tmp, sb.ToString(), new UTF8Encoding(false));
+                if (File.Exists(file)) File.Delete(file);
+                File.Move(tmp, file);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("Save space pin metadata failed", ex);
+                return false;
+            }
+        }
+
+        public static SpacePinProfile Get(string path)
+        {
+            Dictionary<string, SpacePinProfile> all = Load();
+            SpacePinProfile found;
+            if (!all.TryGetValue(NormalizeKey(path), out found)) return new SpacePinProfile();
+            SpacePinProfile copy = new SpacePinProfile();
+            copy.DisplayName = found.DisplayName;
+            copy.IconId = found.IconId;
+            return copy;
+        }
+
+        public static string EffectiveName(string path)
+        {
+            SpacePinProfile profile = Get(path);
+            if (!string.IsNullOrEmpty(profile.DisplayName)) return profile.DisplayName;
+            return SpacePins.DisplayNameOf(path);
+        }
+
+        private static string CleanName(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return "";
+            StringBuilder sb = new StringBuilder();
+            bool lastSpace = false;
+            for (int i = 0; i < name.Length; i++)
+            {
+                char c = name[i];
+                if (char.IsControl(c) || char.IsWhiteSpace(c))
+                {
+                    if (sb.Length > 0 && !lastSpace) { sb.Append(' '); lastSpace = true; }
+                    continue;
+                }
+                lastSpace = false;
+                sb.Append(c);
+                if (sb.Length >= MaxDisplayNameLength) break;
+            }
+            return sb.ToString().Trim();
+        }
+
+        public static bool Set(string path, string displayName, string iconId)
+        {
+            string key = NormalizeKey(path);
+            if (key.Length == 0) return false;
+            Dictionary<string, SpacePinProfile> all = Load();
+            string name = CleanName(displayName);
+            string fallback = SpacePins.DisplayNameOf(key);
+            if (string.Equals(name, fallback, StringComparison.OrdinalIgnoreCase)) name = "";
+            string icon = CustomIconLibrary.IsValidId(iconId) ? iconId.ToLowerInvariant() : "";
+            if (name.Length == 0 && icon.Length == 0) all.Remove(key);
+            else
+            {
+                SpacePinProfile profile = new SpacePinProfile();
+                profile.DisplayName = name;
+                profile.IconId = icon;
+                all[key] = profile;
+            }
+            return Save(all);
+        }
+
+        public static bool Remove(string path)
+        {
+            Dictionary<string, SpacePinProfile> all = Load();
+            if (!all.Remove(NormalizeKey(path))) return true;
+            return Save(all);
+        }
+    }
+
+    /// <summary>A reusable, content-addressed SVG icon uploaded by the user.</summary>
+    public sealed class CustomIconEntry
+    {
+        public string Id;
+        public string Name;
+        public string FilePath;
+    }
+
+    /// <summary>
+    /// The user-facing icon library. Uploaded SVGs are stored under
+    /// %LOCALAPPDATA%\DesktopTurntable\icons\library and can be reused by pins.
+    /// </summary>
+    public static class CustomIconLibrary
+    {
+        public const int MaxNameLength = 32;
+        public const int MaxSvgBytes = 800000;
+
+        public static string LibraryDirectory
+        {
+            get { return Path.Combine(CustomIcons.IconsDirectory, "library"); }
+        }
+
+        private static string NamesFile
+        {
+            get { return Path.Combine(LibraryDirectory, "names.tsv"); }
+        }
+
+        public static bool IsValidId(string id)
+        {
+            if (string.IsNullOrEmpty(id) || id.Length != 40) return false;
+            for (int i = 0; i < id.Length; i++)
+            {
+                char c = id[i];
+                bool hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+                if (!hex) return false;
+            }
+            return true;
+        }
+
+        private static string Encode(string value) { return Convert.ToBase64String(Encoding.UTF8.GetBytes(value ?? "")); }
+
+        private static string Decode(string value)
+        {
+            try { return Encoding.UTF8.GetString(Convert.FromBase64String(value ?? "")); }
+            catch { return ""; }
+        }
+
+        private static string CleanName(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return "自定义图标";
+            name = name.Trim();
+            try { name = Path.GetFileName(name); } catch { }
+            if (name.EndsWith(".svg", StringComparison.OrdinalIgnoreCase)) name = name.Substring(0, name.Length - 4);
+            name = name.Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ').Trim();
+            if (name.Length == 0) name = "自定义图标";
+            if (name.Length > MaxNameLength) name = name.Substring(0, MaxNameLength);
+            return name;
+        }
+
+        private static Dictionary<string, string> LoadNames()
+        {
+            Dictionary<string, string> names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                if (!File.Exists(NamesFile)) return names;
+                string[] lines = File.ReadAllLines(NamesFile, Encoding.UTF8);
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    string[] parts = (lines[i] ?? "").Split('\t');
+                    if (parts.Length < 2 || !IsValidId(parts[0])) continue;
+                    string name = Decode(parts[1]);
+                    if (name.Length > 0) names[parts[0]] = name;
+                }
+            }
+            catch { }
+            return names;
+        }
+
+        private static void SaveNames(Dictionary<string, string> names)
+        {
+            Directory.CreateDirectory(LibraryDirectory);
+            StringBuilder sb = new StringBuilder();
+            foreach (KeyValuePair<string, string> kv in names) sb.Append(kv.Key).Append('\t').Append(Encode(kv.Value)).AppendLine();
+            string file = NamesFile;
+            string tmp = file + ".tmp";
+            File.WriteAllText(tmp, sb.ToString(), new UTF8Encoding(false));
+            if (File.Exists(file)) File.Delete(file);
+            File.Move(tmp, file);
+        }
+
+        public static string FileForId(string id)
+        {
+            if (!IsValidId(id)) return null;
+            return Path.Combine(LibraryDirectory, id.ToLowerInvariant() + ".svg");
+        }
+
+        public static string ReadSvg(string id)
+        {
+            try
+            {
+                string file = FileForId(id);
+                if (file == null || !File.Exists(file)) return null;
+                return File.ReadAllText(file, Encoding.UTF8);
+            }
+            catch { return null; }
+        }
+
+        public static Bitmap Render(string id, int size)
+        {
+            try
+            {
+                string file = FileForId(id);
+                if (file == null || !File.Exists(file)) return null;
+                return SvgRenderer.RenderFile(file, size);
+            }
+            catch { return null; }
+        }
+
+        /// <summary>Validates and stores SVG markup; returns the content-addressed icon id or null with error.</summary>
+        public static string ImportSvg(string svgText, string suggestedName, out string error)
+        {
+            error = null;
+            if (string.IsNullOrEmpty(svgText) || svgText.Trim().Length == 0) { error = "SVG 内容为空。"; return null; }
+            string text = svgText.Trim();
+            if (Encoding.UTF8.GetByteCount(text) > MaxSvgBytes) { error = "SVG 文件过大（上限约 800 KB）。"; return null; }
+            Bitmap test = null;
+            try
+            {
+                string parseError;
+                test = SvgRenderer.Render(text, 128, out parseError);
+                if (test == null) { error = "SVG 无法解析：" + (parseError ?? "格式不受支持"); return null; }
+            }
+            catch (Exception ex) { error = "SVG 无法解析：" + ex.Message; return null; }
+            finally { if (test != null) test.Dispose(); }
+            try
+            {
+                string id;
+                using (SHA1 sha = SHA1.Create())
+                {
+                    byte[] hash = sha.ComputeHash(Encoding.UTF8.GetBytes(text));
+                    StringBuilder sb = new StringBuilder(hash.Length * 2);
+                    for (int i = 0; i < hash.Length; i++) sb.Append(hash[i].ToString("x2"));
+                    id = sb.ToString();
+                }
+                Directory.CreateDirectory(LibraryDirectory);
+                string file = FileForId(id);
+                Dictionary<string, string> names = LoadNames();
+                bool changed = false;
+                if (!File.Exists(file))
+                {
+                    string tmp = file + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                    File.WriteAllText(tmp, text, new UTF8Encoding(false));
+                    File.Move(tmp, file);
+                }
+                string existing;
+                if (!names.TryGetValue(id, out existing) || existing.Length == 0)
+                {
+                    names[id] = CleanName(suggestedName);
+                    changed = true;
+                }
+                if (changed) SaveNames(names);
+                return id;
+            }
+            catch (Exception ex)
+            {
+                error = "保存 SVG 图标失败：" + ex.Message;
+                return null;
+            }
+        }
+
+        public static List<CustomIconEntry> ListEntries()
+        {
+            List<CustomIconEntry> result = new List<CustomIconEntry>();
+            try
+            {
+                if (!Directory.Exists(LibraryDirectory)) return result;
+                Dictionary<string, string> names = LoadNames();
+                string[] files = Directory.GetFiles(LibraryDirectory, "*.svg");
+                for (int i = 0; i < files.Length; i++)
+                {
+                    string id = Path.GetFileNameWithoutExtension(files[i]).ToLowerInvariant();
+                    if (!IsValidId(id)) continue;
+                    CustomIconEntry entry = new CustomIconEntry();
+                    entry.Id = id;
+                    entry.FilePath = files[i];
+                    string name;
+                    entry.Name = names.TryGetValue(id, out name) && name.Length > 0 ? name : "图标 " + id.Substring(0, 6);
+                    result.Add(entry);
+                }
+                result.Sort(delegate(CustomIconEntry a, CustomIconEntry b) { return string.Compare(a.Name, b.Name, StringComparison.CurrentCultureIgnoreCase); });
+            }
+            catch (Exception ex) { AppLog.Error("List custom icon library failed", ex); }
+            return result;
+        }
+
+        public static bool Remove(string id, out string error)
+        {
+            error = null;
+            try
+            {
+                string file = FileForId(id);
+                if (file == null) { error = "无效的图标标识。"; return false; }
+                if (!File.Exists(file)) { error = "图标已经不存在。"; return true; }
+                File.Delete(file);
+                Dictionary<string, string> names = LoadNames();
+                if (names.Remove(id)) SaveNames(names);
+                return true;
+            }
+            catch (Exception ex) { error = "删除图标失败：" + ex.Message; return false; }
+        }
+    }
+
+    /// <summary>Read-only description of one icon displayed in the control panel's icon repository.</summary>
+    public sealed class IconRepositoryItem
+    {
+        public string Kind;
+        public string Id;
+        public string Name;
+        public string Subtitle;
+        public string SvgPath;
+        public bool Removable;
+        public int UsedCount;
+    }
+
+    /// <summary>Aggregates uploaded library SVGs and the existing desktop-folder custom icons.</summary>
+    public static class IconRepository
+    {
+        public static List<IconRepositoryItem> ListItems()
+        {
+            List<IconRepositoryItem> items = new List<IconRepositoryItem>();
+            Dictionary<string, int> usage = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                List<string> pins = SpacePins.Load();
+                Dictionary<string, SpacePinProfile> profiles = SpacePinStore.Load();
+                for (int i = 0; i < pins.Count; i++)
+                {
+                    SpacePinProfile profile;
+                    if (!profiles.TryGetValue(pins[i], out profile) && pins[i] != null && pins[i].Length > 0)
+                    {
+                        // The stored key may be normalized (slashes/case); retry through the public accessor.
+                        profile = SpacePinStore.Get(pins[i]);
+                    }
+                    if (profile != null && CustomIconLibrary.IsValidId(profile.IconId))
+                    {
+                        int n;
+                        usage.TryGetValue(profile.IconId, out n);
+                        usage[profile.IconId] = n + 1;
+                    }
+                }
+            }
+            catch { }
+            List<CustomIconEntry> library = CustomIconLibrary.ListEntries();
+            for (int i = 0; i < library.Count; i++)
+            {
+                CustomIconEntry entry = library[i];
+                IconRepositoryItem item = new IconRepositoryItem();
+                item.Kind = "library";
+                item.Id = entry.Id;
+                item.Name = entry.Name;
+                item.SvgPath = entry.FilePath;
+                int used;
+                usage.TryGetValue(entry.Id, out used);
+                item.UsedCount = used;
+                item.Removable = used == 0;
+                item.Subtitle = used > 0 ? "SVG 图标仓库 · 正被 " + used + " 个常用项使用" : "SVG 图标仓库 · 可在常用项编辑中选用";
+                items.Add(item);
+            }
+
+            Dictionary<string, string> desktopNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            string[] desktopDirs = new string[] { Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory) };
+            for (int d = 0; d < desktopDirs.Length; d++)
+            {
+                string dir = desktopDirs[d];
+                if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) continue;
+                try
+                {
+                    string[] entries = Directory.GetFileSystemEntries(dir);
+                    for (int i = 0; i < entries.Length; i++)
+                    {
+                        try
+                        {
+                            string svg = CustomIcons.GetSvgFile(entries[i]);
+                            if (svg == null || !File.Exists(svg)) continue;
+                            string label = Directory.Exists(entries[i]) ? Path.GetFileName(entries[i].TrimEnd('\\', '/')) : Path.GetFileNameWithoutExtension(entries[i]);
+                            string fullSvg = Path.GetFullPath(svg);
+                            if (!desktopNames.ContainsKey(fullSvg)) desktopNames[fullSvg] = label;
+                        }
+                        catch { }
+                    }
+                }
+                catch { }
+            }
+            try
+            {
+                string iconsDir = CustomIcons.IconsDirectory;
+                if (Directory.Exists(iconsDir))
+                {
+                    string[] files = Directory.GetFiles(iconsDir, "*.svg");
+                    Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+                    for (int i = 0; i < files.Length; i++)
+                    {
+                        IconRepositoryItem item = new IconRepositoryItem();
+                        string id = Path.GetFileNameWithoutExtension(files[i]);
+                        string label;
+                        bool mapped = desktopNames.TryGetValue(Path.GetFullPath(files[i]), out label);
+                        item.Kind = "desktop";
+                        item.Id = id;
+                        item.Name = mapped ? label : "桌面自定义图标 " + id.Substring(0, Math.Min(6, id.Length));
+                        item.Subtitle = mapped ? "桌面文件夹 / 快捷方式图标 · 已应用" : "桌面自定义图标 · 原始 SVG";
+                        item.SvgPath = files[i];
+                        item.Removable = false;
+                        items.Add(item);
+                    }
+                }
+            }
+            catch (Exception ex) { AppLog.Error("List desktop custom icons failed", ex); }
+            return items;
+        }
+    }
+}

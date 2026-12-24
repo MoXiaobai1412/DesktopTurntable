@@ -7,7 +7,7 @@
 [![Windows 11](https://img.shields.io/badge/Windows-11-0078D4?logo=windows11&logoColor=white)](#)
 [![.NET Framework 4.8](https://img.shields.io/badge/.NET%20Framework-4.8-512BD4?logo=dotnet&logoColor=white)](#)
 [![C# 5.0](https://img.shields.io/badge/C%23-5.0-239120?logo=csharp&logoColor=white)](#)
-[![EXE 319 KB](https://img.shields.io/badge/EXE-319%20KB-22c55e)](#)
+[![EXE 342 KB](https://img.shields.io/badge/EXE-342%20KB-22c55e)](#)
 [![License MIT](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
 ![桌面转盘动图：长按文件夹图标展开转盘，按住拖向子文件夹时金色高亮](docs/gifs/wheel-hero.gif)
@@ -45,20 +45,22 @@
 - **单层最多 3 层环，滚轮翻页**：本页 ≤ 8 项 1 环、≤ 24 项 2 环、超过则 3 环；放不下的项目用**鼠标滚轮 / PageUp / PageDown** 翻页。
 - **图标 + 名称**：每个图标下方显示名称（自动去掉 `.lnk`、`.url`、`.docx` 等扩展名，过长自动省略），悬停项带约 0.17 秒的丝滑渐变（圆框与图标平滑放大、描边与名称渐变为金色），底部显示完整名称。
 - **.url 快捷方式图标**：自动读取 `.url` 里的 `IconFile` / `IconIndex` 并显示对应程序图标，取不到时回退系统图标。
-- **自定义文件夹图标（SVG）**：右键桌面文件夹或文件夹快捷方式 →「更改图标」，粘贴一段 SVG 代码或选择 `.svg` 文件；保存后**桌面上的实际图标和转盘里的图标会一起替换**，随时可「恢复默认图标」。窗口会在任务栏显示独立按钮。
+- **自定义文件夹图标（SVG）**：右键桌面文件夹或文件夹快捷方式 →「更改图标」，在重新设计的现代编辑器中粘贴 SVG 代码或选择 `.svg` 文件，右侧大图实时预览；保存后**桌面上的实际图标和转盘里的图标会一起替换**，随时可「恢复默认图标」。窗口会在任务栏显示独立按钮，并支持 `Ctrl+S` 保存。
+- **常用项自定义名称与图标**：转盘空间内环的每个常用项（文件夹、应用、网址）点「编辑」即可改成自己的显示名称（最多 32 个字符），或在默认系统图标的基础上上传 SVG 图标；第一层立即使用新名称与新图标，未上传时仍显示原来的默认图标，保存失败或图标文件丢失也会自动回退默认图标，移除常用项时自动清理其自定义配置。
+- **自定义图标仓库**：控制面板新增「自定义图标」页，以卡片网格展示所有已上传的 SVG 图标仓库（带名称、使用次数与可删除状态）以及已经应用到桌面文件夹 / 快捷方式的旧自定义图标；支持从该页一次导入多个 SVG 到仓库，或一键打开图标文件夹。在「更改图标」保存的 SVG 也会自动收录到仓库中。
 - **转盘空间（桌面空白长按）**：在桌面空白处按住 0.5 秒，**以鼠标按下位置为圆心**展开“转盘空间”（靠近屏幕边缘时只保留放得下的槽位；第一层空间不足时只显示能放得下的前几个常用项，而不会整环消失）：**第一层（内环）**是最多 6 个常用文件夹（含文件夹快捷方式）、应用或网址（在托盘右键「打开控制面板…」→「转盘空间」页设置，支持把文件/文件夹/快捷方式拖进列表、点「添加网址」加入网页，也可以在桌面图标上右键「固定到转盘」一键加入）；停在文件夹上 0.5 秒可继续多层展开，拖到应用上松开即启动，拖到网址上松开即用系统默认浏览器打开（也可在控制面板指定浏览器）。**第二层（外环）**展示当前已打开的应用窗口（按应用去重，每页最多 18 个、共最多保留 48 个），拖到图标上松开即可切换到该窗口（最小化窗口会还原），相当于把任务栏换成圆环。鼠标停到某个窗口图标上时，图标左上角会弹出一个小 **×**，移到 × 上松开即可关闭该窗口/应用。在窗口图标上停留 0.5 秒会查找**转盘拓展**：Chrome / Edge 窗口展开该浏览器的所有**标签页**（图标优先用网页 favicon，没有则浏览器默认图标）和一个可多层展开的「收藏夹」书签树；资源管理器窗口展开所有已打开的文件资源管理器窗口及任意多层子文件夹；QQ 音乐窗口展开播放控制。拖到某一项上松开即执行。窗口多时用**滚轮 / PageUp / PageDown 翻页，翻页只切换第二层，第一层的常用项保持不变**；中心不显示圆形图标，两层间距更紧凑。
 - **灰幕背景特效（可扩展）**：默认「深空渐变」，内置 8 种静态/动态特效——经典灰幕、深空渐变、极光流彩、星尘夜空、水波涟漪、透视网格、静谧夜雨、流光光斑；在托盘右键「打开控制面板…」→「外观与灰幕」页随时切换。想要自己的特效：实现 `DesktopTurntable.BackdropEffect` 编译成 DLL 放进 `%LOCALAPPDATA%\DesktopTurntable\effects`，在「外观与灰幕」页点「重新加载特效」即可（示例见 `examples\MyBackdropEffect.cs`）。
-- **控制面板**：托盘右键「打开控制面板…」（或双击托盘图标）。独立的现代风窗口，左侧导航分为**概览 / 转盘空间 / 外观与灰幕 / 插件管理 / 使用说明**：概览集中开关长按转盘、开机自启动、隐藏快捷方式小箭头并一键切换灰幕特效；转盘空间页可添加/拖入文件夹或应用、添加网址、调整常用项顺序，并可为网址选择系统默认浏览器或指定的浏览器程序；外观与灰幕页可预览并切换全部背景特效与查看特效插件；插件管理页按插件文件分组展示已识别的转盘拓展和灰幕特效插件，每张卡片都可通过开关启用/停用，并可点「删除」移除插件文件，页面同时提供重新加载和打开插件文件夹；使用说明页以图文卡片讲解三步上手、多层文件夹、翻页、转盘空间、外观与插件等玩法，底部四个「快速设置」卡片可点击直达对应页面。控制面板是全部设置的统一入口，修改立即生效。
+- **控制面板**：托盘右键「打开控制面板…」（或双击托盘图标）。独立的现代风窗口，左侧导航分为**概览 / 转盘空间 / 外观与灰幕 / 插件管理 / 自定义图标 / 使用说明**：概览集中开关长按转盘、开机自启动、隐藏快捷方式小箭头并一键切换灰幕特效；转盘空间页可添加/拖入文件夹或应用、添加网址、调整常用项顺序，点「编辑」可自定义常用项名称与 SVG 图标，并可为网址选择系统默认浏览器或指定的浏览器程序；外观与灰幕页可预览并切换全部背景特效与查看特效插件；插件管理页按插件文件分组展示已识别的转盘拓展和灰幕特效插件，每张卡片都可通过开关启用/停用，并可点「删除」移除插件文件，页面同时提供重新加载和打开插件文件夹；自定义图标页集中展示 SVG 图标仓库与桌面自定义图标，支持导入 SVG、打开图标文件夹和删除未被使用的仓库图标；使用说明页以图文卡片讲解三步上手、多层文件夹、翻页、转盘空间、外观与插件等玩法，底部四个「快速设置」卡片可点击直达对应页面。控制面板是全部设置的统一入口，修改立即生效。
 - **隐藏快捷方式小箭头**：在控制面板「概览」或「外观与灰幕」开启后，桌面、开始菜单和转盘内的快捷方式左下角小箭头都会隐藏；关闭即恢复系统原来的样式。切换时会短暂重启资源管理器以刷新图标（已打开的文件窗口会被关闭）；隐藏期间若自动重启失败，面板会提示手动重启资源管理器或注销后生效。
 - **丝滑简约**：灰幕约 0.26 秒淡入（逐渐变暗），退出时整个覆盖层约 0.26 秒淡出（逐渐变亮回桌面）；项目从文件夹图标中心由内环到外环依次扩散到位（约 0.32 秒缓出）；背景静态层只绘制缓存一次并通过 GDI 快速贴图，动态特效使用 GDI 合成（实测静态背景重绘约 8ms/帧、动态特效约 15–30ms/帧），仅在转盘展开时约 30 fps 播放；灰幕与转盘始终保持最顶层并每 0.4 秒重申一次置顶。
-- **极轻量**：单文件 exe 约 **300 KB**，只依赖系统自带的 .NET Framework 4.8；空闲常驻内存约 **34 MB**，转盘只在按住期间显示，退出或退回上一层即释放相应图标位图与背景缓存。
+- **极轻量**：单文件 exe 约 **342 KB**，只依赖系统自带的 .NET Framework 4.8；空闲常驻内存约 **34 MB**，转盘只在按住期间显示，退出或退回上一层即释放相应图标位图与背景缓存。
 - **安全克制**：不安装驱动、不需要管理员权限、不联网、不上传数据；读取或启动失败只写本地日志并气泡提示，不崩溃。
 
 ## 🎛️ 控制面板
 
-![控制面板动图：依次展示概览、转盘空间（含网址常用项与浏览器选择）、外观与灰幕、插件管理、使用说明五个页面](docs/gifs/control-panel.gif)
+![控制面板动图：依次展示概览、转盘空间、外观与灰幕、插件管理、自定义图标仓库、使用说明六个页面](docs/gifs/control-panel.gif)
 
-> 🎥 循环演示五个页面：**概览**集中开关长按转盘、开机自启动、隐藏快捷方式小箭头并快速查看当前背景；**转盘空间**配置常用项；**外观与灰幕**挑选背景特效；**插件管理**启用、停用或删除转盘拓展与灰幕特效插件；**使用说明**通过图文卡片讲解玩法并可点击卡片直达对应页面。
+> 🎥 循环演示六个页面：**概览**集中开关长按转盘、开机自启动、隐藏快捷方式小箭头并快速查看当前背景；**转盘空间**配置常用项，演示为自定义名称与 SVG 图标的常用项；**外观与灰幕**挑选背景特效；**插件管理**启用、停用或删除转盘拓展与灰幕特效插件；**自定义图标**展示 SVG 图标仓库与桌面自定义图标；**使用说明**通过图文卡片讲解玩法并可点击卡片直达对应页面。
 
 ## 📥 下载与运行
 
@@ -80,11 +82,11 @@
 4. 转盘打开后可用 **鼠标滚轮 / PageUp / PageDown** 翻页（每一层独立翻页）。
 5. **多层展开**：保持按住，把鼠标移到某个子文件夹或指向文件夹的快捷方式图标/名称上停住 **0.5 秒** → 以当前鼠标位置为圆心展开这个子文件夹；重复即可无限深入。展开后如果鼠标不动（停在新的圆心/中心图标处）就直接松开左键，会打开刚刚展开的那个文件夹（或文件夹快捷方式），而不是白白退出；移开后在空白处松开则退出。把鼠标移到空白处停 **1 秒** → 退回上一层（恢复到离开时的页码），继续在空白处停 1 秒可继续退回；回到第 1 层后不会自动退出，仍需松开左键才会结束手势。
 6. 按下 0.5 秒之前移动鼠标（超过约 4 像素）或松开左键不会触发转盘，正常桌面操作不受影响。
-7. **更改图标**：右键桌面上的文件夹或文件夹快捷方式 → **更改图标**（Windows 11 默认右键菜单里在「显示更多选项」下）→ 在弹出的窗口里粘贴 SVG 代码或点「选择 SVG 文件…」→「保存」。保存后桌面上显示的图标和转盘里的图标都会换成新图标；窗口会在任务栏显示单独按钮并自动切到前台。文件夹的桌面图标会被资源管理器缓存，保存/恢复后程序会询问是否立即重启资源管理器刷新（会关闭已打开的文件夹窗口）；快捷方式图标会立刻更新。再次打开可修改或「恢复默认图标」（同时还原桌面图标）。
+7. **更改图标**：右键桌面上的文件夹或文件夹快捷方式 → **更改图标**（Windows 11 默认右键菜单里在「显示更多选项」下）→ 在重新设计的现代编辑窗口中粘贴 SVG 代码、点「选择 SVG 文件…」或「填入示例图标」，右侧大图实时预览，状态栏显示预览是否已更新；点「保存并应用」（或 `Ctrl+S`）。保存后桌面上显示的图标和转盘里的图标都会换成新图标，该 SVG 也会收录到控制面板「自定义图标」页的图标仓库；窗口会在任务栏显示单独按钮并自动切到前台。文件夹的桌面图标会被资源管理器缓存，保存/恢复后程序会询问是否立即重启资源管理器刷新（会关闭已打开的文件夹窗口）；快捷方式图标会立刻更新。再次打开可修改或「恢复默认图标」（同时还原桌面图标）。
 8. **转盘空间**：在桌面**空白处**（不是图标上）按住左键约 0.5 秒，**以鼠标所在位置为圆心**展开转盘空间（贴边/角落时自动裁掉放不下的槽位）：
-   - **第一层**是最多 6 个常用文件夹（含文件夹快捷方式）、应用或网址，在托盘右键「打开控制面板…」→「转盘空间」页设置（可点「添加文件夹」「添加应用」「添加网址」选择，也可把文件夹/程序/快捷方式直接拖进列表，支持上移/下移/移除），或者直接在桌面图标上右键 → **固定到转盘** 一键加入；
+   - **第一层**是最多 6 个常用文件夹（含文件夹快捷方式）、应用或网址，在托盘右键「打开控制面板…」→「转盘空间」页设置（可点「添加文件夹」「添加应用」「添加网址」选择，也可把文件夹/程序/快捷方式直接拖进列表，支持上移/下移/移除），或者直接在桌面图标上右键 → **固定到转盘** 一键加入；点每一行的「编辑」还可以把显示名称改成自己喜欢的文字（最多 32 个字符），并从默认系统图标出发上传专属 SVG 图标；
    - 停在某个常用文件夹上 0.5 秒 → 展开该文件夹的转盘，可继续多层展开；在空白处停 1 秒退回转盘空间；拖到常用文件夹上松开则打开该文件夹，拖到应用上松开则启动；
-   - **网址常用项**：点「添加网址」输入 `example.com` 或 `https://example.com`（不写协议自动补全 `https://`，仅支持 http/https；无效地址会在输入框下方提示）。网址以圆角渐变地球图标显示（颜色由域名确定性生成，同一域名颜色固定），标签取规范化后的域名；松开左键即用**系统默认浏览器**打开。内环所有常用项合计最多 6 个，可和文件夹、应用混排并一起排序。在转盘空间页底部的「网址打开方式」可点「选择浏览器…」指定程序（如 Chrome.exe、msedge.exe），或点「使用系统默认」恢复默认；该设置只影响网址常用项。
+   - **网址常用项**：点「添加网址」输入 `example.com` 或 `https://example.com`（不写协议自动补全 `https://`，仅支持 http/https；无效地址会在输入框下方提示）。网址以圆角渐变地球图标显示（颜色由域名确定性生成，同一域名颜色固定），标签取规范化后的域名；松开左键即用**系统默认浏览器**打开。觉得默认地球图标太普通，同样可以点该行的「编辑」给它起一个专属名称并上传 SVG 图标，例如把 GitHub 网址显示为带代码图标的「GitHub 仓库」。内环所有常用项合计最多 6 个，可和文件夹、应用混排并一起排序。在转盘空间页底部的「网址打开方式」可点「选择浏览器…」指定程序（如 Chrome.exe、msedge.exe），或点「使用系统默认」恢复默认；该设置只影响网址常用项。
    - **第二层**（外环）列出当前已打开的应用窗口（例如浏览器、编辑器、文件夹等有标题的窗口，按应用去重，每页最多 18 个、总共最多 48 个），拖到窗口图标上松开即切换到该窗口（最小化的会还原）；窗口多时用**滚轮 / PageUp / PageDown 翻页，翻页只切换第二层窗口，第一层常用项保持不变**；中心不再显示圆形图标，两层间距更紧凑；悬停与取消方式和普通转盘一致。
    - **关闭窗口**：鼠标停在某个窗口图标上时，图标左上角会出现一个小 ×（悬停高亮为红色）；把鼠标移到 × 上松开左键即可关闭该应用窗口（发送 WM_CLOSE，应用可能弹出保存确认）。
    - **转盘拓展（第二层，按软件定制）**：把鼠标停在任意窗口图标上 **0.5 秒**，程序会询问所有拓展“是否负责这个窗口”（按进程名/路径/窗口标题等）并选用优先级最高的一个，在鼠标位置展开它的**第二层项目**；拖到某一项上松开即执行该拓展的选中动作，在圆心处松开会切回原来的窗口，空白处停 1 秒退回转盘空间。如果某个软件的拓展返回了空列表，会直接退回转盘空间而不显示空环。**Chrome / Edge 插件**（`chrome-tabs-bookmarks` / `edge-tabs-bookmarks`）：展开该浏览器的全部**标签页**（汇总同一浏览器所有已打开窗口的标签，标题取自 UI Automation）以及一个可继续展开的「**收藏夹**」——收藏夹栏、其他收藏夹、同步的收藏以及每个书签文件夹都能逐层下钻（鼠标停在上面 0.5 秒），文件夹与网页都按真实书签树显示，超过一页用滚轮 / PageUp / PageDown 翻页；标签页与书签项优先显示网页 favicon（取自浏览器 Favicons 缓存），取不到时回退到 Edge / Chrome 的默认图标。**资源管理器插件**（`explorer-folders`）：第二层列出本机所有已打开的文件资源管理器窗口，之后每层是该文件夹的子目录，可无限多层展开与翻页；松开文件夹项会切回对应窗口或在资源管理器中打开该路径。**QQ 音乐插件**（`qqmusic-control`）提供歌词开关、上一首、播放/暂停、下一首等控制。想加自己的软件：把 DLL 放进 `%LOCALAPPDATA%\DesktopTurntable\expansions`，再在控制面板「插件管理」页点「重新加载拓展」即可，详见 [docs/expansions.md](docs/expansions.md) 与示例 `examples\MyExpansion.cs`。
@@ -141,32 +143,54 @@
 - 为避免遮挡，可见槽位会避开顶部标题胶囊和底部提示胶囊区域；边角处中央圆盘也会自动收小，保证完整显示在屏内。
 - 展开下一层后，上一层保持原页码暂存在内存中，退回时立即恢复（不再播放入场动画）。
 
-## 🖼 自定义图标（SVG）
+## 🖼 自定义图标、常用项名称与图标仓库
+
+**常用项专属名称与图标**
+
+![自定义常用项窗口：把“项目资料库”常用项的名称保存为自定义文字，并从默认系统图标的基础上传蓝底四宫格 SVG 图标](docs/screenshots/pin-editor.png)
+
+- 在控制面板「转盘空间」页，每个常用项的右边都有「编辑」按钮（上移、下移、移除仍在）。点击打开「自定义常用项」窗口：左侧是图标的大图实时预览，右侧可以修改**显示名称**（最多 32 个字符），或点「上传 SVG 图标…」选择 `.svg` 文件，也可点「恢复默认图标」回到系统图标。
+- **显示名称**：留空保存即恢复默认名称——文件夹/应用取自动去扩展名后的文件名或目录名，网址显示去 `www.` 的域名；自定义名称只影响转盘里的显示，不重命名你的文件，也不改变启动/打开目标。内环第一层立即使用新名称，悬停提示也使用新的显示名称。
+- **自定义图标**：上传的 SVG 进入控制面板的「自定义图标」仓库（内容去重、≤ 800 KB、带友好名称），当前常用项以该 SVG 在深色圆角徽章上居中渲染，尺寸与默认图标一致；未上传时沿用原来的默认图标。若之后图标文件丢失或已从仓库删除，会自动回退到默认图标，不会导致这个常用项消失。
+- 点「保存修改」才会同时写入名称和图标；「恢复默认图标」只清除当前常用项的自定义图标，仍需点「保存修改」提交。按 `Esc` 或点「取消」放弃修改。移除常用项时会顺带清理它的自定义配置，但不会删除仓库里可能被其他项共用的 SVG 文件。
+
+**自定义图标仓库（控制面板）**
+
+![控制面板“自定义图标”页：渐变统计头显示全部 3 个、SVG 图标仓库 3 个、桌面自定义 0 个，下方卡片显示 GitHub 图标、工作台、设计素材及各自使用状态](docs/screenshots/icon-repository.png)
+
+- 左侧导航新增「自定义图标」页。顶部渐变横幅实时统计图标总数、SVG 图标仓库数量、桌面自定义图标数量；下方卡片网格统一展示两类图标：**SVG 图标仓库**（按内容 SHA-1 去重保存的可复用 SVG，带友好名称、使用次数与可删除按钮）和**桌面自定义图标**（以前通过「更改图标」替换过的桌面文件夹 / 快捷方式图标，标注原路径与对应 SVG）。
+- 仓库中正被常用项使用的图标会显示「已被 N 个常用项使用」，不可直接删除；未使用的图标可点卡片右下角的「删除」。点「导入 SVG 到仓库」可一次选择多个 `.svg` 加入图标库，之后在常用项的「编辑」里上传同一份 SVG 时会按内容自动复用这个条目，不会重复保存；点「打开图标文件夹」可在资源管理器中查看本地仓库文件。
+- 通过桌面文件夹/快捷方式的「更改图标」窗口保存的 SVG 也会自动收录到仓库中，因此不必为同一张图重复上传；仓库里保存的是原样的 SVG 源码，方便备份、复用和迁移。
+
+**桌面文件夹 / 快捷方式图标**
+
+![重新设计的“更改图标”窗口：顶部渐变横幅，左侧是 SVG 代码编辑器，右侧是深色圆角实时预览、状态提示及选择 SVG 文件/填入示例图标按钮，底部为恢复默认、取消和保存并应用](docs/screenshots/icon-editor.png)
 
 - **固定到转盘**：右键桌面文件夹或快捷方式（.lnk，含应用快捷方式）→「固定到转盘」（注册在 `HKCU\Software\Classes\Directory` 与 `lnkfile` 的 `shell\DesktopTurntablePinSpace`，不写入自定义 Icon，避免资源管理器加载菜单图标时卡顿；旧版本注册在 `*`、`InternetShortcut` 的动词会在启动时自动清理），命令行 `--pin-space "%1"`；主程序未运行时直接写入 `space.txt`，运行中由主程序更新并弹气泡提示。普通文件可在控制面板「转盘空间」页添加，或拖拽加入。
 - 入口：右键桌面文件夹或文件夹快捷方式 →「更改图标」。仅对文件夹或目标为文件夹的快捷方式显示有效结果（其他对象会提示不支持）。编辑窗口固定显示在任务栏（独立按钮）并在打开时自动切到前台。
-- 方式一：直接粘贴 SVG 代码（`<svg …>…</svg>`）；方式二：点「选择 SVG 文件…」载入 `.svg` 文件（≤ 800 KB）。窗口内实时预览。
-- 保存时会同时做三件事：① 保存 SVG 供转盘渲染；② 生成包含 16 / 20 / 24 / 32 / 40 / 48 / 64 / 128 / 256 px 九种尺寸的 `.ico`；③ 应用到真实桌面图标：
+- 窗口使用与控制面板一致的圆角卡片、蓝青渐变头图和自绘按钮，按系统 DPI 缩放。左侧代码编辑器（等宽字体）可直接粘贴 SVG 代码（`<svg …>…</svg>`）、点「选择 SVG 文件…」载入 `.svg` 文件（≤ 800 KB），或点「填入示例图标」体验；右侧深色预览卡实时渲染大图，状态栏提示预览是否已更新、可保存或需要修正，支持 `Ctrl+S` 保存并应用、`Esc` 取消。
+- 保存时会同时做四件事：① 保存 SVG 供桌面图标与转盘渲染，并把同一份 SVG 收录到控制面板的自定义图标仓库；② 生成包含 16 / 20 / 24 / 32 / 40 / 48 / 64 / 128 / 256 px 九种尺寸的 `.ico`；③ 应用到真实桌面图标：
   - **真实文件夹**：在其 `desktop.ini` 的 `[.ShellClassInfo]` 中写入 `IconResource=<图标路径>,0`（保留其余条目），并给文件夹加上「只读」属性——这是资源管理器识别自定义文件夹图标所必需的；`desktop.ini` 按隐藏 + 系统 + 存档属性保存。写入后会轻微触碰该文件夹以让资源管理器重新读取 `desktop.ini`。
   - **文件夹快捷方式 (.lnk)**：改写该 `.lnk` 的图标位置（`IShellLinkW.SetIconLocation` 指向生成的 `.ico`），不会改动目标文件夹本身。
   - 最后通过 `SHChangeNotify` 通知外壳刷新。实测资源管理器**不会**因外部修改 `desktop.ini` 而立即刷新文件夹桌面图标（通知、F5、刷新桌面消息均无效），因此保存/恢复文件夹图标后，窗口会询问是否立即重启 `explorer.exe` 让新图标马上生效；选「否」则会在下次登录/资源管理器重启后生效。快捷方式图标会立即刷新。
-- 恢复默认图标：还原应用前的状态——文件夹恢复原来的 `desktop.ini`（若原本没有则删除）与原始文件夹属性；快捷方式恢复原来的图标位置；同时删除生成的 `.ico` 与 SVG。
+- 恢复默认图标：还原应用前的状态——文件夹恢复原来的 `desktop.ini`（若原本没有则删除）与原始文件夹属性；快捷方式恢复原来的图标位置；同时删除该桌面路径生成的 `.ico` 与 SVG。已收录进控制面板“自定义图标”仓库的 SVG 不会被一并删除，可在该页删除未被使用的仓库图标。
 - 图标独立保存：真实文件夹按文件夹路径保存；通过快捷方式修改时按快捷方式（`.lnk`）路径单独保存，不改动目标文件夹本身。
-- 存储位置：`%LOCALAPPDATA%` + `DesktopTurntable\icons\<SHA1(路径)>.svg`、同哈希的 `.ico`，以及保存原图标状态的 `.restore` / `.desktop.ini` 备份文件。直接删除这些文件不会自动还原桌面图标，请使用窗口里的「恢复默认图标」。
+- 存储位置：桌面自定义图标在 `%LOCALAPPDATA%\DesktopTurntable\icons\<SHA1(路径)>.svg`、同哈希的 `.ico` 及保存原图标状态的 `.restore` / `.desktop.ini` 备份文件；可复用的 SVG 图标仓库在 `%LOCALAPPDATA%\DesktopTurntable\icons\library\<SHA1(SVG内容)>.svg`，友好名称与元数据在 `library\names.tsv`。常用项的自定义名称与图标引用单独保存在 `%LOCALAPPDATA%\DesktopTurntable\space.txt.meta`，**不会改写** `space.txt` 的路径/网址列表，旧数据可直接沿用。直接删除桌面图标文件不会自动还原桌面图标，请使用窗口里的「恢复默认图标」。
 - 渲染为内置的轻量 SVG 光栅化器（无第三方库，离线运行）：支持常见形状（path / rect / circle / ellipse / line / polyline / polygon，含紧凑 arc 参数）、`<g>` 分组、`<use>`/`<symbol>`、嵌套 `<svg>` 的 `viewBox`、`transform`、填充/描边/透明度/虚线/`fill-rule=evenodd`、线性/径向渐变（`url(#id)` 与 `url('#id')`）、`style` 属性与 `<style>` CSS（标签/类/ID 复合选择器、后代与 `>` 子选择器，按 specificity 覆盖 presentation 属性）、`clip-path`、`<image>` 的 `data:` 内嵌图片（位图与 SVG）、以及 `currentColor`。为了在深色转盘里可见，**未指定 `fill` 或使用 `currentColor` 的图形会以浅色（默认白色）渲染**，设置 `color` 属性可改变 `currentColor`。**不支持** `<text>` 文字、滤镜、`mask`、`pattern`、动画、外部图片/字体引用；无法识别的填充会回退为当前颜色而不是消失。SVG 在 8–256 px 下按正方形渲染，透明背景。
 - 修改或删除 SVG 后无需重启程序：下次展开转盘（或重新加载该页）时重新读取并渲染。
 
 ## 🌌 转盘空间
 
-![转盘空间动图：内环混排常用文件夹与网址，外环是已打开窗口；先悬停网址显示浏览器打开提示，再悬停窗口显示关闭按钮](docs/gifs/wheel-space.gif)
+![转盘空间动图：内环是自定义名称与 SVG 图标的 3 个常用文件夹和 3 个网址，外环是已打开窗口；先悬停自定义为“GitHub 仓库”的网址显示浏览器打开提示，再悬停窗口显示关闭按钮](docs/gifs/wheel-space.gif)
 
-> 🎥 桌面空白处长按后：内环是 3 个常用文件夹与 3 个网址混排，外环是当前已打开的 8 个应用窗口。动图先悬停 `github.com`，展示金色高亮与「松开用浏览器打开网址」提示；随后悬停窗口，展示左上角可关闭窗口的 ×。动图使用合成的夹具名称、公开示例网址与演示图标，不包含个人文件或真实窗口标题。
+> 🎥 桌面空白处长按后：内环是 3 个常用文件夹与 3 个网址混排，外环是当前已打开的 8 个应用窗口。动图里的内环演示了常用项自定义——「项目资料库」「灵感设计」和网址「GitHub 仓库」使用了自己上传的蓝色四宫格、橙粉星与靛蓝代码图标，其余项仍是默认图标。先悬停自定义为「GitHub 仓库」的网址，展示金色高亮与「松开用浏览器打开网址」提示；随后悬停窗口，展示左上角可关闭窗口的 ×。动图使用合成的夹具名称、公开示例网址与演示图标，不包含个人文件或真实窗口标题。
 
-![转盘空间控制面板：常用项中混排文件夹与 github.com、docs.python.org、bilibili.com 等网址，底部可选系统默认或指定浏览器](docs/screenshots/space-urls.png)
+![转盘空间控制面板：常用项中混排文件夹与 github.com、docs.python.org、bilibili.com 等网址，部分项显示自定义名称和 SVG 图标，每行有编辑按钮，底部可选系统默认或指定浏览器](docs/screenshots/space-urls.png)
 
 - **入口**：在桌面空白处按住左键 0.5 秒（不移动、不按在桌面图标上）。转盘空间**以鼠标按下位置为圆心**展开；靠近屏幕边缘/角落时只保留能完整显示的槽位（第一层放不下的固定项会被裁掉，第二层按可见槽位分页）。按在图标上仍是文件夹转盘，按在普通文件图标上不会触发。
 - **第一层（内环，最多 6 个，固定不翻页）**：常用文件夹（含文件夹快捷方式）、应用或网址。设置位置：托盘右键 →「打开控制面板…」→「转盘空间」页，或在桌面图标上右键 →「固定到转盘」（通过命令行 `--pin-space "路径"` 交给运行中的程序处理并弹气泡提示；最多 6 个，重复/已满会提示）。
   - 支持「添加文件夹…」「添加应用…」（可多选 `.exe` / `.lnk` / `.url` / `.bat` / `.cmd`）、「添加网址」、把文件/文件夹/快捷方式直接拖进列表、移除、上移、下移；最多 6 个，保存到 `%LOCALAPPDATA%\DesktopTurntable\space.txt`（每行一个路径或规范化后的网址，例如 `https://www.bilibili.com`）。
+  - **自定义显示名称与图标**：每一行都有「编辑」按钮，点开「自定义常用项」窗口；可输入最多 32 字符的显示名称，或点「上传 SVG 图标…」选择一份 ≤ 800 KB 的 SVG 在深色圆角预览徽章中实时预览，再点「保存修改」。第一层会优先使用该 SVG 与自定义名称，其余没有自定义的项仍按默认图标与名称显示。名称与图标引用保存在 `%LOCALAPPDATA%\DesktopTurntable\space.txt.meta`（base64 编码的 TSV sidecar），不改写原来的 `space.txt`；SVG 内容按 SHA-1 去重保存在 `icons\library` 并可跨常用项复用。点「恢复默认图标」或清空名称后保存即可回退，控制面板的「自定义图标」页仍保留已上传的仓库 SVG，可另行管理。
   - 文件夹或指向文件夹的 `.lnk`：停 0.5 秒会展开它的转盘（与普通文件夹转盘一致，可继续多层展开、分页；空白 1 秒逐层退回，退到转盘空间为止）；在其上直接松开则用资源管理器打开该文件夹。
   - 应用（`.exe` / 指向程序的 `.lnk` / `.url` 等）：松开即用系统默认方式启动；指向不存在路径的项会被自动跳过。
   - **网址**：支持 `http://` / `https://` 链接，裸域名会自动补全 `https://`；也可以带路径、查询参数和锚点。列表中以圆角渐变地球图标显示（颜色由域名确定性生成，同一域名颜色固定），标签显示域名（如 `bilibili.com`）。松开后默认用系统默认浏览器打开；在转盘空间页底部的「网址打开方式」可点「选择浏览器…」指定任意 `.exe` 浏览器（仅对网址常用项生效），点「使用系统默认」清除指定。指定路径保存在 `HKCU\Software\DesktopTurntable` 的 `PreferredBrowser` 值；文件之后不存在或不是可用程序时会自动回退系统默认。添加时会自动规范化并去重（规范域名、省略默认端口等）。
@@ -322,7 +346,7 @@ DesktopTurntable/
 ├─ assets/app.ico               应用图标
 ├─ tools/make-icon.ps1          图标生成脚本
 ├─ tools/DemoGifFrames.cs       README 动图帧：用真实转盘渲染器与合成夹具生成转盘/空间/特效帧
-├─ tools/RenderPanelFrames.ps1  控制面板五页离屏捕获（支持隔离演示目录与 SpacePins.OverrideFile）
+├─ tools/RenderPanelFrames.ps1  控制面板六页离屏捕获（支持隔离演示目录与 SpacePins.OverrideFile）
 ├─ tools/render_readme_gifs.py  README 动图合成：加转场、量化调色板并输出优化 GIF（Python 3 + Pillow）
 ├─ docs/screenshots/            README 静态截图
 ├─ docs/gifs/                   README 动图（900×562 循环 GIF）
@@ -338,17 +362,20 @@ DesktopTurntable/
 │  ├─ WheelForm.cs              GDI+ 渲染：灰幕、引导环、精灵、展开动画、多层切换、悬停高亮、标题/提示胶囊
 │  ├─ BackdropEffects.cs        灰幕背景特效基类/注册表/插件加载 + 8 个内置静态/动态特效
 │  ├─ WheelSpace.cs             转盘空间：常用项存储、已打开窗口枚举、页面构建、窗口切换
+│  ├─ PinCustomization.cs       常用项名称与图标 sidecar、可复用 SVG 图标库、图标仓库聚合
+│  ├─ PinEditDialog.cs          「自定义常用项」窗口：改名、上传/预览 SVG、恢复默认并保存
 │  ├─ BrowserTabs.cs            浏览器标签页枚举与切换（Windows UI Automation）
 │  ├─ WheelExpansions.cs        转盘拓展：基类/上下文/项目（含 ExpandItem/Expandable/IconPng）、注册表与插件发现（无内置拓展）
-│  ├─ ControlPanelForm.cs       控制面板窗口：五个页面、交互逻辑、即时生效设置
+│  ├─ ControlPanelForm.cs       控制面板窗口：六个页面、交互逻辑、即时生效设置
 │  ├─ PanelUi.cs                控制面板自绘控件：开关、卡片、侧栏、特效/插件/常用项列表等
+│  ├─ IconRepositoryPage.cs     控制面板「自定义图标」页：渐变统计头、图标仓库网格、导入与删除
 │  ├─ HelpPage.cs               控制面板「使用说明」页：上手步骤、核心玩法、快速设置入口与细节提示
 │  ├─ SpaceDialog.cs            旧版「转盘空间常用项…」编辑窗口（当前未使用，控制面板已取代其界面）
 │  ├─ SvgRenderer.cs            纯 C# 轻量 SVG 光栅化器
 │  ├─ CustomIcons.cs            自定义 SVG 图标的存取（%LOCALAPPDATA%\DesktopTurntable\icons）
 │  ├─ DesktopIconApplier.cs     生成多尺寸 .ico 并应用到真实桌面图标（desktop.ini / .lnk），支持备份与恢复
 │  ├─ ShortcutArrowManager.cs   隐藏/恢复快捷方式小箭头：透明 ICO、注册表设置与备份、刷新资源管理器
-│  ├─ IconDialog.cs             「更改图标」窗口：SVG 代码粘贴/文件选择/预览/保存/恢复默认，任务栏可见
+│  ├─ IconDialog.cs             现代「更改图标」窗口：渐变头图、分栏 SVG 编辑器与大图实时预览、保存/恢复默认，任务栏可见
 │  ├─ ShellIntegration.cs       写入 HKCU 文件夹与 .lnk 的「更改图标」上下文菜单
 │  ├─ Native.cs                 Win32 P/Invoke、ExtractIconEx、COM 图像列表接口、结构体
 │  ├─ AppLog.cs / AppSettings.cs 日志与注册表设置
@@ -370,6 +397,7 @@ DesktopTurntable/
 | 测试 | 断言 | 覆盖内容 |
 | --- | --- | --- |
 | `tests\WebLinksTests.cs` | 53 | 网址规范化（裸域补 https、路径/查询/锚点保留、默认端口、非法协议与无效地址拒绝）、域名标签、常用项混排与去重/上限/排序、地球图标渲染、指定浏览器可用性校验与参数转义、缺失时回退系统默认、转盘空间构建后的网址分类/标题/图标 |
+| `tests\PinCustomizationTests.cs` | 36 | 常用项显示名称/图标 sidecar 的读写、清理与默认回退；SVG 图标库按内容去重、友好名称、大小/非法输入拒绝、渲染与删除；图标仓库聚合仓库与旧桌面图标并统计使用次数；转盘空间构建优先使用自定义名称/SVG、图标缺失时回退默认；恢复默认与移除常用项后的元数据清理 |
 | `tests\LayoutTests.cs` | 804 | 环数阈值、槽位分配（含 5 项取四个正方向 + 左上槽位）、中心/四角/四边可见容量、不越界、命中测试、标题/提示避让、精灵尺寸 |
 | `tests\GestureTests.cs`（`/define:TESTHOOKS`） | 102 | 0.5 秒阈值、中心/角落容量、悬停高亮、鼠标移动/抬起放行与按键状态、拖到图标启动、原地/空白/右键/Esc 取消、滚轮/PgUp/PgDn 翻页、提前移动/释放取消、禁用开关、空文件夹、跨页启动、多层：悬停子文件夹/文件夹快捷方式 0.5 秒在鼠标位置展开、空白 1 秒退回、层内翻页、深层启动、层级栈清理 |
 | `tests\FeatureTests.cs` | 31 | SVG 渲染（矩形/圆/透明底/非法 XML/文件）、自定义图标存取与覆盖系统图标、名称去扩展名、.url 图标解析与回退 |
@@ -391,11 +419,11 @@ $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 .\tests\bin\LayoutTests.exe
 
 # 功能测试（SVG / 自定义图标 / 去后缀 / .url 图标）
-& $csc /nologo /target:exe /optimize+ /debug- /out:tests\bin\FeatureTests.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Xml.dll /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationClient.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationTypes.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\WindowsBase.dll" src\Native.cs src\AppLog.cs src\WheelLayout.cs src\FolderLoader.cs src\BrowserTabs.cs src\WheelSpace.cs src\WheelExpansions.cs src\ShortcutResolver.cs src\CustomIcons.cs src\SvgRenderer.cs tests\FeatureTests.cs
+& $csc /nologo /target:exe /optimize+ /debug- /out:tests\bin\FeatureTests.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Xml.dll /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationClient.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationTypes.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\WindowsBase.dll" src\Native.cs src\AppLog.cs src\WheelLayout.cs src\FolderLoader.cs src\BrowserTabs.cs src\WheelSpace.cs src\PinCustomization.cs src\WheelExpansions.cs src\ShortcutResolver.cs src\CustomIcons.cs src\SvgRenderer.cs tests\FeatureTests.cs
 .\tests\bin\FeatureTests.exe
 
 # 转盘拓展插件加载测试（会临时用系统 csc 编译几个小插件 DLL 到系统临时目录）
-& $csc /nologo /target:exe /optimize+ /debug- /out:tests\bin\ExpansionTests.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Xml.dll /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationClient.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationTypes.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\WindowsBase.dll" src\Native.cs src\AppLog.cs src\WheelLayout.cs src\FolderLoader.cs src\BrowserTabs.cs src\WheelSpace.cs src\WheelExpansions.cs src\ShortcutResolver.cs src\CustomIcons.cs src\SvgRenderer.cs tests\ExpansionTests.cs
+& $csc /nologo /target:exe /optimize+ /debug- /out:tests\bin\ExpansionTests.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Xml.dll /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationClient.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationTypes.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\WindowsBase.dll" src\Native.cs src\AppLog.cs src\WheelLayout.cs src\FolderLoader.cs src\BrowserTabs.cs src\WheelSpace.cs src\PinCustomization.cs src\WheelExpansions.cs src\ShortcutResolver.cs src\CustomIcons.cs src\SvgRenderer.cs tests\ExpansionTests.cs
 .\tests\bin\ExpansionTests.exe
 
 # SVG 渲染器测试
@@ -415,27 +443,31 @@ $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 .\tests\bin\DesktopIconTests.exe
 
 # 快捷方式小箭头隐藏/恢复测试（TESTHOOKS；使用隔离的临时注册表键，不会改动真实系统设置）
-& $csc /nologo /target:exe /optimize+ /debug- /win32manifest:src\app.manifest /define:TESTHOOKS /out:tests\bin\ShortcutArrowTests.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Xml.dll src\Native.cs src\AppLog.cs src\WheelLayout.cs src\FolderLoader.cs src\BrowserTabs.cs src\WheelSpace.cs src\WheelExpansions.cs src\ShortcutResolver.cs src\CustomIcons.cs src\SvgRenderer.cs src\ShortcutArrowManager.cs tests\ShortcutArrowTests.cs /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationClient.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationTypes.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\WindowsBase.dll"
+& $csc /nologo /target:exe /optimize+ /debug- /win32manifest:src\app.manifest /define:TESTHOOKS /out:tests\bin\ShortcutArrowTests.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Xml.dll src\Native.cs src\AppLog.cs src\WheelLayout.cs src\FolderLoader.cs src\BrowserTabs.cs src\WheelSpace.cs src\PinCustomization.cs src\WheelExpansions.cs src\ShortcutResolver.cs src\CustomIcons.cs src\SvgRenderer.cs src\ShortcutArrowManager.cs tests\ShortcutArrowTests.cs /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationClient.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationTypes.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\WindowsBase.dll"
 .\tests\bin\ShortcutArrowTests.exe
 
 # 手势与多层测试（会短暂在真实屏幕显示灰色覆盖层，但不安装真实钩子；建议空闲时运行）
-& $csc /nologo /target:exe /optimize+ /debug- /win32manifest:src\app.manifest /define:TESTHOOKS /out:tests\bin\GestureTests.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Xml.dll src\Native.cs src\AppLog.cs src\AppSettings.cs src\DesktopListView.cs src\ShortcutResolver.cs src\CustomIcons.cs src\SvgRenderer.cs src\BackdropEffects.cs src\WheelLayout.cs src\FolderLoader.cs src\BrowserTabs.cs src\WheelSpace.cs src\WheelExpansions.cs src\WheelForm.cs src\WheelController.cs /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationClient.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationTypes.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\WindowsBase.dll" tests\GestureTests.cs
+& $csc /nologo /target:exe /optimize+ /debug- /win32manifest:src\app.manifest /define:TESTHOOKS /out:tests\bin\GestureTests.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Xml.dll src\Native.cs src\AppLog.cs src\AppSettings.cs src\DesktopListView.cs src\ShortcutResolver.cs src\CustomIcons.cs src\SvgRenderer.cs src\BackdropEffects.cs src\WheelLayout.cs src\FolderLoader.cs src\BrowserTabs.cs src\WheelSpace.cs src\PinCustomization.cs src\WheelExpansions.cs src\WheelForm.cs src\WheelController.cs /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationClient.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationTypes.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\WindowsBase.dll" tests\GestureTests.cs
 .\tests\bin\GestureTests.exe
 
 # 转盘空间测试（TESTHOOKS；同样会短暂显示覆盖层）
-& $csc /nologo /target:exe /optimize+ /debug- /win32manifest:src\app.manifest /define:TESTHOOKS /out:tests\bin\SpaceTests.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Xml.dll src\Native.cs src\AppLog.cs src\AppSettings.cs src\DesktopListView.cs src\ShortcutResolver.cs src\CustomIcons.cs src\SvgRenderer.cs src\BackdropEffects.cs src\WheelLayout.cs src\FolderLoader.cs src\BrowserTabs.cs src\WheelSpace.cs src\WheelExpansions.cs src\WheelForm.cs src\WheelController.cs /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationClient.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationTypes.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\WindowsBase.dll" tests\SpaceTests.cs
+& $csc /nologo /target:exe /optimize+ /debug- /win32manifest:src\app.manifest /define:TESTHOOKS /out:tests\bin\SpaceTests.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Xml.dll src\Native.cs src\AppLog.cs src\AppSettings.cs src\DesktopListView.cs src\ShortcutResolver.cs src\CustomIcons.cs src\SvgRenderer.cs src\BackdropEffects.cs src\WheelLayout.cs src\FolderLoader.cs src\BrowserTabs.cs src\WheelSpace.cs src\PinCustomization.cs src\WheelExpansions.cs src\WheelForm.cs src\WheelController.cs /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationClient.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationTypes.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\WindowsBase.dll" tests\SpaceTests.cs
 .\tests\bin\SpaceTests.exe
 
 # 网址常用项、默认/指定浏览器与图标测试
-& $csc /nologo /target:exe /optimize+ /debug- /win32manifest:src\app.manifest /define:TESTHOOKS /out:tests\bin\WebLinksTests.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Xml.dll /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationClient.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationTypes.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\WindowsBase.dll" src\Native.cs src\AppLog.cs src\AppSettings.cs src\DesktopListView.cs src\ShortcutResolver.cs src\CustomIcons.cs src\SvgRenderer.cs src\BackdropEffects.cs src\WheelLayout.cs src\FolderLoader.cs src\BrowserTabs.cs src\WheelSpace.cs src\WheelExpansions.cs src\WheelForm.cs src\WheelController.cs tests\WebLinksTests.cs
+& $csc /nologo /target:exe /optimize+ /debug- /win32manifest:src\app.manifest /define:TESTHOOKS /out:tests\bin\WebLinksTests.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Xml.dll /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationClient.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationTypes.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\WindowsBase.dll" src\Native.cs src\AppLog.cs src\AppSettings.cs src\DesktopListView.cs src\ShortcutResolver.cs src\CustomIcons.cs src\SvgRenderer.cs src\BackdropEffects.cs src\WheelLayout.cs src\FolderLoader.cs src\BrowserTabs.cs src\WheelSpace.cs src\PinCustomization.cs src\WheelExpansions.cs src\WheelForm.cs src\WheelController.cs tests\WebLinksTests.cs
 .\tests\bin\WebLinksTests.exe
+
+# 常用项自定义名称/图标、SVG 图标库与图标仓库测试
+& $csc /nologo /target:exe /optimize+ /debug- /win32manifest:src\app.manifest /define:TESTHOOKS /out:tests\bin\PinCustomizationTests.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Xml.dll /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationClient.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationTypes.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\WindowsBase.dll" src\Native.cs src\AppLog.cs src\AppSettings.cs src\DesktopListView.cs src\ShortcutResolver.cs src\CustomIcons.cs src\SvgRenderer.cs src\BackdropEffects.cs src\WheelLayout.cs src\FolderLoader.cs src\BrowserTabs.cs src\WheelSpace.cs src\PinCustomization.cs src\WheelExpansions.cs src\WheelForm.cs src\WheelController.cs tests\PinCustomizationTests.cs
+.\tests\bin\PinCustomizationTests.exe
 ```
 
 > `tests\fixtures` 包含 `many`（125 项）、`small9`（9 项）、`empty`（空目录）测试夹具，均为普通测试文件，可删除或重建。多层手势测试会在系统临时目录动态创建嵌套文件夹与 .lnk 并在结束后清理。
 
 ## 🔒 隐私
 
-程序不联网、不上传任何数据；不读取文件内容；只枚举项目名称/图标，读取 .url 的 IconFile 指向与文件夹快捷方式目标并按需启动；转盘空间会读取已打开窗口的标题与对应进程路径（仅用于显示图标、切换窗口，以及给转盘拓展提供 `ProcessName/ProcessPath/WindowTitle` 等上下文）；转盘空间的浏览器标签页通过 Windows UI Automation 读取打开的浏览器标签标题并在你选择时选中对应标签；仅在本机注册表保存「是否启用」「开机自启」「灰幕背景特效」「空白处长按转盘空间」「隐藏快捷方式小箭头」等用户设置，小箭头隐藏的原值备份与临时透明图标保存在本地 `%LOCALAPPDATA%\DesktopTurntable\no-shortcut-arrow.ico`，以及当前用户下的「更改图标」右键菜单；常用项保存在本地 `%LOCALAPPDATA%\DesktopTurntable\space.txt`，自定义图标保存在本地 `%LOCALAPPDATA%\DesktopTurntable\icons`；特效插件从 `%LOCALAPPDATA%\DesktopTurntable\effects` 的 DLL 加载，转盘拓展插件从 `%LOCALAPPDATA%\DesktopTurntable\expansions` 的 DLL 加载（都仅在你主动放入并重载/下次进入转盘时）；仅在你点击「保存/恢复默认图标」时会改动对应文件夹的 `desktop.ini`（及只读属性）或对应 `.lnk` 的图标位置；日志只写在 `%LOCALAPPDATA%\DesktopTurntable\log.txt`（设置环境变量 `DESKTOP_TURNTABLE_DEBUG=1` 时才会写入调试日志）。
+程序不联网、不上传任何数据；除你主动选择上传的 SVG 或图片外不读取文件内容；只枚举项目名称/图标，读取 .url 的 IconFile 指向与文件夹快捷方式目标并按需启动；转盘空间会读取已打开窗口的标题与对应进程路径（仅用于显示图标、切换窗口，以及给转盘拓展提供 `ProcessName/ProcessPath/WindowTitle` 等上下文）；转盘空间的浏览器标签页通过 Windows UI Automation 读取打开的浏览器标签标题并在你选择时选中对应标签；仅在本机注册表保存「是否启用」「开机自启」「灰幕背景特效」「空白处长按转盘空间」「隐藏快捷方式小箭头」等用户设置，小箭头隐藏的原值备份与临时透明图标保存在本地 `%LOCALAPPDATA%\DesktopTurntable\no-shortcut-arrow.ico`，以及当前用户下的「更改图标」右键菜单；常用项路径/网址保存在本地 `%LOCALAPPDATA%\DesktopTurntable\space.txt`，常用项自定义显示名称与图标引用保存在同目录的 `space.txt.meta`；自定义图标保存在本地 `%LOCALAPPDATA%\DesktopTurntable\icons`，其中可复用的 SVG 图标仓库在 `icons\library`（同名索引 `names.tsv`）；特效插件从 `%LOCALAPPDATA%\DesktopTurntable\effects` 的 DLL 加载，转盘拓展插件从 `%LOCALAPPDATA%\DesktopTurntable\expansions` 的 DLL 加载（都仅在你主动放入并重载/下次进入转盘时）；仅在你点击「保存/恢复默认图标」时会改动对应文件夹的 `desktop.ini`（及只读属性）或对应 `.lnk` 的图标位置；日志只写在 `%LOCALAPPDATA%\DesktopTurntable\log.txt`（设置环境变量 `DESKTOP_TURNTABLE_DEBUG=1` 时才会写入调试日志）。
 
 > 隐私补充：网址常用项只有在你选中网址并松开左键时才交给系统默认浏览器或控制面板中指定的浏览器程序打开；程序本身不访问网络、不读取网页内容。指定的浏览器仅保存为本机注册表 `HKCU\Software\DesktopTurntable\PreferredBrowser`，可随时点「使用系统默认」清除。
 

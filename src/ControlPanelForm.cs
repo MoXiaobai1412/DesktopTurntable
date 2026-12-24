@@ -31,6 +31,7 @@ namespace DesktopTurntable
         private SpacePage _spacePage;
         private AppearancePage _appearancePage;
         private PluginsPage _pluginsPage;
+        private IconRepositoryPage _iconsPage;
         private HelpPage _helpPage;
         private string _currentPage = "overview";
 
@@ -116,6 +117,7 @@ namespace DesktopTurntable
             _sidebar.AddItem("space", "转盘空间", GlyphKind.Wheel);
             _sidebar.AddItem("appearance", "外观与灰幕", GlyphKind.Backdrop);
             _sidebar.AddItem("plugins", "插件管理", GlyphKind.Sparkle);
+            _sidebar.AddItem("icons", "自定义图标", GlyphKind.Folder);
             _sidebar.AddItem("help", "使用说明", GlyphKind.Help);
             _sidebar.AddLink("GitHub 开源仓库", GitHubUrl, OpenGitHub);
             Controls.Add(_sidebar);
@@ -161,6 +163,8 @@ namespace DesktopTurntable
             _pluginsPage = new PluginsPage(_controller,
                 delegate(string m, bool ok) { ShowToast(m, ok); },
                 delegate { RefreshAll(); });
+            _iconsPage = new IconRepositoryPage(
+                delegate(string m, bool ok) { ShowToast(m, ok); });
             _helpPage = new HelpPage(
                 delegate(string key) { Navigate(key); });
 
@@ -168,6 +172,7 @@ namespace DesktopTurntable
             _pages["space"] = _spacePage;
             _pages["appearance"] = _appearancePage;
             _pages["plugins"] = _pluginsPage;
+            _pages["icons"] = _iconsPage;
             _pages["help"] = _helpPage;
             foreach (KeyValuePair<string, Panel> kv in _pages)
             {
@@ -263,6 +268,11 @@ namespace DesktopTurntable
                     _header.Subtitle = "管理转盘空间拓展与灰幕特效插件：随时启用、停用或删除插件文件。";
                     _pluginsPage.RefreshState();
                     break;
+                case "icons":
+                    _header.Title = "自定义图标";
+                    _header.Subtitle = "查看桌面自定义图标与 SVG 图标仓库；常用项可上传专属图标。";
+                    _iconsPage.RefreshState();
+                    break;
                 case "help":
                     _header.Title = "使用说明";
                     _header.Subtitle = "从长按、翻页到转盘空间，一页看懂桌面转盘的全部玩法。";
@@ -289,6 +299,7 @@ namespace DesktopTurntable
             _spacePage.RefreshState();
             _appearancePage.RefreshState();
             _pluginsPage.RefreshState();
+            _iconsPage.RefreshState();
         }
 
         /// <summary>Applies the shell-wide overlay setting and keeps the wheel's clean-icon switch in sync.</summary>

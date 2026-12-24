@@ -180,7 +180,7 @@ namespace DesktopTurntable
                 {
                     if (SamePin(list[i], full))
                     {
-                        message = "「" + SpacePins.DisplayNameOf(full) + "」已经在转盘空间里了。";
+                        message = "「" + SpacePinStore.EffectiveName(full) + "」已经在转盘空间里了。";
                         return false;
                     }
                 }
@@ -191,7 +191,7 @@ namespace DesktopTurntable
                 }
                 list.Add(full);
                 if (!Save(list)) { message = "保存失败，请检查 " + DataFile + " 是否可写。"; return false; }
-                message = "已固定到转盘空间：「" + DisplayNameOf(full) + "」（" + list.Count + "/" + MaxPins + "）";
+                message = "已固定到转盘空间：「" + SpacePinStore.EffectiveName(full) + "」（" + list.Count + "/" + MaxPins + "）";
                 return true;
             }
             catch (Exception ex)
@@ -416,24 +416,31 @@ namespace DesktopTurntable
                 {
                     FolderEntry entry = new FolderEntry();
                     WheelItem item = null;
+                    SpacePinProfile profile = SpacePinStore.Get(path);
+                    Bitmap customIcon = null;
+                    if (!string.IsNullOrEmpty(profile.IconId))
+                    {
+                        customIcon = CustomIconLibrary.Render(profile.IconId, sourceSize);
+                    }
+                    bool hasCustomName = !string.IsNullOrEmpty(profile.DisplayName);
                     if (SpacePins.IsWebUrl(path))
                     {
                         string label = SpacePins.DisplayNameOf(path);
                         entry.Name = label;
-                        entry.DisplayName = label;
+                        entry.DisplayName = hasCustomName ? profile.DisplayName : label;
                         entry.FullPath = path;
                         entry.IsDirectory = false;
-                        item = new WheelItem(entry, SpacePins.CreateUrlIcon(sourceSize, path));
+                        item = new WheelItem(entry, customIcon ?? SpacePins.CreateUrlIcon(sourceSize, path));
                         item.SpaceKind = WheelItem.KindSpaceUrl;
                     }
                     else if (Directory.Exists(path))
                     {
                         DirectoryInfo di = new DirectoryInfo(path);
                         entry.Name = di.Name;
-                        entry.DisplayName = di.Name;
+                        entry.DisplayName = hasCustomName ? profile.DisplayName : di.Name;
                         entry.FullPath = di.FullName;
                         entry.IsDirectory = true;
-                        item = new WheelItem(entry, IconExtractor.ExtractIconForPath(di.FullName, sourceSize));
+                        item = new WheelItem(entry, customIcon ?? IconExtractor.ExtractIconForPath(di.FullName, sourceSize));
                         item.SpaceKind = WheelItem.KindSpaceFolder;
                     }
                     else if (File.Exists(path))
@@ -441,7 +448,7 @@ namespace DesktopTurntable
                         FileInfo fi = new FileInfo(path);
                         entry.Name = fi.Name;
                         string stem = Path.GetFileNameWithoutExtension(fi.Name);
-                        entry.DisplayName = string.IsNullOrEmpty(stem) ? fi.Name : stem;
+                        entry.DisplayName = hasCustomName ? profile.DisplayName : (string.IsNullOrEmpty(stem) ? fi.Name : stem);
                         entry.FullPath = fi.FullName;
                         entry.IsDirectory = false;
                         bool folderLink = false;
@@ -450,9 +457,10 @@ namespace DesktopTurntable
                             try { folderLink = !string.IsNullOrEmpty(ShortcutResolver.ResolveFolder(fi.FullName)); }
                             catch { folderLink = false; }
                         }
-                        item = new WheelItem(entry, IconExtractor.ExtractIconForPath(fi.FullName, sourceSize));
+                        item = new WheelItem(entry, customIcon ?? IconExtractor.ExtractIconForPath(fi.FullName, sourceSize));
                         item.SpaceKind = folderLink ? WheelItem.KindSpaceFolder : WheelItem.KindSpaceApp;
                     }
+                    if (item == null && customIcon != null) customIcon.Dispose();
                     if (item != null) items.Add(item);
                 }
                 catch (Exception ex) { AppLog.Error("Build space pin failed: " + path, ex); }
