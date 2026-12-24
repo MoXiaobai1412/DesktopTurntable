@@ -7,7 +7,7 @@
 [![Windows 11](https://img.shields.io/badge/Windows-11-0078D4?logo=windows11&logoColor=white)](#)
 [![.NET Framework 4.8](https://img.shields.io/badge/.NET%20Framework-4.8-512BD4?logo=dotnet&logoColor=white)](#)
 [![C# 5.0](https://img.shields.io/badge/C%23-5.0-239120?logo=csharp&logoColor=white)](#)
-[![EXE 365 KB](https://img.shields.io/badge/EXE-365%20KB-22c55e)](#)
+[![EXE 392 KB](https://img.shields.io/badge/EXE-392%20KB-22c55e)](#)
 [![License MIT](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
 ![桌面转盘动图：长按文件夹图标展开转盘，按住拖向子文件夹时金色高亮](docs/gifs/wheel-hero.gif)
@@ -49,12 +49,15 @@
 - **常用项自定义名称与图标**：转盘空间内环的每个常用项（文件夹、应用、网址）点「编辑」即可改成自己的显示名称（最多 32 个字符），或上传 SVG 图标、直接从「图标库」挑选已有图标；第一层立即使用新名称与新图标，未绑定时仍显示原来的默认图标，保存失败或图标文件丢失也会自动回退默认图标，移除常用项时自动清理其自定义配置。
 - **自定义图标仓库 → 绑定到任意文件**：控制面板「自定义图标」页以卡片网格展示所有已上传的 SVG 图标仓库（带名称、使用次数）以及桌面文件夹 / 快捷方式正在使用的自定义图标。**两类卡片都有始终可见的「绑定」「删除」按钮**：点「绑定」会打开「将图标绑定到文件」窗口，选择任意文件夹、`.lnk` / `.url` 快捷方式或普通文件（也可用「选择文件或快捷方式…」自定义范围）。文件夹改写 `desktop.ini`，`.lnk` 只改自己的图标位置并保留目标，`.url` 写入 `IconFile` / `IconIndex` 并保留原内容备份；普通文件受 Windows 限制不能单独换图标，确认后会**在桌面创建以该文件为目标的带图标快捷方式**，原文件不移动、不改名、不改内容。图标和文件夹改动可随时在右键「更改图标」或本页点「删除」恢复。页面还支持一次导入多个 SVG、一键打开图标文件夹、访问阿里巴巴矢量图标库，并内置「找图标 → 复制 SVG 代码 → 粘贴或绑定」三步教程。在「更改图标」保存的 SVG 也会自动收录到仓库中。
 - **转盘空间（桌面空白长按）**：在桌面空白处按住 0.5 秒，**以鼠标按下位置为圆心**展开“转盘空间”（靠近屏幕边缘时只保留放得下的槽位；第一层空间不足时只显示能放得下的前几个常用项，而不会整环消失）：**第一层（内环）**是最多 6 个常用文件夹（含文件夹快捷方式）、应用或网址（在托盘右键「打开控制面板…」→「转盘空间」页设置，支持把文件/文件夹/快捷方式拖进列表、点「添加网址」加入网页，也可以在桌面图标上右键「固定到转盘」一键加入）；停在文件夹上 0.5 秒可继续多层展开，拖到应用上松开即启动，拖到网址上松开即用系统默认浏览器打开（也可在控制面板指定浏览器）。**第二层（外环）**展示当前已打开的应用窗口（按应用去重，每页最多 18 个、共最多保留 48 个），拖到图标上松开即可切换到该窗口（最小化窗口会还原），相当于把任务栏换成圆环。鼠标停到某个窗口图标上时，图标左上角会弹出一个小 **×**，移到 × 上松开即可关闭该窗口/应用。在窗口图标上停留 0.5 秒会查找**转盘拓展**：Chrome / Edge 窗口展开该浏览器的所有**标签页**（图标优先用网页 favicon，没有则浏览器默认图标）和一个可多层展开的「收藏夹」书签树；资源管理器窗口展开所有已打开的文件资源管理器窗口及任意多层子文件夹；QQ 音乐窗口展开播放控制。拖到某一项上松开即执行。窗口多时用**滚轮 / PageUp / PageDown 翻页，翻页只切换第二层，第一层的常用项保持不变**；中心不显示圆形图标，两层间距更紧凑。
-- **灰幕背景特效（可扩展）**：默认「深空渐变」，内置 8 种静态/动态特效——经典灰幕、深空渐变、极光流彩、星尘夜空、水波涟漪、透视网格、静谧夜雨、流光光斑；在托盘右键「打开控制面板…」→「外观与灰幕」页随时切换。另附 4 个**可直接安装的插件示例**：星云幻境（`example-nebula`）、仲夏流萤（`example-fireflies`）、深海潮汐（`example-tides`）、星轨仪（`example-orrery`），源码在 `examples\effects\`，运行 `examples\effects\build.ps1` 即可编译安装。想要自己的特效：实现 `DesktopTurntable.BackdropEffect` 编译成 DLL 放进 `%LOCALAPPDATA%\DesktopTurntable\effects`，在「外观与灰幕」页点「重新加载特效」即可（完整指南见 [`examples/effects/README.md`](examples/effects/README.md)）。
-- **控制面板**：托盘右键「打开控制面板…」（或双击托盘图标）。独立的现代风窗口，左侧导航分为**概览 / 转盘空间 / 外观与灰幕 / 插件管理 / 自定义图标 / 使用说明**：概览集中开关长按转盘、开机自启动、隐藏快捷方式小箭头并一键切换灰幕特效；转盘空间页可添加/拖入文件夹或应用、添加网址、调整常用项顺序，点「编辑」可自定义常用项名称与 SVG 图标或从图标库选择，并可为网址选择系统默认浏览器或指定的浏览器程序；外观与灰幕页可预览并切换全部背景特效与查看特效插件；插件管理页按插件文件分组展示已识别的转盘拓展和灰幕特效插件，每张卡片都可通过开关启用/停用，并可点「删除」移除插件文件，页面同时提供重新加载和打开插件文件夹；自定义图标页集中展示 SVG 图标仓库与桌面自定义图标，支持导入 SVG、打开图标文件夹、把图标绑定到任意文件/快捷方式/文件夹或删除图标（两类卡片均可操作；使用中的仓库图标会先确认是否解除常用项引用，删除桌面自定义图标会恢复桌面默认图标），附阿里巴巴图标库入口与三步绑定教程；使用说明页以图文卡片讲解三步上手、多层文件夹、翻页、转盘空间、外观与插件等玩法，底部四个「快速设置」卡片可点击直达对应页面。控制面板是全部设置的统一入口，修改立即生效。
+- **灰幕背景特效（可扩展）**：默认「深空渐变」，内置 8 种静态/动态特效——经典灰幕、深空渐变、极光流彩、星尘夜空、水波涟漪、透视网格、静谧夜雨、流光光斑；在托盘右键「打开控制面板…」→「外观与灰幕」页随时切换。另附 4 个**可直接安装的插件示例**：星云幻境、仲夏流萤、深海潮汐、**太阳系仪**（五个行星、中央发光恒星、渐隐轨道与刻度环的实时动画），优化了动态绘制时的画笔/渐变复用、帧间零分配与缓存，避免给桌面和内存带来负担。源码在 `examples\effects\`，运行 `examples\effects\build.ps1` 即可编译安装，控制面板「更新与下载」里也能从 GitHub 商店一键安装。想要自己的特效：实现 `DesktopTurntable.BackdropEffect` 编译成 DLL 放进 `%LOCALAPPDATA%\DesktopTurntable\effects`，在「外观与灰幕」页点「重新加载特效」即可（完整指南见 [`docs/effects-guide.md`](docs/effects-guide.md)，含 API 契约、最小模板、生命周期、性能优化、调试、FAQ 与上架商店流程）。
+- **控制面板**：托盘右键「打开控制面板…」（或双击托盘图标）。独立的现代风窗口，左侧导航分为**概览 / 转盘空间 / 外观与灰幕 / 插件管理 / 自定义图标 / 更新与下载 / 使用说明**：概览集中开关长按转盘、开机自启动、隐藏快捷方式小箭头并一键切换灰幕特效；转盘空间页可添加/拖入文件夹或应用、添加网址、调整常用项顺序，点「编辑」可自定义常用项名称与 SVG 图标或从图标库选择，并可为网址选择系统默认浏览器或指定的浏览器程序；外观与灰幕页可预览并切换全部背景特效与查看特效插件；插件管理页按插件文件分组展示已识别的转盘拓展和灰幕特效插件，每张卡片都可通过开关启用/停用，并可点「删除」移除插件文件，页面同时提供重新加载和打开插件文件夹；自定义图标页集中展示 SVG 图标仓库与桌面自定义图标，支持导入 SVG、打开图标文件夹、把图标绑定到任意文件/快捷方式/文件夹或删除图标（两类卡片均可操作；使用中的仓库图标会先确认是否解除常用项引用，删除桌面自定义图标会恢复桌面默认图标），附阿里巴巴图标库入口与三步绑定教程；使用说明页以图文卡片讲解三步上手、多层文件夹、翻页、转盘空间、外观与插件等玩法，底部四个「快速设置」卡片可点击直达对应页面。控制面板是全部设置的统一入口，修改立即生效。
+- **版本更新与插件商店**：控制面板「更新与下载」页（v1.5.0 起）显示当前版本与 GitHub 最新正式版，手动「检查更新」后可用「下载并安装」获取新版，下载会校验 SHA-256，确认后自动退出、替换并重启完成更新（升级失败可打开 Releases 手动下载）。默认开启**启动时静默检查应用更新**，默认关闭**发现新版后自动下载并安装**，两个开关可随时在页面修改；应用更新只针对主程序，与拓展/特效插件版本互不绑定。页面下方的 **GitHub 插件与特效商店**从仓库 [marketplace/catalog.json](marketplace/catalog.json) 自动拉取插件列表，勾选后点「安装所选」即可一键下载并校验 SHA-256 安装到对应插件目录，随后自动重新加载；也支持重新拉取与打开插件目录。具体发行包、校验文件与目录维护方式见 [docs/marketplace.md](docs/marketplace.md)。
+
+![更新与下载页面：版本卡片、更新开关与 GitHub 插件和特效商店](docs/screenshots/update-center.png)
 - **隐藏快捷方式小箭头**：在控制面板「概览」或「外观与灰幕」开启后，桌面、开始菜单和转盘内的快捷方式左下角小箭头都会隐藏；关闭即恢复系统原来的样式。切换时会短暂重启资源管理器以刷新图标（已打开的文件窗口会被关闭）；隐藏期间若自动重启失败，面板会提示手动重启资源管理器或注销后生效。
-- **丝滑简约**：灰幕约 0.26 秒淡入（逐渐变暗），退出时整个覆盖层约 0.26 秒淡出（逐渐变亮回桌面）；项目从文件夹图标中心由内环到外环依次扩散到位（约 0.32 秒缓出）；背景静态层只绘制缓存一次并通过 GDI 快速贴图，动态特效使用 GDI 合成（实测静态背景重绘约 8ms/帧、动态特效约 15–30ms/帧），仅在转盘展开时约 30 fps 播放；灰幕与转盘始终保持最顶层并每 0.4 秒重申一次置顶。
-- **极轻量**：单文件 exe 约 **365 KB**，只依赖系统自带的 .NET Framework 4.8；空闲常驻内存约 **34 MB**，转盘只在按住期间显示，退出或退回上一层即释放相应图标位图与背景缓存。
-- **安全克制**：不安装驱动、不需要管理员权限、不联网、不上传数据；读取或启动失败只写本地日志并气泡提示，不崩溃。
+- **丝滑简约**：灰幕约 0.26 秒淡入（逐渐变暗），退出时整个覆盖层约 0.26 秒淡出（逐渐变亮回桌面）；项目从文件夹图标中心由内环到外环依次扩散到位（约 0.32 秒缓出）；背景静态层只绘制缓存一次并通过 GDI 快速贴图，动态特效使用 GDI 合成，仅在转盘展开时约 30 fps 播放；灰幕与转盘始终保持最顶层并每 0.4 秒重申一次置顶。动态特效热路径复用画笔/画刷与渐变、避免逐帧分配大对象；按当前显示器边界绘制，避免额外创建整屏离屏位图。
+- **极轻量**：单文件 exe 约 **400 KB**，只依赖系统自带的 .NET Framework 4.8；空闲常驻内存约 **34 MB**，转盘只在按住期间显示，退出或退回上一层即释放相应图标位图与背景缓存。
+- **安全克制**：不安装驱动、不需要管理员权限。应用默认会在启动时静默访问 GitHub Releases 检查新版本（可在「更新与下载」关闭），也只在打开商店或点击更新/浏览器链接时联网；不启用 Token 或上传任何遥测数据。插件下载后校验 SHA-256、不自动执行 DLL，请只安装可信仓库内容；读取或启动失败只写本地日志并气泡提示，不崩溃。
 
 ## 🎛️ 控制面板
 
@@ -285,16 +288,16 @@ $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 
 **随仓库附带的 4 个示例特效插件**（效果预览为桌面转盘真实渲染器绘制的合成图）：
 
-![四个示例特效插件预览：左上星云幻境、右上仲夏流萤、左下深海潮汐、右下星轨仪](docs/screenshots/example-effects.png)
+![四个示例特效插件预览：左上星云幻境、右上仲夏流萤、左下深海潮汐、右下太阳系仪](docs/screenshots/example-effects.png)
 
 | 插件 Id | 名称 | 类型 | 效果 |
 | --- | --- | --- | --- |
 | `example-nebula` | 星云幻境 | 动态 | 紫、蓝、玫红与暖金光雾缓慢漂移，星点轻轻闪烁 |
 | `example-fireflies` | 仲夏流萤 | 动态 | 青黑夜色中数十只暖金、青绿萤火虫游走，明灭呼吸 |
 | `example-tides` | 深海潮汐 | 动态 | 月夜海面多层波浪起伏，月光倒影与潮水碎光缓缓流动 |
-| `example-orrery` | 星轨仪 | 动态 | 深空里的五颗行星沿各自轨道公转，带渐隐星轨与刻度环 |
+| `example-orrery` | 太阳系仪 | 动态 | 五颗渐变行星沿各自轨道公转，带发光尾迹、渐隐轨道、刻度环与三层扫掠校准弧 |
 
-四份源码都在 [`examples/effects/`](examples/effects/)，每个文件就是一个独立可编译的插件，既是现成特效也是编写教程；完整说明见 [`examples/effects/README.md`](examples/effects/README.md)。在仓库根目录构建并安装全部示例：
+四份源码都在 [`examples/effects/`](examples/effects/)，每个文件就是一个独立可编译的插件，既是现成特效也是编写教程；完整说明见 **[灰幕特效插件制作指南](docs/effects-guide.md)**（含从零模板、API 契约、性能技巧、排查 FAQ、发布与商店上架）。在仓库根目录构建并安装全部示例：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\examples\effects\build.ps1
@@ -391,11 +394,13 @@ DesktopTurntable/
 ├─ assets/app.ico               应用图标
 ├─ tools/make-icon.ps1          图标生成脚本
 ├─ tools/DemoGifFrames.cs       README 动图帧：用真实转盘渲染器与合成夹具生成转盘/空间/特效帧
-├─ tools/RenderPanelFrames.ps1  控制面板六页离屏捕获（支持隔离演示目录、SpacePins.OverrideFile 与 CustomIcons.RootOverride）
+├─ tools/RenderPanelFrames.ps1  控制面板七页离屏捕获（支持隔离演示目录、SpacePins.OverrideFile 与 CustomIcons.RootOverride）
 ├─ tools/render_readme_gifs.py  README 动图合成：加转场、量化调色板并输出优化 GIF（Python 3 + Pillow）
 ├─ docs/screenshots/            README 静态截图
 ├─ docs/gifs/                   README 动图（900×562 循环 GIF）
 ├─ docs/expansions.md          转盘拓展（Wheel Expansion）开发文档
+├─ docs/marketplace.md         主程序自动更新与 GitHub 插件商店维护说明
+├─ docs/effects-guide.md       灰幕特效插件制作指南（API、模板、优化、调试、FAQ、商店）
 ├─ src/
 │  ├─ Program.cs                入口（含 --change-icon 模式）、单实例互斥、异常兜底、右键菜单注册
 │  ├─ TrayContext.cs            托盘图标与菜单（打开控制面板 / 开机自启动 / 转盘空间 / 退出）、气泡提示
@@ -414,6 +419,8 @@ DesktopTurntable/
 │  ├─ ControlPanelForm.cs       控制面板窗口：六个页面、交互逻辑、即时生效设置
 │  ├─ PanelUi.cs                控制面板自绘控件：开关、卡片、侧栏、特效/插件/常用项列表等
 │  ├─ IconRepositoryPage.cs     控制面板「自定义图标」页：统计头、图标仓库网格、导入、绑定/删除、三步教程
+│  ├─ UpdateHubPage.cs          控制面板「更新与下载」页：检查/下载更新、更新设置、商店勾选安装
+│  ├─ AppUpdate.cs              版本语义比较、GitHub Releases 查询、SHA-256 校验、更新助手与商店目录解析
 │  ├─ HelpPage.cs               控制面板「使用说明」页：上手步骤、核心玩法、快速设置入口与细节提示
 │  ├─ SpaceDialog.cs            旧版「转盘空间常用项…」编辑窗口（当前未使用，控制面板已取代其界面）
 │  ├─ SvgRenderer.cs            纯 C# 轻量 SVG 光栅化器
@@ -426,7 +433,9 @@ DesktopTurntable/
 │  ├─ AppLog.cs / AppSettings.cs 日志与注册表设置
 │  └─ app.manifest              PerMonitorV2 DPI 感知、Win10/11 兼容标记
 ├─ examples/MyBackdropEffect.cs 最小特效插件示例（不参与构建）
-├─ examples/effects/            四个可直接编译的示例特效（星云幻境 / 仲夏流萤 / 深海潮汐 / 星轨仪）、build.ps1 与开发指南
+├─ examples/effects/            四个可直接编译的示例特效（星云幻境 / 仲夏流萤 / 深海潮汐 / 太阳系仪）、build.ps1 与开发指南
+├─ marketplace/catalog.json     GitHub 插件与特效商店目录（DLL + SHA-256 + 版本）
+├─ marketplace/effects/         商店内置的四个特效示例 DLL（与 examples/effects 源码对应）
 ├─ examples/MyExpansion.cs      转盘拓展插件示例（资源管理器窗口 → 磁盘列表，不参与构建）
 ├─ examples/QqMusicExpansion.cs  QQ 音乐窗口 → 播放控制（5 个 SVG 按钮 + 歌词开关）
 ├─ examples/BrowserExpansionCommon.cs  浏览器插件共用：书签解析、favicon、ExpandItem 子层
@@ -518,7 +527,7 @@ $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 
 ## 🔒 隐私
 
-程序一般不联网、不上传任何数据（只有你主动点击「阿里巴巴图标库 ↗」时会交给浏览器访问该站点；四个示例特效也不联网）；除你主动选择上传的 SVG 或图片外不读取文件内容；只枚举项目名称/图标，读取 .url 的 IconFile 指向与文件夹快捷方式目标并按需启动；转盘空间会读取已打开窗口的标题与对应进程路径（仅用于显示图标、切换窗口，以及给转盘拓展提供 `ProcessName/ProcessPath/WindowTitle` 等上下文）；转盘空间的浏览器标签页通过 Windows UI Automation 读取打开的浏览器标签标题并在你选择时选中对应标签；仅在本机注册表保存「是否启用」「开机自启」「灰幕背景特效」「空白处长按转盘空间」「隐藏快捷方式小箭头」等用户设置，小箭头隐藏的原值备份与临时透明图标保存在本地 `%LOCALAPPDATA%\DesktopTurntable\no-shortcut-arrow.ico`，以及当前用户下的「更改图标」和「固定到转盘」右键菜单；常用项路径/网址保存在本地 `%LOCALAPPDATA%\DesktopTurntable\space.txt`，常用项自定义显示名称与图标引用保存在同目录的 `space.txt.meta`；自定义图标保存在本地 `%LOCALAPPDATA%\DesktopTurntable\icons`，其中可复用的 SVG 图标仓库在 `icons\library`（同名索引 `names.tsv`）；特效插件从 `%LOCALAPPDATA%\DesktopTurntable\effects` 的 DLL 加载，转盘拓展插件从 `%LOCALAPPDATA%\DesktopTurntable\expansions` 的 DLL 加载（都仅在你主动放入并重载/下次进入转盘时）；仅在你点击「保存/恢复默认图标」或「自定义图标 → 绑定」时会改动对应文件夹的 `desktop.ini`（及只读属性）、对应 `.lnk` 的图标位置或 `.url` 的 `IconFile` / `IconIndex`；普通文件本身不会被修改，只会在你确认后创建桌面快捷方式；日志只写在 `%LOCALAPPDATA%\DesktopTurntable\log.txt`（设置环境变量 `DESKTOP_TURNTABLE_DEBUG=1` 时才会写入调试日志）。
+程序默认仅在启动时静默访问 GitHub Releases 检查主程序更新（可在「更新与下载」关闭），并在你打开「更新与下载」页时拉取 GitHub 上的插件目录；只有点击更新、安装所选插件或主动点击外部链接时才会下载对应文件或交给浏览器，不启用 Token、不上传遥测或个人信息，下载的 DLL 会做 SHA-256 校验。四个示例特效本身不联网；除你主动选择上传的 SVG 或图片外不读取文件内容；只枚举项目名称/图标，读取 .url 的 IconFile 指向与文件夹快捷方式目标并按需启动；转盘空间会读取已打开窗口的标题与对应进程路径（仅用于显示图标、切换窗口，以及给转盘拓展提供 `ProcessName/ProcessPath/WindowTitle` 等上下文）；转盘空间的浏览器标签页通过 Windows UI Automation 读取打开的浏览器标签标题并在你选择时选中对应标签；仅在本机注册表保存「是否启用」「开机自启」「灰幕背景特效」「空白处长按转盘空间」「隐藏快捷方式小箭头」「启动时检查更新」「自动更新」等用户设置，小箭头隐藏的原值备份与临时透明图标保存在本地 `%LOCALAPPDATA%\DesktopTurntable\no-shortcut-arrow.ico`，以及当前用户下的「更改图标」和「固定到转盘」右键菜单；常用项路径/网址保存在本地 `%LOCALAPPDATA%\DesktopTurntable\space.txt`，常用项自定义显示名称与图标引用保存在同目录的 `space.txt.meta`；自定义图标保存在本地 `%LOCALAPPDATA%\DesktopTurntable\icons`，其中可复用的 SVG 图标仓库在 `icons\library`（同名索引 `names.tsv`）；特效插件从 `%LOCALAPPDATA%\DesktopTurntable\effects` 的 DLL 加载，转盘拓展插件从 `%LOCALAPPDATA%\DesktopTurntable\expansions` 的 DLL 加载（都仅在你主动放入并重载/下次进入转盘时）；仅在你点击「保存/恢复默认图标」或「自定义图标 → 绑定」时会改动对应文件夹的 `desktop.ini`（及只读属性）、对应 `.lnk` 的图标位置或 `.url` 的 `IconFile` / `IconIndex`；普通文件本身不会被修改，只会在你确认后创建桌面快捷方式；日志只写在 `%LOCALAPPDATA%\DesktopTurntable\log.txt`（设置环境变量 `DESKTOP_TURNTABLE_DEBUG=1` 时才会写入调试日志）。
 
 > 隐私补充：网址常用项只有在你选中网址并松开左键时才交给系统默认浏览器或控制面板中指定的浏览器程序打开；程序本身不访问网络、不读取网页内容。指定的浏览器仅保存为本机注册表 `HKCU\Software\DesktopTurntable\PreferredBrowser`，可随时点「使用系统默认」清除。
 

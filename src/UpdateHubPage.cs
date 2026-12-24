@@ -341,6 +341,7 @@ namespace DesktopTurntable
                     try
                     {
                         last = MarketService.Install(selected[i]);
+                        if (!string.IsNullOrEmpty(last)) { error = selected[i].Name + "：" + last; break; }
                         ok++;
                     }
                     catch (Exception ex) { error = selected[i].Name + "：" + ex.Message; break; }

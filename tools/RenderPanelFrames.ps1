@@ -57,7 +57,7 @@ try {
     [System.Windows.Forms.Application]::DoEvents()
     Start-Sleep -Milliseconds 450
     $navigate = $type.GetMethod('Navigate', $flags)
-    $pages = @('overview', 'space', 'appearance', 'plugins', 'icons', 'help')
+    $pages = @('overview', 'space', 'appearance', 'plugins', 'icons', 'update', 'help')
     foreach ($page in $pages) {
         $navigate.Invoke($form, [object[]]@($page)) | Out-Null
         for ($i = 0; $i -lt 16; $i++) {
