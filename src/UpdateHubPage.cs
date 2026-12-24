@@ -20,8 +20,7 @@ namespace DesktopTurntable
         private readonly PillButton _releaseButton;
         private readonly SettingCard _startupCard;
         private readonly SettingCard _autoCard;
-        private readonly SectionLabel _manualTitle;
-        private readonly Label _manualHint;
+        private readonly SectionLabel _manualHint;
         private bool _checking;
         private bool _updating;
         private UpdateInfo _latest;
@@ -43,14 +42,7 @@ namespace DesktopTurntable
                 Color.FromArgb(37, 99, 235), Color.FromArgb(219, 234, 254));
             _autoCard = new SettingCard("发现新版后自动下载安装", "开启后自动下载、校验并重启安装；关闭则只提醒，由你手动确认。", GlyphKind.Download,
                 Color.FromArgb(13, 148, 136), Color.FromArgb(204, 251, 241));
-            _manualTitle = new SectionLabel("更多发布与帮助", "", false);
-            _manualHint = new Label();
-            _manualHint.AutoSize = false;
-            _manualHint.BackColor = PanelTheme.PageBg;
-            _manualHint.ForeColor = PanelTheme.TextMuted;
-            _manualHint.Font = PanelTheme.GetFont(11.5f);
-            _manualHint.TextAlign = ContentAlignment.TopLeft;
-            _manualHint.Text = "GitHub Releases 发布完整的程序安装包、版本说明和 SHA-256 校验文件。\r\n插件与特效的安装、更新请前往「插件商店」；制作灰幕特效请阅读仓库 examples\\effects\\README.md，制作转盘空间扩展请阅读 docs\\expansions.md。";
+            _manualHint = new SectionLabel("发行包来自官方 GitHub Releases，附带 SHA-256 校验。插件与特效请到「插件商店」获取。", "", true);
 
             Controls.Add(_status);
             Controls.Add(_checkButton);
@@ -58,7 +50,6 @@ namespace DesktopTurntable
             Controls.Add(_releaseButton);
             Controls.Add(_startupCard);
             Controls.Add(_autoCard);
-            Controls.Add(_manualTitle);
             Controls.Add(_manualHint);
 
             _checkButton.Click += delegate { StartCheck(false); };
@@ -81,6 +72,12 @@ namespace DesktopTurntable
             _startupCard.Toggle.Checked = AppSettings.IsCheckUpdatesOnStartup();
             _autoCard.Toggle.Checked = AppSettings.IsAutoUpdate();
             UpdateButtons();
+            Arrage();
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
             Arrage();
         }
 
@@ -229,22 +226,21 @@ namespace DesktopTurntable
             if (_status == null) return;
             float s = PanelTheme.UiScale;
             float W = Width / s;
-            int margin = 24, top = 22;
+            int margin = 24, top = 20;
             int cw = Math.Max(200, (int)Math.Round(W) - margin * 2);
-            _status.SetBounds(P(margin), P(top), P(cw), P(134));
-            int rowY = top + 134 + 14;
-            _checkButton.SetBounds(P(margin), P(rowY), P(116), P(36));
-            _updateButton.SetBounds(P(margin + 128), P(rowY), P(190), P(36));
-            _releaseButton.SetBounds(P(margin + 330), P(rowY), P(138), P(36));
-            int cardsY = rowY + 36 + 18;
+            const int statusH = 134, buttonH = 36;
+            _status.SetBounds(P(margin), P(top), P(cw), P(statusH));
+            int rowY = top + statusH + 14;
+            _checkButton.SetBounds(P(margin), P(rowY), P(118), P(buttonH));
+            _updateButton.SetBounds(P(margin + 118 + 10), P(rowY), P(160), P(buttonH));
+            _releaseButton.SetBounds(P(margin + 118 + 10 + 160 + 10), P(rowY), P(138), P(buttonH));
+            int cardsY = rowY + buttonH + 18;
             int half = (cw - 16) / 2;
-            _startupCard.SetBounds(P(margin), P(cardsY), P(half), P(94));
-            _autoCard.SetBounds(P(margin + half + 16), P(cardsY), P(half), P(94));
-            int y = cardsY + 94 + 24;
-            _manualTitle.SetBounds(P(margin), P(y), P(cw), P(30));
-            y += 36;
-            _manualHint.SetBounds(P(margin), P(y), P(cw), P(56));
-            y += 72;
+            _startupCard.SetBounds(P(margin), P(cardsY), P(half), P(96));
+            _autoCard.SetBounds(P(margin + half + 16), P(cardsY), P(half), P(96));
+            int y = cardsY + 96 + 22;
+            _manualHint.SetBounds(P(margin), P(y), P(cw), P(24));
+            y += 24 + 18;
             AutoScrollMinSize = new Size(0, P(y));
         }
 
@@ -266,25 +262,34 @@ namespace DesktopTurntable
 
         public UpdateStatusCard()
         {
-            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
-            BackColor = Color.Transparent;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            BackColor = PanelTheme.PageBg;
         }
 
-        protected override void OnPaintBackground(PaintEventArgs e) { }
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            // An opaque page-colored surface keeps the rounded corners clean at every DPI scale.
+            e.Graphics.Clear(Parent != null ? Parent.BackColor : PanelTheme.PageBg);
+        }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
             PanelTheme.SetQuality(g);
-            g.ScaleTransform(PanelTheme.UiScale, PanelTheme.UiScale);
             float w = Width / PanelTheme.UiScale, h = Height / PanelTheme.UiScale;
             RectangleF card = new RectangleF(0.5f, 0.5f, w - 1f, h - 1f);
             PanelTheme.FillRound(g, card, 16f, PanelTheme.Card);
             PanelTheme.DrawRound(g, card, 16f, PanelTheme.Border, 1f);
 
-            // Current version caption, top-left.
-            PanelTheme.DrawText(g, "当前版本  v" + AppVersion.Current, PanelTheme.GetFont(12f, FontStyle.Bold), PanelTheme.TextSecondary,
-                24f, 16f, w - 160f, 20f, StringAlignment.Near, StringAlignment.Center);
+            // Current version chip and caption, top-left.
+            string version = "v" + AppVersion.Current;
+            Font versionFont = PanelTheme.GetFont(11.5f, FontStyle.Bold);
+            float vw = g.MeasureString(version, versionFont).Width + 20f;
+            RectangleF vr = new RectangleF(24f, 17f, vw, 24f);
+            PanelTheme.FillRound(g, vr, 12f, PanelTheme.AccentSoft);
+            PanelTheme.DrawText(g, version, versionFont, PanelTheme.Accent, vr.X, vr.Y, vr.Width, vr.Height, StringAlignment.Center, StringAlignment.Center);
+            PanelTheme.DrawText(g, "当前版本", PanelTheme.GetFont(12f), PanelTheme.TextSecondary,
+                vr.Right + 10f, 17f, 70f, 24f, StringAlignment.Near, StringAlignment.Center);
 
             // Plain status pill, top-right.
             string badge = Busy ? "检查中…" : (HasUpdate ? "可更新" : (UpToDate ? "已是最新" : (Failed ? "检查失败" : "未检查")));
@@ -295,15 +300,15 @@ namespace DesktopTurntable
             else { badgeText = PanelTheme.TextSecondary; badgeBg = Color.FromArgb(241, 245, 249); }
             Font badgeFont = PanelTheme.GetFont(11f, FontStyle.Bold);
             float bw = g.MeasureString(badge, badgeFont).Width + 24f;
-            RectangleF br = new RectangleF(w - bw - 22f, 14f, bw, 24f);
+            RectangleF br = new RectangleF(w - bw - 22f, 17f, bw, 24f);
             PanelTheme.FillRound(g, br, 12f, badgeBg);
             PanelTheme.DrawText(g, badge, badgeFont, badgeText, br.X, br.Y, br.Width, br.Height, StringAlignment.Center, StringAlignment.Center);
 
             // Headline and a short explanation.
             PanelTheme.DrawText(g, Headline, PanelTheme.GetFont(20f, FontStyle.Bold), PanelTheme.TextPrimary,
-                24f, 46f, w - 48f, 30f, StringAlignment.Near, StringAlignment.Center, false, true);
+                24f, 48f, w - 48f, 30f, StringAlignment.Near, StringAlignment.Center, false, true);
             PanelTheme.DrawText(g, Detail, PanelTheme.GetFont(12f), PanelTheme.TextSecondary,
-                24f, 80f, w - 48f, 44f, StringAlignment.Near, StringAlignment.Near, true, true);
+                24f, 82f, w - 48f, 42f, StringAlignment.Near, StringAlignment.Near, true, true);
         }
     }
 }

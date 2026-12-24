@@ -21,7 +21,7 @@ namespace DesktopTurntable
 
         private readonly PillButton _installButton;
         private readonly PillButton _reloadButton;
-        private readonly Label _hint;
+        private readonly SectionLabel _hint;
         private readonly SectionLabel _effectCaption;
         private readonly SectionLabel _expCaption;
         private readonly List<MarketItemCard> _effectCards = new List<MarketItemCard>();
@@ -43,14 +43,8 @@ namespace DesktopTurntable
 
             _installButton = new PillButton("安装所选", PillButtonStyle.Primary);
             _reloadButton = new PillButton("重新拉取", PillButtonStyle.Secondary);
-            _hint = new Label();
-            _hint.AutoSize = false;
-            _hint.AutoEllipsis = true;
-            _hint.BackColor = PanelTheme.PageBg;
-            _hint.ForeColor = PanelTheme.TextMuted;
-            _hint.Font = PanelTheme.GetFont(11.5f);
-            _hint.TextAlign = ContentAlignment.MiddleLeft;
-            _hint.Text = _message;
+            _hint = new SectionLabel(_message, "", true);
+            _hint.HintAlignment = StringAlignment.Near;
             _effectCaption = new SectionLabel("灰幕特效插件", "", false);
             _expCaption = new SectionLabel("转盘拓展插件", "", false);
 
@@ -203,7 +197,7 @@ namespace DesktopTurntable
             if (_loading || _installing) return;
             _loading = true;
             _message = "正在从 GitHub 拉取插件商店目录…";
-            _hint.Text = _message;
+            ShowMessage();
             UpdateButtons();
             ThreadPool.QueueUserWorkItem(delegate
             {
@@ -224,10 +218,10 @@ namespace DesktopTurntable
                         _items = items ?? new List<MarketItem>();
                         _message = _items.Count == 0
                             ? "插件商店目录暂时为空。"
-                            : "共 " + _items.Count + " 个插件与特效 · 来自 GitHub 插件商店 · SHA-256 校验 · 重名插件不下载";
+                            : "共 " + _items.Count + " 个插件与特效 · SHA-256 校验 · 重名插件不下载";
                         _signature = "";
                     }
-                    _hint.Text = _message;
+                    ShowMessage();
                     RefreshCards();
                 });
             });
@@ -244,7 +238,7 @@ namespace DesktopTurntable
             if (selected.Count == 0) return;
             _installing = true;
             _message = "正在下载并校验 " + selected.Count + " 个插件，请稍候…";
-            _hint.Text = _message;
+            ShowMessage();
             UpdateButtons();
             ThreadPool.QueueUserWorkItem(delegate
             {
@@ -286,11 +280,17 @@ namespace DesktopTurntable
                     if (upToDate > 0) msg += " " + upToDate + " 个已是最新，无需重复下载。";
                     if (error != null) msg += " 失败：" + error;
                     _message = msg;
-                    _hint.Text = _message;
+                    ShowMessage();
                     if (_notify != null) _notify(error == null ? msg : "安装未全部成功：" + msg, error == null);
                     UpdateButtons();
                 });
             });
+        }
+
+        private void ShowMessage()
+        {
+            _hint.Title = _message;
+            _hint.Invalidate();
         }
 
         private void ArrangeAll()
@@ -298,18 +298,18 @@ namespace DesktopTurntable
             if (_effectCaption == null) return;
             int x = PanelTheme.P(24);
             int w = Math.Max(PanelTheme.P(200), ClientSize.Width - PanelTheme.P(48));
-            int top = PanelTheme.P(2);
-            int buttonH = PanelTheme.P(32);
-            int reloadW = PanelTheme.P(104), installW = PanelTheme.P(112);
-            _reloadButton.SetBounds(x + w - reloadW, top - PanelTheme.P(4), reloadW, buttonH);
-            _installButton.SetBounds(_reloadButton.Left - PanelTheme.P(8) - installW, top - PanelTheme.P(4), installW, buttonH);
-            int hintW = Math.Max(PanelTheme.P(120), w - reloadW - installW - PanelTheme.P(24));
+            int top = PanelTheme.P(8);
+            int buttonH = PanelTheme.P(34);
+            int reloadW = PanelTheme.P(108), installW = PanelTheme.P(116);
+            _reloadButton.SetBounds(x + w - reloadW, top, reloadW, buttonH);
+            _installButton.SetBounds(_reloadButton.Left - PanelTheme.P(8) - installW, top, installW, buttonH);
+            int hintW = Math.Max(PanelTheme.P(120), w - reloadW - installW - PanelTheme.P(28));
             _hint.SetBounds(x, top, hintW, buttonH);
 
-            int captionH = PanelTheme.P(20);
-            int cardH = PanelTheme.P(50);
-            int gap = PanelTheme.P(5);
-            int y = top + buttonH + PanelTheme.P(8);
+            int captionH = PanelTheme.P(24);
+            int cardH = PanelTheme.P(62);
+            int gap = PanelTheme.P(8);
+            int y = top + buttonH + PanelTheme.P(10);
             _effectCaption.SetBounds(x, y, w, captionH);
             int effectTop = y + captionH + PanelTheme.P(4);
             for (int i = 0; i < _effectCards.Count; i++)
@@ -319,15 +319,15 @@ namespace DesktopTurntable
             int expTop = y + captionH + PanelTheme.P(4);
             for (int i = 0; i < _expCards.Count; i++)
                 _expCards[i].SetBounds(x, expTop + i * (cardH + gap), w, cardH);
-            int bottom = expTop + _expCards.Count * (cardH + gap) + PanelTheme.P(16);
+            int bottom = expTop + _expCards.Count * (cardH + gap) + PanelTheme.P(8);
             AutoScrollMinSize = new Size(0, bottom);
         }
     }
 
     /// <summary>
-    /// Compact selectable row in the Plugin Store: 50px tall, a single checkbox, one title line with
-    /// a small description underneath and a state pill on the right. Duplicate-name rows are greyed
-    /// out and cannot be selected.
+    /// Clean selectable row in the Plugin Store: one checkbox, a title with a small description
+    /// underneath and a state pill on the right. Duplicate-name rows are greyed out and cannot be
+    /// selected. Drawing happens in logical pixels after PanelTheme.SetQuality applies the UI scale.
     /// </summary>
     internal sealed class MarketItemCard : Control
     {
@@ -360,22 +360,23 @@ namespace DesktopTurntable
         {
             Graphics g = e.Graphics;
             PanelTheme.SetQuality(g);
-            g.ScaleTransform(PanelTheme.UiScale, PanelTheme.UiScale);
             float w = Width / PanelTheme.UiScale, h = Height / PanelTheme.UiScale;
             RectangleF card = new RectangleF(0.5f, 0.5f, w - 1f, h - 1f);
             Color border = _selected ? PanelTheme.Accent : (_hover && !Conflict ? PanelTheme.BorderStrong : PanelTheme.Border);
-            PanelTheme.FillRound(g, card, 12f, _selected ? Color.FromArgb(239, 246, 255) : (Conflict ? Color.FromArgb(250, 250, 250) : Color.White));
+            Color fill = _selected ? PanelTheme.AccentSoft : (Conflict || _hover ? Color.FromArgb(248, 250, 252) : Color.White);
+            PanelTheme.FillRound(g, card, 12f, fill);
             PanelTheme.DrawRound(g, card, 12f, border, _selected ? 1.6f : 1f);
 
             // Checkbox.
-            RectangleF box = new RectangleF(16f, (h - 18f) / 2f, 18f, 18f);
+            float boxSize = 19f;
+            RectangleF box = new RectangleF(18f, (h - boxSize) / 2f, boxSize, boxSize);
             if (_selected)
             {
                 PanelTheme.FillRound(g, box, 5f, PanelTheme.Accent);
                 using (Pen check = new Pen(Color.White, 1.8f))
                 {
                     check.StartCap = LineCap.Round; check.EndCap = LineCap.Round; check.LineJoin = LineJoin.Round;
-                    g.DrawLines(check, new PointF[] { new PointF(box.X + 4f, box.Y + 9f), new PointF(box.X + 7.5f, box.Y + 12.5f), new PointF(box.X + 14f, box.Y + 5.5f) });
+                    g.DrawLines(check, new PointF[] { new PointF(box.X + 4.2f, box.Y + 9.6f), new PointF(box.X + 8f, box.Y + 13.4f), new PointF(box.X + 14.8f, box.Y + 5.8f) });
                 }
             }
             else if (Conflict)
@@ -383,7 +384,7 @@ namespace DesktopTurntable
                 PanelTheme.FillRound(g, box, 5f, Color.FromArgb(241, 245, 249));
                 PanelTheme.DrawRound(g, box, 5f, Color.FromArgb(203, 213, 225), 1.4f);
                 using (Pen dash = new Pen(Color.FromArgb(148, 163, 184), 1.5f))
-                    g.DrawLine(dash, box.X + 5f, box.Y + 9f, box.X + 13f, box.Y + 9f);
+                    g.DrawLine(dash, box.X + 5.2f, box.Y + 9.5f, box.X + 13.8f, box.Y + 9.5f);
             }
             else PanelTheme.DrawRound(g, box, 5f, Color.FromArgb(148, 163, 184), 1.4f);
 
@@ -395,21 +396,23 @@ namespace DesktopTurntable
             else if (UpdateAvailable) { state = "可更新"; stateColor = Color.FromArgb(180, 83, 9); stateBg = Color.FromArgb(254, 243, 199); }
             else if (Installed) { state = "已安装"; stateColor = Color.FromArgb(4, 120, 87); stateBg = Color.FromArgb(209, 250, 229); }
             else { state = "未安装"; stateColor = PanelTheme.TextMuted; stateBg = Color.FromArgb(241, 245, 249); }
-            float sw = Conflict ? 96f : 70f;
-            RectangleF sr = new RectangleF(w - sw - 16f, (h - 22f) / 2f, sw, 22f);
-            PanelTheme.FillRound(g, sr, 8f, stateBg);
-            PanelTheme.DrawText(g, state, PanelTheme.GetFont(10f, FontStyle.Bold), stateColor, sr.X, sr.Y, sr.Width, sr.Height, StringAlignment.Center, StringAlignment.Center);
+            Font stateFont = PanelTheme.GetFont(10.5f, FontStyle.Bold);
+            float sw = g.MeasureString(state, stateFont).Width + 20f;
+            RectangleF sr = new RectangleF(w - sw - 18f, (h - 24f) / 2f, sw, 24f);
+            PanelTheme.FillRound(g, sr, 12f, stateBg);
+            PanelTheme.DrawText(g, state, stateFont, stateColor, sr.X, sr.Y, sr.Width, sr.Height, StringAlignment.Center, StringAlignment.Center);
 
             // Title and description.
-            float titleX = 42f;
-            float textW = Math.Max(60f, sr.X - titleX - 14f);
+            float titleX = 49f;
+            float textW = Math.Max(60f, sr.X - titleX - 16f);
             Color titleColor = Conflict ? PanelTheme.TextMuted : PanelTheme.TextPrimary;
-            PanelTheme.DrawText(g, Item.Name, PanelTheme.GetFont(12.5f, FontStyle.Bold), titleColor, titleX, 5f, textW, 20f, StringAlignment.Near, StringAlignment.Center, false, true);
+            float titleY = h / 2f - 20f;
+            PanelTheme.DrawText(g, Item.Name, PanelTheme.GetFont(14f, FontStyle.Bold), titleColor, titleX, titleY, textW, 20f, StringAlignment.Near, StringAlignment.Center, false, true);
             string sub = Item.Description;
             if (Conflict) sub = Evaluation.Reason;
             else if (string.IsNullOrEmpty(sub)) sub = Item.Id + " · v" + Item.Version;
             else sub = "v" + Item.Version + " · " + sub;
-            PanelTheme.DrawText(g, sub, PanelTheme.GetFont(10.5f), PanelTheme.TextMuted, titleX, 25f, textW, 18f, StringAlignment.Near, StringAlignment.Center, false, true);
+            PanelTheme.DrawText(g, sub, PanelTheme.GetFont(11.5f), Conflict ? PanelTheme.TextMuted : PanelTheme.TextSecondary, titleX, titleY + 21f, textW, 18f, StringAlignment.Near, StringAlignment.Center, false, true);
         }
 
         private void Toggle()

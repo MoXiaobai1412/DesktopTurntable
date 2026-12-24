@@ -284,7 +284,7 @@ namespace DesktopTurntable
                     break;
                 case "store":
                     _header.Title = "插件商店";
-                    _header.Subtitle = "从 GitHub 获取灰幕特效插件与转盘拓展插件，分开展示；重名插件不会重复下载。";
+                    _header.Subtitle = "按需下载灰幕特效与转盘拓展插件，分开展示；重名插件不会重复下载。";
                     _storePage.RefreshState();
                     break;
                 case "icons":
@@ -294,7 +294,7 @@ namespace DesktopTurntable
                     break;
                 case "update":
                     _header.Title = "更新与下载";
-                    _header.Subtitle = "检查桌面转盘新版本，设置启动时检查与自动更新；插件和特效请到「插件商店」获取。";
+                    _header.Subtitle = "检查新版本并设置启动时检查与自动更新；插件与特效请到「插件商店」获取。";
                     _updatePage.RefreshState();
                     break;
                 case "help":
@@ -377,6 +377,7 @@ namespace DesktopTurntable
         public string Title;
         public string Trailing;
         public bool IsHint;
+        public StringAlignment HintAlignment = StringAlignment.Center;
 
         public SectionLabel(string title, string trailing, bool isHint)
         {
@@ -401,7 +402,7 @@ namespace DesktopTurntable
             float w = Width / s, h = Height / s;
             if (IsHint)
             {
-                PanelTheme.DrawText(g, Title, PanelTheme.GetFont(11.5f), PanelTheme.TextMuted, 0f, 0f, w, h, StringAlignment.Center, StringAlignment.Center);
+                PanelTheme.DrawText(g, Title, PanelTheme.GetFont(11.5f), PanelTheme.TextMuted, 0f, 0f, w, h, HintAlignment, StringAlignment.Center, false, true);
                 return;
             }
             PanelTheme.DrawText(g, Title, PanelTheme.GetFont(14.5f, FontStyle.Bold), PanelTheme.TextPrimary, 1f, 0f, w * 0.6f, h, StringAlignment.Near, StringAlignment.Center);
