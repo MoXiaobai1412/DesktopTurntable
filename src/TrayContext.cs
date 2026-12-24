@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Windows.Forms;
 
@@ -35,16 +35,10 @@ namespace DesktopTurntable
             _icon = LoadAppIcon();
             _menu = new ContextMenuStrip();
             _menu.ShowImageMargin = false;
-
-            ToolStripMenuItem panelItem = new ToolStripMenuItem("打开控制面板…");
-            panelItem.Font = new Font(panelItem.Font, FontStyle.Bold);
-            panelItem.Click += delegate { OpenControlPanel("overview"); };
-            _menu.Items.Add(panelItem);
-            _menu.Items.Add(new ToolStripSeparator());
-
-            ToolStripMenuItem exit = new ToolStripMenuItem("退出");
-            exit.Click += OnExit;
-            _menu.Items.Add(exit);
+            // Rebuild the very short menu right before every display. Rebuilding at open time
+            // guarantees that only these entries can ever be shown, even if Explorer holds on
+            // to an old tray icon or a previous menu instance while the app is being replaced.
+            _menu.Opening += delegate { BuildTrayMenu(); };
 
             _tray = new NotifyIcon();
             _tray.Icon = _icon;
@@ -55,6 +49,21 @@ namespace DesktopTurntable
 
             _tray.ShowBalloonTip(4000, "桌面转盘", "长按桌面文件夹 0.5 秒，拖动到图标上松开即可启动。", ToolTipIcon.Info);
             AppLog.Debug("Tray started, enabled=" + AppSettings.IsEnabled());
+        }
+
+        private void BuildTrayMenu()
+        {
+            for (int i = _menu.Items.Count - 1; i >= 0; i--) _menu.Items[i].Dispose();
+
+            ToolStripMenuItem panelItem = new ToolStripMenuItem("打开控制面板…");
+            panelItem.Font = new Font(panelItem.Font, FontStyle.Bold);
+            panelItem.Click += delegate { OpenControlPanel("overview"); };
+            _menu.Items.Add(panelItem);
+            _menu.Items.Add(new ToolStripSeparator());
+
+            ToolStripMenuItem exit = new ToolStripMenuItem("退出");
+            exit.Click += OnExit;
+            _menu.Items.Add(exit);
         }
 
         private static Icon LoadAppIcon()

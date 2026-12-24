@@ -366,7 +366,6 @@ namespace DesktopTurntable
         private readonly Action _refreshAll;
         private readonly Func<bool, bool> _applyArrows;
 
-        private readonly HeroBanner _hero;
         private readonly SectionLabel _settingsCaption;
         private readonly SectionLabel _spaceCaption;
         private readonly SectionLabel _footer;
@@ -385,7 +384,6 @@ namespace DesktopTurntable
             _applyArrows = applyArrows;
 
             BackColor = PanelTheme.PageBg;
-            _hero = new HeroBanner();
             _settingsCaption = new SectionLabel("常用设置", "修改后立即生效，无需重启", false);
             _wheelCard = new SettingCard("长按转盘", "在桌面文件夹上按住鼠标左键约 0.5 秒，展开转盘。", GlyphKind.Wheel,
                 PanelTheme.Accent, PanelTheme.AccentSoft);
@@ -401,7 +399,6 @@ namespace DesktopTurntable
             _pinsCard = new PinsPreviewCard();
             _footer = new SectionLabel("所有设置仅保存在本机 · 桌面转盘不联网，也不会移动或修改你的文件", "", true);
 
-            Controls.Add(_hero);
             Controls.Add(_settingsCaption);
             Controls.Add(_wheelCard);
             Controls.Add(_startupCard);
@@ -454,14 +451,15 @@ namespace DesktopTurntable
             List<string> pins = SpacePins.Load();
             _pinsCard.SetPins(pins);
             bool running = AppSettings.IsEnabled();
-            _hero.Stats = new string[]
+            string summary = (running ? "● 运行中" : "● 已暂停")
+                + " · 常用项 " + pins.Count + "/" + SpacePins.MaxPins
+                + " · 灰幕特效 " + BackdropEffectRegistry.All().Count + " 种"
+                + " · 拓展 " + WheelExpansionRegistry.All().Count + " 个";
+            if (!string.Equals(_settingsCaption.Trailing, summary, StringComparison.Ordinal))
             {
-                running ? "● 长按转盘运行中" : "● 长按转盘已暂停",
-                "已固定 " + pins.Count + "/" + SpacePins.MaxPins + " 个常用项",
-                "灰幕特效 " + BackdropEffectRegistry.All().Count + " 种",
-                "拓展 " + WheelExpansionRegistry.All().Count + " 个"
-            };
-            _hero.Invalidate();
+                _settingsCaption.Trailing = summary;
+                _settingsCaption.Invalidate();
+            }
         }
 
         protected override void OnResize(EventArgs e)
@@ -472,19 +470,18 @@ namespace DesktopTurntable
 
         private void Relayout()
         {
-            if (_hero == null) return;
+            if (_settingsCaption == null) return;
             int x = PanelTheme.P(24);
             int w = Math.Max(PanelTheme.P(200), Width - PanelTheme.P(48));
             int colW = (w - PanelTheme.P(16)) / 2;
-            _hero.SetBounds(x, 0, w, PanelTheme.P(126));
-            _settingsCaption.SetBounds(x, PanelTheme.P(132), w, PanelTheme.P(18));
-            _wheelCard.SetBounds(x, PanelTheme.P(154), colW, PanelTheme.P(88));
-            _startupCard.SetBounds(x + colW + PanelTheme.P(16), PanelTheme.P(154), w - colW - PanelTheme.P(16), PanelTheme.P(88));
-            _arrowsCard.SetBounds(x, PanelTheme.P(250), colW, PanelTheme.P(88));
-            _effectCard.SetBounds(x + colW + PanelTheme.P(16), PanelTheme.P(250), w - colW - PanelTheme.P(16), PanelTheme.P(88));
-            _spaceCaption.SetBounds(x, PanelTheme.P(344), w, PanelTheme.P(18));
-            _pinsCard.SetBounds(x, PanelTheme.P(366), w, PanelTheme.P(112));
-            _footer.SetBounds(x, PanelTheme.P(486), w, PanelTheme.P(18));
+            _settingsCaption.SetBounds(x, PanelTheme.P(4), w, PanelTheme.P(18));
+            _wheelCard.SetBounds(x, PanelTheme.P(30), colW, PanelTheme.P(112));
+            _startupCard.SetBounds(x + colW + PanelTheme.P(16), PanelTheme.P(30), w - colW - PanelTheme.P(16), PanelTheme.P(112));
+            _arrowsCard.SetBounds(x, PanelTheme.P(156), colW, PanelTheme.P(112));
+            _effectCard.SetBounds(x + colW + PanelTheme.P(16), PanelTheme.P(156), w - colW - PanelTheme.P(16), PanelTheme.P(112));
+            _spaceCaption.SetBounds(x, PanelTheme.P(290), w, PanelTheme.P(18));
+            _pinsCard.SetBounds(x, PanelTheme.P(316), w, PanelTheme.P(136));
+            _footer.SetBounds(x, PanelTheme.P(484), w, PanelTheme.P(18));
         }
     }
 
