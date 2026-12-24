@@ -43,6 +43,12 @@ namespace DesktopTurntable
             int GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszIconPath, int cch, out int piIcon);
             [PreserveSig]
             int SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string pszIconPath, int iIcon);
+            [PreserveSig]
+            int SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string pszPathRel, uint dwReserved);
+            [PreserveSig]
+            int Resolve(IntPtr hwnd, uint fFlags);
+            [PreserveSig]
+            int SetPath([MarshalAs(UnmanagedType.LPWStr)] string pszFile);
         }
 
         [ComImport]
@@ -85,6 +91,40 @@ namespace DesktopTurntable
             catch
             {
                 return "";
+            }
+            finally
+            {
+                try
+                {
+                    if (link != null) Marshal.FinalReleaseComObject(link);
+                }
+                catch { }
+            }
+        }
+
+        /// <summary>Creates a real Windows .lnk shortcut pointing at a file or directory.</summary>
+        public static bool CreateShortcut(string linkPath, string targetPath, out string error)
+        {
+            error = null;
+            object link = null;
+            try
+            {
+                Type type = Type.GetTypeFromCLSID(new Guid("00021401-0000-0000-C000-000000000046"));
+                if (type == null) { error = "无法创建 Windows 快捷方式对象。"; return false; }
+                link = Activator.CreateInstance(type);
+                IShellLinkW shellLink = (IShellLinkW)link;
+                int hr = shellLink.SetPath(targetPath);
+                if (hr != 0) { error = "无法设置快捷方式的目标路径。"; return false; }
+                string workDir = Directory.Exists(targetPath) ? targetPath : Path.GetDirectoryName(targetPath);
+                if (!string.IsNullOrEmpty(workDir)) shellLink.SetWorkingDirectory(workDir);
+                IPersistFile file = (IPersistFile)link;
+                if (file.Save(linkPath, true) != 0) { error = "无法写入快捷方式文件。"; return false; }
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = "创建快捷方式失败：" + ex.Message;
+                return false;
             }
             finally
             {

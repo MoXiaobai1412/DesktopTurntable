@@ -436,6 +436,8 @@ namespace DesktopTurntable
     {
         /// <summary>Official Alibaba vector icon library recommended for finding SVGs.</summary>
         public const string IconfontUrl = "https://www.iconfont.cn/";
+        // Test hook: lets automated tests redirect generated desktop shortcuts away from the real desktop.
+        internal static string TestDesktopOverride = null;
 
         /// <summary>Returns the configured pins whose icon override points at the given library id.</summary>
         public static List<string> PinsUsing(string iconId)
@@ -489,7 +491,9 @@ namespace DesktopTurntable
                 usage.TryGetValue(entry.Id, out used);
                 item.UsedCount = used;
                 item.Removable = true;
-                item.Subtitle = used > 0 ? "SVG 图标仓库 · 已绑定 " + used + " 个常用项" : "SVG 图标仓库 · 可绑定到任意常用项";
+                item.Subtitle = used > 0
+                    ? "SVG 图标库 · 已用于 " + used + " 个常用项"
+                    : "SVG 图标库 · 可绑定到任意文件";
                 items.Add(item);
             }
 
@@ -538,7 +542,7 @@ namespace DesktopTurntable
                         item.Kind = "desktop";
                         item.Id = id;
                         item.Name = mapped ? label : "桌面自定义图标 " + id.Substring(0, Math.Min(6, id.Length));
-                        item.Subtitle = mapped ? "桌面图标 · 已应用 · 可绑定或删除" : "桌面自定义图标 · 原始 SVG · 可绑定或删除";
+                        item.Subtitle = mapped ? "桌面自定义图标 · 已应用 · 可绑定" : "桌面自定义图标 · 可绑定任意文件";
                         item.SvgPath = files[i];
                         string source;
                         if (mapped && desktopSources.TryGetValue(Path.GetFullPath(files[i]), out source)) item.SourcePath = source;
@@ -590,6 +594,142 @@ namespace DesktopTurntable
             {
                 error = "读取桌面图标失败：" + ex.Message;
                 return null;
+            }
+        }
+
+        /// <summary>
+        /// True for targets whose icon can be changed in place: directories, .lnk shortcuts
+        /// (regardless of what they point at), and .url Internet shortcuts.
+        /// </summary>
+        public static bool CanApplyInPlace(string targetPath)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(targetPath)) return false;
+                string full = Path.GetFullPath(targetPath);
+                if (Directory.Exists(full)) return true;
+                if (!File.Exists(full)) return false;
+                string ext = Path.GetExtension(full);
+                return string.Equals(ext, ".lnk", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(ext, ".url", StringComparison.OrdinalIgnoreCase);
+            }
+            catch { return false; }
+        }
+
+        /// <summary>
+        /// Binds a repository SVG to a real file. Folders, .lnk and .url targets are changed
+        /// in place. Plain files (which Windows gives no per-file icon slot) can optionally
+        /// get a desktop shortcut pointing at them; that shortcut is the binding target.
+        /// </summary>
+        public static bool ApplyIconToTarget(IconRepositoryItem item, string targetPath, bool createDesktopShortcutForOtherFiles,
+            out string appliedPath, out bool createdShortcut, out string error)
+        {
+            appliedPath = null;
+            createdShortcut = false;
+            error = null;
+            if (item == null) { error = "找不到要绑定的图标。"; return false; }
+            string svg = null;
+            try
+            {
+                if (string.Equals(item.Kind, "library", StringComparison.OrdinalIgnoreCase)) svg = CustomIconLibrary.ReadSvg(item.Id);
+                else if (!string.IsNullOrEmpty(item.SvgPath) && File.Exists(item.SvgPath)) svg = File.ReadAllText(item.SvgPath, Encoding.UTF8);
+            }
+            catch (Exception ex) { error = "无法读取图标 SVG：" + ex.Message; return false; }
+            if (string.IsNullOrEmpty(svg)) { error = "这个图标对应的 SVG 文件已不存在，请刷新后重试。"; return false; }
+
+            string full;
+            try { full = Path.GetFullPath(targetPath); }
+            catch { error = "目标路径无效。"; return false; }
+            string applyTarget;
+            if (Directory.Exists(full))
+            {
+                applyTarget = full.TrimEnd('\\', '/');
+                if (applyTarget.Length == 2 && applyTarget[1] == ':') applyTarget += "\\";
+            }
+            else if (File.Exists(full))
+            {
+                string ext = Path.GetExtension(full);
+                bool direct = string.Equals(ext, ".lnk", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(ext, ".url", StringComparison.OrdinalIgnoreCase);
+                if (direct) applyTarget = full;
+                else
+                {
+                    if (!createDesktopShortcutForOtherFiles)
+                    {
+                        error = "Windows 不支持给这类普通文件直接设置独立图标，可以改为创建桌面快捷方式后绑定。";
+                        return false;
+                    }
+                    string desktop = string.IsNullOrEmpty(TestDesktopOverride)
+                        ? Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)
+                        : TestDesktopOverride;
+                    if (string.IsNullOrEmpty(desktop)) { error = "找不到当前用户的桌面文件夹。"; return false; }
+                    Directory.CreateDirectory(desktop);
+                    string label = Path.GetFileNameWithoutExtension(full);
+                    foreach (char bad in Path.GetInvalidFileNameChars()) label = label.Replace(bad, '_');
+                    string iconLabel = (item.Name ?? "自定义图标").Trim();
+                    foreach (char bad in Path.GetInvalidFileNameChars()) iconLabel = iconLabel.Replace(bad, '_');
+                    if (iconLabel.Length > 24) iconLabel = iconLabel.Substring(0, 24);
+                    string stem = label + " - " + iconLabel;
+                    applyTarget = Path.Combine(desktop, stem + ".lnk");
+                    int seq = 2;
+                    while (File.Exists(applyTarget)) { applyTarget = Path.Combine(desktop, stem + " (" + seq + ").lnk"); seq++; }
+                    string createError;
+                    if (!ShortcutResolver.CreateShortcut(applyTarget, full, out createError))
+                    {
+                        error = createError ?? "创建桌面快捷方式失败。";
+                        return false;
+                    }
+                    createdShortcut = true;
+                }
+            }
+            else { error = "所选文件或文件夹已不存在。"; return false; }
+
+            if (!DesktopIconApplier.Apply(applyTarget, svg, out error))
+            {
+                if (createdShortcut)
+                {
+                    try { if (File.Exists(applyTarget)) File.Delete(applyTarget); } catch { }
+                }
+                return false;
+            }
+            appliedPath = applyTarget;
+            return true;
+        }
+
+        /// <summary>
+        /// Deletes one of the per-desktop-icon SVG files. A mapped desktop icon is restored
+        /// (desktop.ini / shortcut icon location and attributes) before its SVG is removed;
+        /// an orphaned SVG is simply removed together with its generated files.
+        /// </summary>
+        public static bool DeleteDesktopIcon(IconRepositoryItem item, out string error)
+        {
+            error = null;
+            if (item == null || !string.Equals(item.Kind, "desktop", StringComparison.OrdinalIgnoreCase))
+            {
+                error = "找不到要删除的桌面图标。";
+                return false;
+            }
+            if (!string.IsNullOrEmpty(item.SourcePath)) return DesktopIconApplier.Restore(item.SourcePath, out error);
+            try
+            {
+                string svg = string.IsNullOrEmpty(item.SvgPath) ? null : Path.GetFullPath(item.SvgPath);
+                string root = Path.GetFullPath(CustomIcons.IconsDirectory).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
+                if (string.IsNullOrEmpty(svg) || !svg.StartsWith(root, StringComparison.OrdinalIgnoreCase) || !svg.EndsWith(".svg", StringComparison.OrdinalIgnoreCase))
+                {
+                    error = "无效的图标文件路径。";
+                    return false;
+                }
+                string ico = Path.ChangeExtension(svg, ".ico");
+                string restore = Path.ChangeExtension(svg, ".restore");
+                if (File.Exists(ico)) File.Delete(ico);
+                if (File.Exists(restore)) File.Delete(restore);
+                if (File.Exists(svg)) File.Delete(svg);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = "删除桌面图标失败：" + ex.Message;
+                return false;
             }
         }
 

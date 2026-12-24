@@ -150,6 +150,73 @@ internal static class PinCustomizationTests
             }
             finally { page2.Dispose(); }
 
+            // --- bind a repository SVG to real files (not just wheel-space pins) ---
+            string targetRoot = Path.Combine(tempRoot, "targets");
+            Directory.CreateDirectory(targetRoot);
+            string fakeDesktop = Path.Combine(tempRoot, "fake-desktop");
+            Directory.CreateDirectory(fakeDesktop);
+            IconRepository.TestDesktopOverride = fakeDesktop;
+            IconRepositoryItem bindItem = null;
+            List<IconRepositoryItem> repoNow = IconRepository.ListItems();
+            for (int i = 0; i < repoNow.Count; i++)
+                if (repoNow[i].Kind == "library" && repoNow[i].Id == idGood) bindItem = repoNow[i];
+            Check(bindItem != null, "gallery exposes the library icon used for arbitrary-file binding");
+
+            string plainFile = Path.Combine(targetRoot, "季度报告.txt");
+            File.WriteAllText(plainFile, "original file contents", Encoding.UTF8);
+            string appliedPath;
+            bool createdShortcut;
+            string bindError;
+            Check(IconRepository.CanApplyInPlace(targetRoot) && IconRepository.CanApplyInPlace(plainFile) == false,
+                "directories can be customized in place while ordinary files need a shortcut");
+            Check(!IconRepository.ApplyIconToTarget(bindItem, plainFile, false, out appliedPath, out createdShortcut, out bindError)
+                && !string.IsNullOrEmpty(bindError) && File.ReadAllText(plainFile, Encoding.UTF8) == "original file contents",
+                "ordinary file requires explicit shortcut consent and is never modified");
+            Check(IconRepository.ApplyIconToTarget(bindItem, plainFile, true, out appliedPath, out createdShortcut, out bindError)
+                && createdShortcut && appliedPath.StartsWith(fakeDesktop + Path.DirectorySeparatorChar) && File.Exists(appliedPath),
+                "ordinary file gets a desktop shortcut bound to the chosen icon");
+            Check(File.ReadAllText(plainFile, Encoding.UTF8) == "original file contents",
+                "creating the bound shortcut leaves the original ordinary file untouched");
+            string iconLocation;
+            int iconIndex;
+            Check(ShortcutResolver.TryGetIconLocation(appliedPath, out iconLocation, out iconIndex)
+                && string.Equals(iconLocation, DesktopIconApplier.GetIcoFile(appliedPath), StringComparison.OrdinalIgnoreCase),
+                "generated shortcut stores the rendered multi-resolution icon");
+            Check(DesktopIconApplier.CanRestore(appliedPath) && DesktopIconApplier.Restore(appliedPath, out bindError),
+                "generated shortcut icon can be restored");
+            try { File.Delete(appliedPath); } catch { }
+
+            string folderTarget = Path.Combine(targetRoot, "任意文件夹");
+            Directory.CreateDirectory(folderTarget);
+            Check(IconRepository.ApplyIconToTarget(bindItem, folderTarget, false, out appliedPath, out createdShortcut, out bindError)
+                && !createdShortcut && appliedPath == folderTarget && DesktopIconApplier.CanRestore(folderTarget),
+                "folder target is bound in place without creating a shortcut");
+            Check(DesktopIconApplier.Restore(folderTarget, out bindError), "folder icon binding can be restored");
+
+            string linkTarget = Path.Combine(targetRoot, "已有快捷方式.lnk");
+            string linkError;
+            Check(ShortcutResolver.CreateShortcut(linkTarget, plainFile, out linkError),
+                "test shortcut to an ordinary file can be created");
+            Check(IconRepository.ApplyIconToTarget(bindItem, linkTarget, false, out appliedPath, out createdShortcut, out bindError)
+                && !createdShortcut && appliedPath == linkTarget
+                && ShortcutResolver.TryGetIconLocation(linkTarget, out iconLocation, out iconIndex)
+                && string.Equals(iconLocation, DesktopIconApplier.GetIcoFile(linkTarget), StringComparison.OrdinalIgnoreCase),
+                "existing .lnk shortcut is bound in place and keeps pointing at its original target");
+            Check(ShortcutResolver.ResolveLinkTarget(linkTarget) == plainFile, "binding an existing shortcut does not retarget it");
+            Check(DesktopIconApplier.Restore(linkTarget, out bindError), "existing shortcut icon binding can be restored");
+            try { File.Delete(linkTarget); } catch { }
+
+            string urlTarget = Path.Combine(targetRoot, "示例网页.url");
+            byte[] originalUrl = Encoding.UTF8.GetBytes("[InternetShortcut]\r\nURL=https://example.com/page?q=1\r\n");
+            File.WriteAllBytes(urlTarget, originalUrl);
+            Check(IconRepository.ApplyIconToTarget(bindItem, urlTarget, false, out appliedPath, out createdShortcut, out bindError)
+                && !createdShortcut && appliedPath == urlTarget && File.ReadAllText(urlTarget, Encoding.UTF8).Contains("IconFile="),
+                ".url internet shortcut is bound in place");
+            Check(DesktopIconApplier.Restore(urlTarget, out bindError)
+                && Convert.ToBase64String(File.ReadAllBytes(urlTarget)) == Convert.ToBase64String(originalUrl),
+                ".url internet shortcut restores its original bytes exactly");
+            IconRepository.TestDesktopOverride = null;
+
             // --- reset / cleanup ---
             Check(SpacePinStore.Set(url, "example.com", ""), "setting default name and empty icon clears the override");
             Check(SpacePinStore.Get(url).DisplayName == "" && SpacePinStore.Get(url).IconId == "", "cleared profile is empty");
@@ -166,6 +233,7 @@ internal static class PinCustomizationTests
             SpacePins.OverrideFile = oldSpace;
             CustomIcons.RootOverride = oldIcons;
             WheelSpaceBuilder.TestWindows = oldWindows;
+            IconRepository.TestDesktopOverride = null;
             try { if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, true); } catch { }
         }
         Console.WriteLine("Passed: " + _pass + ", Failed: " + _fail);

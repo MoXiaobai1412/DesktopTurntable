@@ -186,18 +186,23 @@ namespace DesktopTurntable
                 MessageBox.Show("无效的路径。", "桌面转盘 · 更改图标", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
-            string folderPath = null;
-            if (Directory.Exists(sourcePath)) folderPath = sourcePath;
-            else if (string.Equals(Path.GetExtension(sourcePath), ".lnk", StringComparison.OrdinalIgnoreCase))
+            bool isFolder = Directory.Exists(sourcePath);
+            string extension = File.Exists(sourcePath) ? Path.GetExtension(sourcePath) : "";
+            bool isShortcut = string.Equals(extension, ".lnk", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(extension, ".url", StringComparison.OrdinalIgnoreCase);
+            if (!isFolder && !isShortcut)
             {
-                try { folderPath = ShortcutResolver.ResolveFolder(sourcePath); } catch { }
-            }
-            if (string.IsNullOrEmpty(folderPath))
-            {
-                MessageBox.Show("仅支持文件夹，或目标为文件夹的快捷方式（.lnk）。\r\n指向文件或程序的快捷方式不能设置文件夹图标。", "桌面转盘 · 更改图标", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                if (File.Exists(sourcePath))
+                {
+                    MessageBox.Show("Windows 不支持直接给这类普通文件设置独立图标。\r\n请打开桌面转盘「自定义图标」页，选择图标并点击「绑定」，即可为该文件创建一个带所选图标的桌面快捷方式。", "桌面转盘 · 更改图标", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+                else
+                {
+                    MessageBox.Show("找不到要更改图标的文件或快捷方式。", "桌面转盘 · 更改图标", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
                 return;
             }
-            using (IconDialog dlg = new IconDialog(folderPath, sourcePath))
+            using (IconDialog dlg = new IconDialog(sourcePath, sourcePath))
             {
                 dlg.Shown += delegate
                 {

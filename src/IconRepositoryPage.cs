@@ -51,7 +51,7 @@ namespace DesktopTurntable
                 g.DrawEllipse(ring, w - 98f, 34f, 46f, 46f);
             }
             PanelTheme.DrawText(g, "自定义图标仓库", PanelTheme.GetFont(22f, FontStyle.Bold), Color.White, 28f, 18f, w - 190f, 32f, StringAlignment.Near, StringAlignment.Center);
-            PanelTheme.DrawText(g, "查看桌面自定义图标，以及上传并收藏到常用项的 SVG 图标。", PanelTheme.GetFont(12.5f), Color.FromArgb(230, 255, 255, 255), 28f, 52f, w - 190f, 22f, StringAlignment.Near, StringAlignment.Center, false, true);
+            PanelTheme.DrawText(g, "管理 SVG 图标库与桌面自定义图标；「绑定」可直接应用到文件、快捷方式或文件夹。", PanelTheme.GetFont(12.5f), Color.FromArgb(230, 255, 255, 255), 28f, 52f, w - 190f, 22f, StringAlignment.Near, StringAlignment.Center, false, true);
             string stats = "全部 " + _total + " 个   ·   SVG 图标库 " + _library + " 个   ·   桌面自定义 " + _desktop + " 个";
             RectangleF statRect = new RectangleF(28f, 78f, Math.Min(w - 56f, 380f), 22f);
             PanelTheme.FillRound(g, statRect, 11f, Color.FromArgb(40, 255, 255, 255));
@@ -155,7 +155,7 @@ namespace DesktopTurntable
                 PanelTheme.FillRound(g, empty, 16f, PanelTheme.Card);
                 PanelTheme.DrawRound(g, empty, 16f, PanelTheme.Border, 1f);
                 PanelTheme.DrawText(g, "图标仓库还是空的", PanelTheme.GetFont(15f, FontStyle.Bold), PanelTheme.TextPrimary, 0f, 22f, w, 24f, StringAlignment.Center, StringAlignment.Center);
-                PanelTheme.DrawText(g, "点右上角「导入 SVG 到仓库」，或在常用项「编辑」上传、用右键「更改图标」保存后，这里会自动收录。", PanelTheme.GetFont(12f), PanelTheme.TextSecondary, 0f, 52f, w, 22f, StringAlignment.Center, StringAlignment.Center);
+                PanelTheme.DrawText(g, "点右上角「导入 SVG 到仓库」，或用右键「更改图标」保存后，这里会自动收录；再点卡片上的「绑定」应用到文件。", PanelTheme.GetFont(12f), PanelTheme.TextSecondary, 0f, 52f, w, 22f, StringAlignment.Center, StringAlignment.Center);
                 return;
             }
             for (int i = 0; i < _items.Count; i++)
@@ -264,15 +264,15 @@ namespace DesktopTurntable
             PanelTheme.FillRound(g, card, 16f, PanelTheme.Card);
             PanelTheme.DrawRound(g, card, 16f, PanelTheme.Border, 1f);
             PanelTheme.DrawText(g, "图标绑定教程", PanelTheme.GetFont(15f, FontStyle.Bold), PanelTheme.TextPrimary, 24f, 14f, 220f, 26f, StringAlignment.Near, StringAlignment.Center);
-            PanelTheme.DrawText(g, "复制粘贴 SVG，三步把喜欢的图标绑定到常用项", PanelTheme.GetFont(11.5f), PanelTheme.TextSecondary, 24f, 38f, w - 48f, 18f, StringAlignment.Near, StringAlignment.Center);
+            PanelTheme.DrawText(g, "复制粘贴 SVG，三步把喜欢的图标绑定到文件或快捷方式", PanelTheme.GetFont(11.5f), PanelTheme.TextSecondary, 24f, 38f, w - 48f, 18f, StringAlignment.Near, StringAlignment.Center);
 
             string[] numbers = { "01", "02", "03" };
-            string[] titles = { "找图标", "复制 SVG 代码", "粘贴或绑定到常用项" };
+            string[] titles = { "找图标", "复制 SVG 代码", "粘贴或点「绑定」" };
             string[] bodies =
             {
                 "打开阿里巴巴矢量图标库 iconfont.cn，搜索图标并下载 SVG 文件；也可以在「自定义图标」页直接导入 SVG。",
                 "用记事本或 VS Code 打开下载的 .svg 文件，全选复制 <svg …>…</svg> 代码；也可以直接保存 .svg 文件上传。",
-                "右键文件夹或快捷方式 →「更改图标」，在左侧编辑框粘贴 SVG 代码；或在常用项「编辑」中点「从图标库选择」，也可以直接点仓库卡片的「绑定」。"
+                "在图标库卡片点「绑定」，选择任意文件（.lnk、.url 等）或文件夹即可应用；也可右键桌面文件夹或 .lnk 快捷方式 →「更改图标」粘贴 SVG。普通文件可创建桌面快捷方式后绑定。"
             };
             Color[] accents = { PanelTheme.Accent, Color.FromArgb(124, 58, 237), Color.FromArgb(13, 148, 136) };
             Color[] softs = { PanelTheme.AccentSoft, Color.FromArgb(245, 243, 255), Color.FromArgb(240, 253, 250) };
@@ -435,6 +435,181 @@ namespace DesktopTurntable
         }
     }
 
+    /// <summary>Owner-drawn chooser for the real file, shortcut or folder that receives a library icon.</summary>
+    internal sealed class BindTargetDialog : Form
+    {
+        private readonly string _iconName;
+        private readonly Bitmap _preview;
+        private int _hover = -1;
+        public string SelectedPath { get; private set; }
+
+        public BindTargetDialog(string iconName, string svgText)
+        {
+            _iconName = string.IsNullOrEmpty(iconName) ? "选中的图标" : iconName;
+            try { string renderError; _preview = SvgRenderer.Render(svgText ?? "", 96, out renderError); }
+            catch { _preview = null; }
+            Text = "绑定图标到文件";
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            MinimizeBox = false;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.CenterParent;
+            BackColor = PanelTheme.PageBg;
+            Font = new Font("Microsoft YaHei UI", 9f);
+            AutoScaleMode = AutoScaleMode.None;
+            ClientSize = PanelTheme.P(680, 444);
+            DoubleBuffered = true;
+            KeyPreview = true;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && _preview != null) { try { _preview.Dispose(); } catch { } }
+            base.Dispose(disposing);
+        }
+
+        private RectangleF FileRect(float s) { return new RectangleF(28f, 336f, 258f, 46f); }
+        private RectangleF FolderRect(float s) { return new RectangleF(298f, 336f, 184f, 46f); }
+        private RectangleF CancelRect(float s) { return new RectangleF(ClientSize.Width / s - 118f, 336f, 90f, 46f); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            Graphics g = e.Graphics;
+            PanelTheme.SetQuality(g);
+            float s = PanelTheme.UiScale;
+            float w = ClientSize.Width / s, h = ClientSize.Height / s;
+            RectangleF hero = new RectangleF(0, 0, w, 116f);
+            using (LinearGradientBrush brush = new LinearGradientBrush(hero, Color.FromArgb(30, 64, 175), Color.FromArgb(8, 145, 178), 12f))
+                g.FillRectangle(brush, hero);
+            using (SolidBrush deco = new SolidBrush(Color.FromArgb(24, 255, 255, 255)))
+            {
+                g.FillEllipse(deco, w - 190f, -80f, 250f, 250f);
+                g.FillEllipse(deco, w - 88f, 28f, 118f, 118f);
+            }
+            using (Pen ring = new Pen(Color.FromArgb(70, 255, 255, 255), 2f))
+            {
+                g.DrawEllipse(ring, w - 118f, 18f, 94f, 94f);
+                g.DrawEllipse(ring, w - 103f, 33f, 64f, 64f);
+            }
+            PanelTheme.DrawText(g, "将图标绑定到文件", PanelTheme.GetFont(22f, FontStyle.Bold), Color.White, 28f, 18f, w - 180f, 36f, StringAlignment.Near, StringAlignment.Center);
+            PanelTheme.DrawText(g, "为「" + _iconName + "」选择一个要更改图标的文件、快捷方式或文件夹，应用后立即生效。", PanelTheme.GetFont(12f), Color.FromArgb(232, 255, 255, 255), 28f, 62f, w - 180f, 24f, StringAlignment.Near, StringAlignment.Center, false, true);
+
+            RectangleF tile = new RectangleF(30f, 140f, 112f, 112f);
+            using (LinearGradientBrush brush = new LinearGradientBrush(tile, Color.FromArgb(30, 41, 59), Color.FromArgb(51, 65, 85), 125f))
+            using (GraphicsPath path = PanelTheme.RoundPath(tile, 22f)) g.FillPath(brush, path);
+            if (_preview != null)
+            {
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.DrawImage(_preview, new RectangleF(tile.X + 18f, tile.Y + 18f, 76f, 76f));
+            }
+            PanelTheme.DrawText(g, "即将应用的图标", PanelTheme.GetFont(11f, FontStyle.Bold), PanelTheme.TextSecondary, 30f, 260f, 112f, 22f, StringAlignment.Center, StringAlignment.Center);
+
+            float tx = 168f;
+            float tw = w - tx - 28f;
+            PanelTheme.DrawText(g, "选择要绑定图标的对象", PanelTheme.GetFont(14.5f, FontStyle.Bold), PanelTheme.TextPrimary, tx, 136f, tw, 26f, StringAlignment.Near, StringAlignment.Center);
+            string[] lines =
+            {
+                "文件夹 · 写入 desktop.ini，可随时恢复默认图标",
+                ".lnk 快捷方式 · 指向程序、文档或文件夹的快捷方式均可绑定",
+                ".url 网页快捷方式 · 写入 IconFile / IconIndex",
+                "其他普通文件 · Windows 没有独立图标位，可创建桌面快捷方式后绑定"
+            };
+            Color[] dots = { PanelTheme.Accent, Color.FromArgb(13, 148, 136), Color.FromArgb(124, 58, 237), Color.FromArgb(217, 119, 6) };
+            for (int i = 0; i < lines.Length; i++)
+            {
+                float y = 168f + i * 28f;
+                using (SolidBrush b = new SolidBrush(dots[i])) g.FillEllipse(b, tx, y + 8f, 7f, 7f);
+                PanelTheme.DrawText(g, lines[i], PanelTheme.GetFont(11.8f), PanelTheme.TextSecondary, tx + 16f, y, tw - 16f, 24f, StringAlignment.Near, StringAlignment.Center, false, true);
+            }
+            PanelTheme.DrawText(g, "不会移动或修改文件内容；快捷方式只改图标，可随时点「删除」或右键「更改图标」恢复。", PanelTheme.GetFont(11f), PanelTheme.TextMuted, tx, 286f, tw, 22f, StringAlignment.Near, StringAlignment.Center, false, true);
+
+            RectangleF fr = FileRect(s);
+            bool fh = _hover == 0;
+            PanelTheme.FillRound(g, fr, 12f, fh ? Color.FromArgb(29, 78, 216) : Color.FromArgb(37, 99, 235));
+            PanelTheme.DrawText(g, "选择文件或快捷方式…", PanelTheme.GetFont(13f, FontStyle.Bold), Color.White, fr.X, fr.Y, fr.Width, fr.Height, StringAlignment.Center, StringAlignment.Center);
+            RectangleF dir = FolderRect(s);
+            bool dh = _hover == 1;
+            PanelTheme.FillRound(g, dir, 12f, dh ? PanelTheme.AccentSoft : PanelTheme.Card);
+            PanelTheme.DrawRound(g, dir, 12f, dh ? PanelTheme.AccentBright : PanelTheme.Border, 1f);
+            PanelTheme.DrawText(g, "选择文件夹…", PanelTheme.GetFont(13f, FontStyle.Bold), PanelTheme.Accent, dir.X, dir.Y, dir.Width, dir.Height, StringAlignment.Center, StringAlignment.Center);
+            RectangleF cr = CancelRect(s);
+            bool ch = _hover == 2;
+            PanelTheme.FillRound(g, cr, 12f, ch ? PanelTheme.CardSoft : PanelTheme.Card);
+            PanelTheme.DrawRound(g, cr, 12f, PanelTheme.Border, 1f);
+            PanelTheme.DrawText(g, "取消", PanelTheme.GetFont(12.5f, FontStyle.Bold), PanelTheme.TextSecondary, cr.X, cr.Y, cr.Width, cr.Height, StringAlignment.Center, StringAlignment.Center);
+            PanelTheme.DrawText(g, "绑定后可随时在右键「更改图标」或本页点「删除」还原 · Esc 取消", PanelTheme.GetFont(11f), PanelTheme.TextSecondary, 28f, h - 38f, w - 56f, 22f, StringAlignment.Near, StringAlignment.Center);
+        }
+
+        private int HitTest(Point p)
+        {
+            float s = PanelTheme.UiScale;
+            PointF q = new PointF(p.X / s, p.Y / s);
+            if (FileRect(s).Contains(q)) return 0;
+            if (FolderRect(s).Contains(q)) return 1;
+            if (CancelRect(s).Contains(q)) return 2;
+            return -1;
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            int hit = HitTest(e.Location);
+            if (hit != _hover) { _hover = hit; Invalidate(); }
+            Cursor = hit >= 0 ? Cursors.Hand : Cursors.Default;
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            if (_hover != -1) { _hover = -1; Invalidate(); }
+        }
+
+        protected override void OnMouseClick(MouseEventArgs e)
+        {
+            base.OnMouseClick(e);
+            if (e.Button != MouseButtons.Left) return;
+            int hit = HitTest(e.Location);
+            if (hit == 0) PickFile();
+            else if (hit == 1) PickFolder();
+            else if (hit == 2) { DialogResult = DialogResult.Cancel; Close(); }
+        }
+
+        private void PickFile()
+        {
+            using (OpenFileDialog od = new OpenFileDialog())
+            {
+                od.Title = "选择要绑定图标的文件或快捷方式";
+                od.Filter = "所有文件 (*.*)|*.*|快捷方式 (*.lnk;*.url)|*.lnk;*.url|程序 (*.exe)|*.exe|网页快捷方式 (*.url)|*.url";
+                od.CheckFileExists = true;
+                od.Multiselect = false;
+                if (od.ShowDialog(this) != DialogResult.OK) return;
+                SelectedPath = od.FileName;
+                DialogResult = DialogResult.OK;
+                Close();
+            }
+        }
+
+        private void PickFolder()
+        {
+            using (FolderBrowserDialog fb = new FolderBrowserDialog())
+            {
+                fb.Description = "选择要绑定图标的文件夹";
+                fb.ShowNewFolderButton = false;
+                if (fb.ShowDialog(this) != DialogResult.OK) return;
+                SelectedPath = fb.SelectedPath;
+                DialogResult = DialogResult.OK;
+                Close();
+            }
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); return true; }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+    }
+
     internal sealed class IconRepositoryPage : Panel
     {
         public event Action PinsChanged;
@@ -504,7 +679,7 @@ namespace DesktopTurntable
                 int bh = _board.PreferredHeightForWidth(w);
                 _board.SetBounds(x, top, w, bh);
                 int guideTop = top + bh + PanelTheme.P(18);
-                int gh = PanelTheme.P(216);
+                int gh = PanelTheme.P(236);
                 _guide.SetBounds(x, guideTop, w, gh);
                 int bottom = guideTop + gh + PanelTheme.P(22);
                 AutoScrollMinSize = Size.Empty;
@@ -579,39 +754,62 @@ namespace DesktopTurntable
         {
             if (item == null) return;
             string iconName = string.IsNullOrEmpty(item.Name) ? "选中的图标" : item.Name;
-            List<string> pins = SpacePins.Load();
-            if (pins.Count == 0)
+            string svgPreview = null;
+            try
             {
-                if (_notify != null) _notify("转盘空间还没有常用项，请先到「转盘空间」添加文件夹、应用或网址。", false);
+                if (string.Equals(item.Kind, "library", StringComparison.OrdinalIgnoreCase)) svgPreview = CustomIconLibrary.ReadSvg(item.Id);
+                else if (!string.IsNullOrEmpty(item.SvgPath) && File.Exists(item.SvgPath)) svgPreview = File.ReadAllText(item.SvgPath, Encoding.UTF8);
+            }
+            catch { }
+            if (string.IsNullOrEmpty(svgPreview))
+            {
+                if (_notify != null) _notify("绑定失败：这个图标对应的 SVG 文件已不存在，请刷新后重试。", false);
+                RefreshState();
                 return;
             }
-            string targetPin;
-            using (BindPinDialog picker = new BindPinDialog(pins, iconName))
+            string targetPath;
+            using (BindTargetDialog picker = new BindTargetDialog(iconName, svgPreview))
             {
                 if (picker.ShowDialog(FindForm()) != DialogResult.OK) return;
-                targetPin = picker.SelectedPin;
+                targetPath = picker.SelectedPath;
             }
-            if (string.IsNullOrEmpty(targetPin)) return;
-            // Library cards already carry their content id. A desktop customization is
-            // imported into the reusable library first, then the pin points at that copy.
+            if (string.IsNullOrEmpty(targetPath)) return;
+            bool createShortcut = !IconRepository.CanApplyInPlace(targetPath);
+            if (createShortcut)
+            {
+                string ask = "Windows 不支持给普通文件直接设置独立图标。\r\n\r\n要创建一个指向该文件的桌面快捷方式，并把图标「" + iconName + "」绑定到这个快捷方式吗？\r\n\r\n原文件不会被移动或修改。";
+                if (MessageBox.Show(FindForm(), ask, "创建带图标的快捷方式", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            }
+            string appliedPath;
+            bool createdShortcut;
             string error;
-            string libraryId = IconRepository.EnsureLibraryIcon(item, out error);
-            if (string.IsNullOrEmpty(libraryId))
+            if (!IconRepository.ApplyIconToTarget(item, targetPath, createShortcut, out appliedPath, out createdShortcut, out error))
             {
-                if (_notify != null) _notify("绑定失败：" + (error ?? "无法读取这个图标。"), false);
+                if (_notify != null) _notify("绑定失败：" + (error ?? "无法应用这个图标。"), false);
                 RefreshState();
                 return;
             }
-            SpacePinProfile oldProfile = SpacePinStore.Get(targetPin);
-            if (!SpacePinStore.Set(targetPin, oldProfile.DisplayName, libraryId))
-            {
-                if (_notify != null) _notify("绑定失败：无法写入 " + SpacePinStore.MetadataFile + "，请检查权限。", false);
-                RefreshState();
-                return;
-            }
-            string targetName = SpacePinStore.EffectiveName(targetPin);
             if (PinsChanged != null) PinsChanged(); else RefreshState();
-            if (_notify != null) _notify("已将图标「" + iconName + "」绑定到常用项「" + targetName + "」。", true);
+            bool isFolder = Directory.Exists(appliedPath);
+            string label;
+            try { label = isFolder ? Path.GetFileName(appliedPath.TrimEnd('\\', '/')) : Path.GetFileName(appliedPath); }
+            catch { label = appliedPath; }
+            if (string.IsNullOrEmpty(label)) label = appliedPath;
+            string success = createdShortcut
+                ? "此文件不支持直接改图标，已创建桌面快捷方式「" + label + "」并绑定图标「" + iconName + "」。"
+                : "已将图标「" + iconName + "」绑定到「" + label + "」。";
+            if (_notify != null) _notify(success, true);
+            if (isFolder)
+            {
+                DialogResult refresh = MessageBox.Show(FindForm(),
+                    "图标已应用。\r\nWindows 可能不会立刻刷新文件夹图标，需要重启“资源管理器”。\r\n是否现在重启资源管理器？（会关闭已打开的文件资源管理器窗口）",
+                    "图标绑定成功", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+                if (refresh == DialogResult.Yes)
+                {
+                    string restartError;
+                    if (!DesktopIconApplier.RestartExplorer(out restartError) && _notify != null) _notify(restartError ?? "重启资源管理器失败。", false);
+                }
+            }
         }
 
         private void OnRemoveRequested(IconRepositoryItem item)
@@ -622,7 +820,7 @@ namespace DesktopTurntable
             {
                 bool mapped = !string.IsNullOrEmpty(item.SourcePath);
                 string desktopMessage = mapped
-                    ? "要删除桌面自定义图标 " + iconName + " 吗？\r\n\r\n对应的桌面文件夹或快捷方式会恢复成原来的系统图标，并移除已保存的 SVG 图标。\r\n如果曾把该图标绑定到常用项，图标库中的副本会保留，绑定不受影响。\r\n\r\n确定删除吗？"
+                    ? "要删除桌面自定义图标 " + iconName + " 吗？\r\n\r\n对应的文件夹或快捷方式会恢复成原来的系统图标，并移除已保存的 SVG 图标。\r\n已经绑定到其他文件或转盘常用项的图标副本会保留。\r\n\r\n确定删除吗？"
                     : "要从图标仓库删除桌面自定义图标 " + iconName + " 吗？\r\n\r\n这会移除残留的 SVG 文件。\r\n\r\n确定删除吗？";
                 if (MessageBox.Show(FindForm(), desktopMessage, "删除自定义图标", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
                 string removeError;
@@ -639,11 +837,11 @@ namespace DesktopTurntable
             string message;
             if (usedBy.Count > 0)
             {
-                message = iconName + " 正被 " + usedBy.Count + " 个常用项使用。\r\n\r\n删除会同时解除这些常用项的图标绑定（显示名称会保留，并恢复默认图标），然后从图标仓库移除这个 SVG。\r\n\r\n确定删除吗？";
+                message = iconName + " 还被转盘空间的 " + usedBy.Count + " 个常用项引用。\r\n\r\n删除会从图标库移除这个 SVG，并解除这些常用项的图标绑定（显示名称会保留，常用项恢复默认图标）。\r\n已经绑定到文件或快捷方式的图标副本不受影响。\r\n\r\n确定删除吗？";
             }
             else
             {
-                message = "要从图标仓库删除 " + iconName + " 吗？\r\n\r\n此操作不会影响已应用到桌面的自定义图标。";
+                message = "要从图标仓库删除 " + iconName + " 吗？\r\n\r\n此操作不会影响已经绑定到文件或快捷方式的图标副本，也不会删除桌面上的自定义图标。";
             }
             if (MessageBox.Show(FindForm(), message, "删除自定义图标", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
             string error;

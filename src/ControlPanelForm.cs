@@ -271,7 +271,7 @@ namespace DesktopTurntable
                     break;
                 case "icons":
                     _header.Title = "自定义图标";
-                    _header.Subtitle = "查看桌面自定义图标与 SVG 图标仓库；常用项可上传专属图标。";
+                    _header.Subtitle = "管理 SVG 图标库与桌面自定义图标；绑定到任意文件、快捷方式或文件夹。";
                     _iconsPage.RefreshState();
                     break;
                 case "help":

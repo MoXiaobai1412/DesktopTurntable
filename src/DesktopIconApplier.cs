@@ -12,7 +12,8 @@ namespace DesktopTurntable
     /// Renders a custom SVG icon to a multi-resolution .ico and applies it to the real
     /// Windows desktop: a folder gets a [.ShellClassInfo] IconResource in its desktop.ini
     /// (with the read-only folder attribute required by Explorer), a .lnk shortcut gets
-    /// IShellLinkW.SetIconLocation. The previous state is backed up once so Restore can
+    /// IShellLinkW.SetIconLocation and a .url Internet shortcut gets IconFile/IconIndex.
+    /// The previous state is backed up once so Restore can
     /// put it back exactly; the original desktop.ini (if any) is preserved byte for byte.
     /// </summary>
     public static class DesktopIconApplier
@@ -109,11 +110,13 @@ namespace DesktopTurntable
             try { full = Path.GetFullPath(sourcePath); }
             catch { error = "无效的路径。"; return false; }
 
-            bool isLnk = File.Exists(full) && string.Equals(Path.GetExtension(full), ".lnk", StringComparison.OrdinalIgnoreCase);
+            string extension = File.Exists(full) ? Path.GetExtension(full) : "";
+            bool isLnk = string.Equals(extension, ".lnk", StringComparison.OrdinalIgnoreCase);
+            bool isUrl = string.Equals(extension, ".url", StringComparison.OrdinalIgnoreCase);
             bool isDir = Directory.Exists(full);
-            if (!isLnk && !isDir)
+            if (!isLnk && !isUrl && !isDir)
             {
-                error = "仅支持文件夹，或目标为文件夹的快捷方式（.lnk）。";
+                error = "仅支持文件夹、快捷方式（.lnk）或网页快捷方式（.url）。";
                 return false;
             }
 
@@ -139,7 +142,8 @@ namespace DesktopTurntable
 
             if (!CustomIcons.SaveSvg(full, svgText, out error)) return false;
 
-            bool ok = isLnk ? ApplyToShortcut(full, icoPath, out error) : ApplyToFolder(full, icoPath, out error);
+            bool ok = isLnk ? ApplyToShortcut(full, icoPath, out error)
+                : (isUrl ? ApplyToUrlShortcut(full, icoPath, out error) : ApplyToFolder(full, icoPath, out error));
             if (!ok)
             {
                 if (string.IsNullOrEmpty(error)) error = "应用到桌面图标失败。";
@@ -254,6 +258,54 @@ namespace DesktopTurntable
             }
         }
 
+        /// <summary>
+        /// Writes IconFile and IconIndex into a .url Internet shortcut. The original bytes
+        /// are kept verbatim in the restore record, so Restore reproduces the file exactly.
+        /// </summary>
+        private static bool ApplyToUrlShortcut(string urlPath, string icoPath, out string error)
+        {
+            error = null;
+            try
+            {
+                string restorePath = GetRestoreFile(urlPath);
+                byte[] original = File.ReadAllBytes(urlPath);
+                if (!File.Exists(restorePath))
+                {
+                    Dictionary<string, string> values = new Dictionary<string, string>();
+                    values["kind"] = "url";
+                    values["origContent"] = Convert.ToBase64String(original);
+                    WriteRestore(restorePath, values);
+                }
+
+                Encoding encoding;
+                int bom;
+                if (original.Length >= 3 && original[0] == 0xEF && original[1] == 0xBB && original[2] == 0xBF)
+                {
+                    encoding = new UTF8Encoding(true);
+                    bom = 3;
+                }
+                else if (original.Length >= 2 && original[0] == 0xFF && original[1] == 0xFE)
+                {
+                    encoding = new UnicodeEncoding(false, true);
+                    bom = 2;
+                }
+                else
+                {
+                    encoding = Encoding.Default;
+                    bom = 0;
+                }
+                string text = encoding.GetString(original, bom, original.Length - bom);
+                text = UpsertUrlIcon(text, icoPath, 0);
+                File.WriteAllText(urlPath, text, encoding);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = "应用到网页快捷方式失败：" + ex.Message;
+                return false;
+            }
+        }
+
         /// <summary>Restores the real desktop icon to its pre-custom state and removes the custom SVG/ico.</summary>
         public static bool Restore(string sourcePath, out string error)
         {
@@ -303,6 +355,19 @@ namespace DesktopTurntable
                             try { File.SetAttributes(trimmed, (FileAttributes)origAttrs); } catch { }
                         }
                         TouchFolder(trimmed);
+                        File.Delete(restorePath);
+                        changed = true;
+                    }
+                    else if (string.Equals(kind, "url", StringComparison.OrdinalIgnoreCase) && File.Exists(full))
+                    {
+                        byte[] original = null;
+                        try { original = Convert.FromBase64String(GetValue(values, "origContent")); } catch { }
+                        if (original == null)
+                        {
+                            error = "恢复网页快捷方式失败：备份内容已损坏。";
+                            return false;
+                        }
+                        File.WriteAllBytes(full, original);
                         File.Delete(restorePath);
                         changed = true;
                     }
@@ -444,6 +509,54 @@ namespace DesktopTurntable
             return sb.ToString();
         }
 
+        private static string UpsertUrlIcon(string text, string icoPath, int index)
+        {
+            string normalized = (text ?? "").Replace("\r\n", "\n").Replace('\r', '\n');
+            string newline = (text ?? "").Contains("\r\n") ? "\r\n" : "\n";
+            List<string> lines = new List<string>(normalized.Split('\n'));
+            if (lines.Count > 0 && lines[lines.Count - 1].Length == 0) lines.RemoveAt(lines.Count - 1);
+            int sectionStart = -1;
+            int sectionEnd = lines.Count;
+            for (int i = 0; i < lines.Count; i++)
+            {
+                string trimmed = lines[i].Trim();
+                if (trimmed.Length >= 2 && trimmed[0] == '[' && trimmed[trimmed.Length - 1] == ']')
+                {
+                    if (sectionStart >= 0) { sectionEnd = i; break; }
+                    if (string.Equals(trimmed, "[InternetShortcut]", StringComparison.OrdinalIgnoreCase)) sectionStart = i;
+                }
+            }
+            if (sectionStart < 0)
+            {
+                if (lines.Count > 0 && lines[lines.Count - 1].Trim().Length != 0) lines.Add("");
+                lines.Add("[InternetShortcut]");
+                sectionStart = lines.Count - 1;
+                sectionEnd = lines.Count;
+            }
+            bool sawFile = false;
+            bool sawIndex = false;
+            for (int i = sectionStart + 1; i < sectionEnd; i++)
+            {
+                string trimmed = lines[i].Trim();
+                int eq = trimmed.IndexOf('=');
+                if (eq <= 0) continue;
+                string key = trimmed.Substring(0, eq).Trim();
+                if (string.Equals(key, "IconFile", StringComparison.OrdinalIgnoreCase))
+                {
+                    lines[i] = "IconFile=" + icoPath;
+                    sawFile = true;
+                }
+                else if (string.Equals(key, "IconIndex", StringComparison.OrdinalIgnoreCase))
+                {
+                    lines[i] = "IconIndex=" + index.ToString();
+                    sawIndex = true;
+                }
+            }
+            if (!sawFile) { lines.Insert(sectionStart + 1, "IconFile=" + icoPath); sectionEnd++; }
+            if (!sawIndex) { lines.Insert(sectionStart + 2, "IconIndex=" + index.ToString()); sectionEnd++; }
+            return string.Join(newline, lines.ToArray()) + newline;
+        }
+
         private static void WriteRestore(string path, Dictionary<string, string> values)
         {
             StringBuilder sb = new StringBuilder();
@@ -507,43 +620,4 @@ namespace DesktopTurntable
         }
     }
 
-    public static partial class IconRepository
-    {
-        /// <summary>
-        /// Deletes one of the per-desktop-icon SVG files. A mapped desktop icon is restored
-        /// (desktop.ini / shortcut icon location and attributes) before its SVG is removed;
-        /// an orphaned SVG is simply removed together with its generated files.
-        /// </summary>
-        public static bool DeleteDesktopIcon(IconRepositoryItem item, out string error)
-        {
-            error = null;
-            if (item == null || !string.Equals(item.Kind, "desktop", StringComparison.OrdinalIgnoreCase))
-            {
-                error = "找不到要删除的桌面图标。";
-                return false;
-            }
-            if (!string.IsNullOrEmpty(item.SourcePath)) return DesktopIconApplier.Restore(item.SourcePath, out error);
-            try
-            {
-                string svg = string.IsNullOrEmpty(item.SvgPath) ? null : Path.GetFullPath(item.SvgPath);
-                string root = Path.GetFullPath(CustomIcons.IconsDirectory).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
-                if (string.IsNullOrEmpty(svg) || !svg.StartsWith(root, StringComparison.OrdinalIgnoreCase) || !svg.EndsWith(".svg", StringComparison.OrdinalIgnoreCase))
-                {
-                    error = "无效的图标文件路径。";
-                    return false;
-                }
-                string ico = Path.ChangeExtension(svg, ".ico");
-                string restore = Path.ChangeExtension(svg, ".restore");
-                if (File.Exists(ico)) File.Delete(ico);
-                if (File.Exists(restore)) File.Delete(restore);
-                if (File.Exists(svg)) File.Delete(svg);
-                return true;
-            }
-            catch (Exception ex)
-            {
-                error = "删除桌面图标失败：" + ex.Message;
-                return false;
-            }
-        }
-    }
 }
