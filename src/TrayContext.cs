@@ -14,6 +14,8 @@ namespace DesktopTurntable
         private readonly ContextMenuStrip _menu;
         private readonly Form _invoker;
         private readonly Icon _icon;
+        private ToolStripMenuItem _startupItem;
+        private ToolStripMenuItem _spaceItem;
         private bool _exiting;
 
         public TrayContext(WheelController controller)
@@ -35,10 +37,12 @@ namespace DesktopTurntable
             _icon = LoadAppIcon();
             _menu = new ContextMenuStrip();
             _menu.ShowImageMargin = false;
-            // Build the complete menu once, before assigning it to NotifyIcon. The two commands
-            // are static; mutating Items from Opening makes the shown menu depend on WinForms'
-            // opening-time layout pass, so keep the menu populated and measured before first use.
+            _menu.ShowCheckMargin = true;
+            // Build the complete menu before assigning it to NotifyIcon. Only the check states
+            // change between openings; the item list itself is never mutated from Opening.
             BuildTrayMenu();
+            RefreshMenuState();
+            _menu.Opening += delegate { RefreshMenuState(); };
 
             _tray = new NotifyIcon();
             _tray.Icon = _icon;
@@ -59,9 +63,62 @@ namespace DesktopTurntable
             _menu.Items.Add(panelItem);
             _menu.Items.Add(new ToolStripSeparator());
 
+            _startupItem = new ToolStripMenuItem("开机自启动");
+            _startupItem.CheckOnClick = false;
+            _startupItem.Click += OnToggleStartup;
+            _menu.Items.Add(_startupItem);
+
+            _spaceItem = new ToolStripMenuItem("转盘空间");
+            _spaceItem.CheckOnClick = false;
+            _spaceItem.Click += OnToggleSpace;
+            _menu.Items.Add(_spaceItem);
+            _menu.Items.Add(new ToolStripSeparator());
+
             ToolStripMenuItem exit = new ToolStripMenuItem("退出");
             exit.Click += OnExit;
             _menu.Items.Add(exit);
+        }
+
+        private void RefreshMenuState()
+        {
+            if (_startupItem != null) _startupItem.Checked = AppSettings.IsAutoStart();
+            if (_spaceItem != null) _spaceItem.Checked = AppSettings.IsSpaceEnabled();
+        }
+
+        private void OnToggleStartup(object sender, EventArgs e)
+        {
+            bool next = !AppSettings.IsAutoStart();
+            AppSettings.SetAutoStart(next);
+            bool actual = AppSettings.IsAutoStart();
+            _startupItem.Checked = actual;
+            if (actual == next)
+            {
+                _tray.ShowBalloonTip(2500, "桌面转盘",
+                    actual ? "已设置为开机自启动。" : "已取消开机自启动。", ToolTipIcon.Info);
+            }
+            else
+            {
+                _tray.ShowBalloonTip(2500, "桌面转盘", "更改开机自启动设置失败，请稍后重试。", ToolTipIcon.Warning);
+            }
+        }
+
+        private void OnToggleSpace(object sender, EventArgs e)
+        {
+            bool next = !AppSettings.IsSpaceEnabled();
+            AppSettings.SetSpaceEnabled(next);
+            bool actual = AppSettings.IsSpaceEnabled();
+            _spaceItem.Checked = actual;
+            if (actual == next)
+            {
+                _tray.ShowBalloonTip(2500, "桌面转盘",
+                    actual ? "已开启转盘空间：在桌面空白处长按 0.5 秒即可唤醒。"
+                           : "已关闭转盘空间：空白处长按不再唤醒，桌面文件夹长按不受影响。",
+                    ToolTipIcon.Info);
+            }
+            else
+            {
+                _tray.ShowBalloonTip(2500, "桌面转盘", "更改转盘空间设置失败，请稍后重试。", ToolTipIcon.Warning);
+            }
         }
 
         private static Icon LoadAppIcon()

@@ -1,4 +1,4 @@
-<div align="center">
+﻿<div align="center">
 
 # 🌀 桌面转盘 · DesktopTurntable
 
@@ -236,12 +236,16 @@ C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /target:library /referen
 
 ## 🧰 托盘菜单与右键菜单
 
-右键托盘图标（精简为 2 项，不再重复面板里的设置）：
+![托盘右键菜单](docs/screenshots/tray-menu.png)
+
+右键托盘图标（保留常用开关与两个入口）：
 
 - **打开控制面板…**：打开可视化控制面板（概览 / 转盘空间 / 外观与灰幕 / 插件管理 / 使用说明）。双击托盘图标同效；使用说明已从托盘移入控制面板左侧导航。
+- **开机自启动**：勾选项，点击即可设置或取消登录 Windows 后自动运行桌面转盘，与概览页的开关使用同一设置。
+- **转盘空间**：勾选项，点击即可开启或关闭「桌面空白处长按 0.5 秒进入转盘空间」，与转盘空间页的开关使用同一设置。
 - **退出**：结束程序并释放鼠标 / 键盘钩子。
 
-此前散落在托盘菜单里的长按转盘开关、开机自启动、灰幕背景特效、转盘空间常用项、转盘拓展已全部收进控制面板。设置位置不变：启用状态保存在 `HKCU\Software\DesktopTurntable\Enabled`；开机自启动写入/移除 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 的 `DesktopTurntable` 值；背景特效保存在 `HKCU\Software\DesktopTurntable\BackdropEffect`，动态特效只在转盘展开时播放。
+控制面板仍是全部设置的统一入口；此前散落在托盘菜单里的长按转盘开关、灰幕背景特效、转盘空间常用项、转盘拓展已收进控制面板，托盘只保留「开机自启动」「转盘空间」两个高频开关。设置位置：启用状态保存在 `HKCU\Software\DesktopTurntable\Enabled`；转盘空间开关保存在 `HKCU\Software\DesktopTurntable\WheelSpaceEnabled`；开机自启动写入/移除 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 的 `DesktopTurntable` 值；背景特效保存在 `HKCU\Software\DesktopTurntable\BackdropEffect`，动态特效只在转盘展开时播放。
 
 右键桌面文件夹 / 文件夹快捷方式：
 
@@ -299,7 +303,7 @@ DesktopTurntable/
 ├─ docs/expansions.md          转盘拓展（Wheel Expansion）开发文档
 ├─ src/
 │  ├─ Program.cs                入口（含 --change-icon 模式）、单实例互斥、异常兜底、右键菜单注册
-│  ├─ TrayContext.cs            托盘图标与精简菜单（打开控制面板 / 退出）、气泡提示
+│  ├─ TrayContext.cs            托盘图标与菜单（打开控制面板 / 开机自启动 / 转盘空间 / 退出）、气泡提示
 │  ├─ WheelController.cs        独立转盘线程：低级钩子、长按判定、多层悬停展开/空白退回、翻页、后台加载、启动
 │  ├─ DesktopListView.cs        定位桌面 SysListView32、跨进程读取命中项文本与图标中心、解析桌面文件夹/快捷方式/源路径
 │  ├─ ShortcutResolver.cs       解析 .lnk 目标：仅目标本身是文件夹（含链式）时返回该文件夹

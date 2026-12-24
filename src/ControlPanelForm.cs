@@ -428,7 +428,7 @@ namespace DesktopTurntable
                 bool next = _wheelCard.Toggle.Checked;
                 AppSettings.SetEnabled(next);
                 try { _controller.SetEnabled(next); } catch (Exception ex) { AppLog.Error("SetEnabled from panel failed", ex); }
-                _notify(next ? "已启用长按转盘。" : "已暂停长按转盘，可随时在这里或托盘菜单重新启用。", true);
+                _notify(next ? "已启用长按转盘。" : "已暂停长按转盘，可随时在这里重新启用。", true);
                 _refreshAll();
             };
             _startupCard.Toggle.CheckedChanged += delegate
@@ -523,7 +523,7 @@ namespace DesktopTurntable
             {
                 bool next = _spaceCard.Toggle.Checked;
                 AppSettings.SetSpaceEnabled(next);
-                _notify(next ? "已启用空白处长按进入转盘空间。" : "已关闭空白处长按进入转盘空间；仍可用托盘或文件夹长按。", true);
+                _notify(next ? "已启用空白处长按进入转盘空间。" : "已关闭空白处长按进入转盘空间；桌面文件夹长按仍可用。", true);
                 if (_refreshAll != null) _refreshAll();
             };
             _pinsCard.Notify += delegate(string m, bool ok) { if (_notify != null) _notify(m, ok); };
