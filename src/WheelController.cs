@@ -1818,14 +1818,27 @@ namespace DesktopTurntable
             {
                 try
                 {
-                    Process.Start(new ProcessStartInfo { FileName = path, UseShellExecute = true });
+                    ProcessStartInfo startInfo;
+                    if (SpacePins.IsWebUrl(path))
+                        startInfo = WebLinkLauncher.CreateStartInfo(path, AppSettings.GetPreferredBrowser());
+                    else
+                        startInfo = new ProcessStartInfo { FileName = path, UseShellExecute = true };
+                    Process.Start(startInfo);
                 }
                 catch (Exception ex)
                 {
                     AppLog.Error("Launch failed: " + path, ex);
                     string name = path;
-                    try { name = Path.GetFileName(path); } catch { }
-                    ReportError("无法启动「" + name + "」：" + ex.Message);
+                    if (SpacePins.IsWebUrl(path))
+                    {
+                        name = SpacePins.DisplayNameOf(path);
+                        ReportError("无法用浏览器打开「" + name + "」：" + ex.Message);
+                    }
+                    else
+                    {
+                        try { name = Path.GetFileName(path); } catch { }
+                        ReportError("无法启动「" + name + "」：" + ex.Message);
+                    }
                 }
             });
         }

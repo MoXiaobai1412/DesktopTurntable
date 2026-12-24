@@ -82,7 +82,7 @@ namespace DesktopTurntable
                 "一页放不下时，用鼠标滚轮或 PageUp / PageDown 翻页；圆环靠近屏幕边缘时会自动避让，不会被截断。"),
             new Topic(GlyphKind.Sparkle, Color.FromArgb(124, 58, 237), Color.FromArgb(237, 233, 254),
                 "转盘空间",
-                "在桌面空白处按住约 0.5 秒进入转盘空间：内环最多 6 个常用文件夹或应用，可在「转盘空间」页增删、排序。"),
+                "在桌面空白处按住约 0.5 秒进入转盘空间：内环最多 6 个常用文件夹、应用或网址，可在「转盘空间」页增删、排序并指定打开网址的浏览器。"),
             new Topic(GlyphKind.Backdrop, Color.FromArgb(8, 145, 178), Color.FromArgb(207, 250, 254),
                 "外观与灰幕",
                 "在「外观与灰幕」页切换经典灰幕、极光、星尘、夜雨等特效，还能隐藏快捷方式小箭头，让桌面更干净。"),

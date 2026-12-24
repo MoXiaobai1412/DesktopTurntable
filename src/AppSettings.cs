@@ -10,6 +10,7 @@ namespace DesktopTurntable
         private const string SettingsKey = @"Software\DesktopTurntable";
         private const string EnabledValue = "Enabled";
         private const string EffectValue = "BackdropEffect";
+        private const string PreferredBrowserValue = "PreferredBrowser";
         private const string SpaceEnabledValue = "WheelSpaceEnabled";
         private const string ShortcutArrowsValue = "HideShortcutArrows";
         private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -69,6 +70,44 @@ namespace DesktopTurntable
                 }
             }
             catch (Exception ex) { AppLog.Error("Save backdrop effect failed", ex); }
+        }
+
+        /// <summary>Full path of the browser chosen for web-address pins; empty means the Windows default browser.</summary>
+        public static string GetPreferredBrowser()
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(SettingsKey))
+                {
+                    if (key != null)
+                    {
+                        string value = key.GetValue(PreferredBrowserValue) as string;
+                        if (!string.IsNullOrEmpty(value)) return value.Trim();
+                    }
+                }
+            }
+            catch { }
+            return "";
+        }
+
+        public static void SetPreferredBrowser(string browserPath)
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(SettingsKey))
+                {
+                    if (key != null)
+                    {
+                        string value = (browserPath ?? "").Trim();
+                        if (value.Length == 0)
+                        {
+                            if (key.GetValue(PreferredBrowserValue) != null) key.DeleteValue(PreferredBrowserValue, false);
+                        }
+                        else key.SetValue(PreferredBrowserValue, value, RegistryValueKind.String);
+                    }
+                }
+            }
+            catch (Exception ex) { AppLog.Error("Save preferred browser setting failed", ex); }
         }
 
         /// <summary>Whether long-pressing blank desktop enters the wheel space (default on).</summary>

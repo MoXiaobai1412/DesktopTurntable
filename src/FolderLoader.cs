@@ -91,6 +91,7 @@ namespace DesktopTurntable
         public const int KindSpaceFolder = 1;
         public const int KindSpaceApp = 2;
         public const int KindSpaceWindow = 3;
+        public const int KindSpaceUrl = 4;
 
         public FolderEntry Entry;
         public Bitmap Icon;

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -23,6 +24,77 @@ namespace DesktopTurntable
             }
         }
 
+        private static bool TryParseHttpUrl(string value, out Uri uri)
+        {
+            uri = null;
+            if (string.IsNullOrEmpty(value)) return false;
+            Uri parsed;
+            if (!Uri.TryCreate(value.Trim(), UriKind.Absolute, out parsed)) return false;
+            if (!string.Equals(parsed.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(parsed.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)) return false;
+            if (string.IsNullOrEmpty(parsed.Host)) return false;
+            uri = parsed;
+            return true;
+        }
+
+        private static string CanonicalHttpUrl(Uri uri)
+        {
+            string text = uri.AbsoluteUri;
+            if (string.IsNullOrEmpty(uri.Query) && string.IsNullOrEmpty(uri.Fragment) &&
+                uri.AbsolutePath == "/" && text.EndsWith("/", StringComparison.Ordinal))
+                text = text.Substring(0, text.Length - 1);
+            return text;
+        }
+
+        /// <summary>True when the stored entry is an absolute http/https URL.</summary>
+        public static bool IsWebUrl(string value)
+        {
+            Uri uri;
+            return TryParseHttpUrl(value, out uri);
+        }
+
+        /// <summary>
+        /// Normalizes a user-entered web address. A missing scheme gets https://.
+        /// Only http/https URLs with a host are accepted; local paths return false.
+        /// </summary>
+        public static bool TryNormalizeWebUrl(string input, out string normalized)
+        {
+            normalized = "";
+            if (string.IsNullOrEmpty(input)) return false;
+            string text = input.Trim();
+            if (text.Length >= 2 && text[0] == '"' && text[text.Length - 1] == '"')
+                text = text.Substring(1, text.Length - 2).Trim();
+            if (text.Length == 0) return false;
+            if (text.IndexOf("://", StringComparison.Ordinal) < 0)
+            {
+                if (text.StartsWith("\\\\", StringComparison.Ordinal) ||
+                    (text.Length > 1 && char.IsLetter(text[0]) && text[1] == ':')) return false;
+                // A bare "host:port" is fine, but other schemes (mailto:, javascript:, ...)
+                // must not become "https://mailto:...".
+                int colon = text.IndexOf(':');
+                int pathStart = text.IndexOfAny(new char[] { '/', '?', '#' });
+                if (colon >= 0 && (pathStart < 0 || colon < pathStart))
+                {
+                    string afterColon = text.Substring(colon + 1);
+                    if (afterColon.Length == 0 || !char.IsDigit(afterColon[0])) return false;
+                }
+                text = "https://" + text;
+            }
+            Uri uri;
+            if (!TryParseHttpUrl(text, out uri)) return false;
+            normalized = CanonicalHttpUrl(uri);
+            return true;
+        }
+
+        private static bool SamePin(string a, string b)
+        {
+            if (string.Equals(a, b, StringComparison.OrdinalIgnoreCase)) return true;
+            string na, nb;
+            if (IsWebUrl(a) && IsWebUrl(b) && TryNormalizeWebUrl(a, out na) && TryNormalizeWebUrl(b, out nb))
+                return string.Equals(na, nb, StringComparison.OrdinalIgnoreCase);
+            return false;
+        }
+
         public static List<string> Load()
         {
             List<string> result = new List<string>();
@@ -35,9 +107,11 @@ namespace DesktopTurntable
                 {
                     string line = (lines[i] ?? "").Trim();
                     if (line.Length == 0) continue;
+                    string normalizedUrl;
+                    if (TryNormalizeWebUrl(line, out normalizedUrl)) line = normalizedUrl;
                     bool duplicate = false;
                     for (int j = 0; j < result.Count; j++)
-                        if (string.Equals(result[j], line, StringComparison.OrdinalIgnoreCase)) { duplicate = true; break; }
+                        if (SamePin(result[j], line)) { duplicate = true; break; }
                     if (!duplicate) result.Add(line);
                 }
             }
@@ -53,9 +127,11 @@ namespace DesktopTurntable
             {
                 string line = (paths[i] ?? "").Trim();
                 if (line.Length == 0) continue;
+                string normalizedUrl;
+                if (TryNormalizeWebUrl(line, out normalizedUrl)) line = normalizedUrl;
                 bool duplicate = false;
                 for (int j = 0; j < clean.Count; j++)
-                    if (string.Equals(clean[j], line, StringComparison.OrdinalIgnoreCase)) { duplicate = true; break; }
+                    if (SamePin(clean[j], line)) { duplicate = true; break; }
                 if (!duplicate) clean.Add(line);
             }
             return clean;
@@ -81,21 +157,28 @@ namespace DesktopTurntable
             }
         }
 
-        /// <summary>Adds a path to the pinned list. Returns false with a user-facing message when it is full, duplicate or missing.</summary>
+        /// <summary>Adds a file/folder path or a web URL. Returns false with a user-facing message when it is invalid, full, duplicate or missing.</summary>
         public static bool TryAdd(string path, out string message)
         {
             message = "";
             try
             {
                 if (string.IsNullOrEmpty(path)) { message = "路径无效。"; return false; }
+                string input = path.Trim().Trim('"');
+                if (input.Length == 0) { message = "路径无效。"; return false; }
                 string full;
-                try { full = System.IO.Path.GetFullPath(path.Trim().Trim('"')); }
-                catch { message = "路径无效。"; return false; }
-                if (!Directory.Exists(full) && !File.Exists(full)) { message = "找不到要固定的文件夹或应用。"; return false; }
+                string normalizedUrl;
+                if (TryNormalizeWebUrl(input, out normalizedUrl)) full = normalizedUrl;
+                else
+                {
+                    try { full = System.IO.Path.GetFullPath(input); }
+                    catch { message = "路径无效。"; return false; }
+                    if (!Directory.Exists(full) && !File.Exists(full)) { message = "找不到要固定的文件夹或应用。"; return false; }
+                }
                 List<string> list = Load();
                 for (int i = 0; i < list.Count; i++)
                 {
-                    if (string.Equals(list[i], full, StringComparison.OrdinalIgnoreCase))
+                    if (SamePin(list[i], full))
                     {
                         message = "「" + SpacePins.DisplayNameOf(full) + "」已经在转盘空间里了。";
                         return false;
@@ -123,11 +206,110 @@ namespace DesktopTurntable
         {
             try
             {
+                Uri uri;
+                if (TryParseHttpUrl(path, out uri))
+                {
+                    string host = uri.Host ?? "";
+                    if (host.StartsWith("www.", StringComparison.OrdinalIgnoreCase)) host = host.Substring(4);
+                    if (host.Length == 0) host = uri.ToString();
+                    if (!uri.IsDefaultPort) host = host + ":" + uri.Port.ToString();
+                    return host;
+                }
                 if (Directory.Exists(path)) return Path.GetFileName(path.TrimEnd('\\', '/'));
                 string stem = Path.GetFileNameWithoutExtension(path);
                 return string.IsNullOrEmpty(stem) ? Path.GetFileName(path) : stem;
             }
             catch { return path; }
+        }
+
+        /// <summary>Draws a crisp rounded-square web icon tinted deterministically from the host name.</summary>
+        public static Bitmap CreateUrlIcon(int size, string url)
+        {
+            if (size < 8) size = 8;
+            Uri uri = null;
+            TryParseHttpUrl(url, out uri);
+            string host = uri == null ? (url ?? "") : uri.Host.ToLowerInvariant();
+            uint hash = 2166136261u;
+            for (int i = 0; i < host.Length; i++) { hash ^= (byte)host[i]; hash *= 16777619u; }
+            Color c1, c2;
+            switch ((int)(hash % 6u))
+            {
+                case 1: c1 = Color.FromArgb(109, 40, 217); c2 = Color.FromArgb(219, 39, 119); break;
+                case 2: c1 = Color.FromArgb(13, 148, 136); c2 = Color.FromArgb(34, 211, 238); break;
+                case 3: c1 = Color.FromArgb(234, 88, 12); c2 = Color.FromArgb(245, 158, 11); break;
+                case 4: c1 = Color.FromArgb(225, 29, 72); c2 = Color.FromArgb(251, 113, 133); break;
+                case 5: c1 = Color.FromArgb(79, 70, 229); c2 = Color.FromArgb(139, 92, 246); break;
+                default: c1 = Color.FromArgb(37, 99, 235); c2 = Color.FromArgb(6, 182, 212); break;
+            }
+            Bitmap bmp = new Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+            using (Graphics g = Graphics.FromImage(bmp))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                g.Clear(Color.Transparent);
+                float pad = size * 0.035f;
+                RectangleF rect = new RectangleF(pad, pad, size - pad * 2f, size - pad * 2f);
+                float d = size * 0.46f;
+                float x = rect.X, y = rect.Y, rw = rect.Width, rh = rect.Height;
+                using (GraphicsPath shape = new GraphicsPath())
+                {
+                    shape.AddArc(x, y, d, d, 180, 90);
+                    shape.AddArc(x + rw - d, y, d, d, 270, 90);
+                    shape.AddArc(x + rw - d, y + rh - d, d, d, 0, 90);
+                    shape.AddArc(x, y + rh - d, d, d, 90, 90);
+                    shape.CloseFigure();
+                    using (LinearGradientBrush brush = new LinearGradientBrush(rect, c1, c2, 45f))
+                        g.FillPath(brush, shape);
+                    GraphicsState saved = g.Save();
+                    g.SetClip(shape);
+                    using (SolidBrush sheen = new SolidBrush(Color.FromArgb(32, 255, 255, 255)))
+                        g.FillEllipse(sheen, x - rw * 0.12f, y - rh * 0.32f, rw * 1.24f, rh * 0.72f);
+                    g.Restore(saved);
+                }
+                float cx = size / 2f, cy = size / 2f, radius = size * 0.245f;
+                using (Pen pen = new Pen(Color.FromArgb(245, 255, 255, 255), Math.Max(1.25f, size * 0.052f)))
+                {
+                    pen.StartCap = LineCap.Round;
+                    pen.EndCap = LineCap.Round;
+                    g.DrawEllipse(pen, cx - radius, cy - radius, radius * 2f, radius * 2f);
+                    g.DrawEllipse(pen, cx - radius * 0.5f, cy - radius, radius, radius * 2f);
+                    g.DrawLine(pen, cx - radius, cy, cx + radius, cy);
+                }
+            }
+            return bmp;
+        }
+    }
+
+    /// <summary>Chooses the configured browser (when it exists) or asks the shell to open a URL with the system default.</summary>
+    public static class WebLinkLauncher
+    {
+        /// <summary>True when the configured browser points to an existing executable.</summary>
+        public static bool IsUsableBrowser(string browserPath)
+        {
+            try
+            {
+                string browser = (browserPath ?? "").Trim().Trim('"');
+                return browser.Length > 0 && string.Equals(Path.GetExtension(browser), ".exe", StringComparison.OrdinalIgnoreCase) && File.Exists(browser);
+            }
+            catch { return false; }
+        }
+
+        public static ProcessStartInfo CreateStartInfo(string url, string preferredBrowserPath)
+        {
+            string normalized;
+            if (!SpacePins.TryNormalizeWebUrl(url, out normalized))
+                throw new ArgumentException("无效的网址。", "url");
+            string browser = (preferredBrowserPath ?? "").Trim().Trim('"');
+            if (IsUsableBrowser(browser))
+            {
+                return new ProcessStartInfo
+                {
+                    FileName = browser,
+                    Arguments = "\"" + normalized.Replace("\"", "\\\"") + "\"",
+                    UseShellExecute = true
+                };
+            }
+            return new ProcessStartInfo { FileName = normalized, UseShellExecute = true };
         }
     }
 
@@ -234,7 +416,17 @@ namespace DesktopTurntable
                 {
                     FolderEntry entry = new FolderEntry();
                     WheelItem item = null;
-                    if (Directory.Exists(path))
+                    if (SpacePins.IsWebUrl(path))
+                    {
+                        string label = SpacePins.DisplayNameOf(path);
+                        entry.Name = label;
+                        entry.DisplayName = label;
+                        entry.FullPath = path;
+                        entry.IsDirectory = false;
+                        item = new WheelItem(entry, SpacePins.CreateUrlIcon(sourceSize, path));
+                        item.SpaceKind = WheelItem.KindSpaceUrl;
+                    }
+                    else if (Directory.Exists(path))
                     {
                         DirectoryInfo di = new DirectoryInfo(path);
                         entry.Name = di.Name;

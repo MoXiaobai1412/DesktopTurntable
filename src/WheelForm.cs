@@ -1296,6 +1296,8 @@ namespace DesktopTurntable
                     line2 = "松开打开文件夹  ·  停留 0.5 秒展开  ·  拖到其他位置取消";
                 else if (hovered.SpaceKind == WheelItem.KindSpaceApp)
                     line2 = "松开启动  ·  拖到其他位置取消";
+                else if (hovered.SpaceKind == WheelItem.KindSpaceUrl)
+                    line2 = "松开用浏览器打开网址  ·  拖到其他位置取消";
                 else if (hovered.SpaceKind == WheelItem.KindSpaceWindow)
                 {
                     if (hovered.HasExpansion)

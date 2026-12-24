@@ -4,6 +4,8 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 using System.Globalization;
+using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace DesktopTurntable
@@ -1108,7 +1110,12 @@ namespace DesktopTurntable
             PinPath = path;
             DisplayName = displayName;
             BackColor = PanelTheme.Card;
-            try { _icon = IconExtractor.ExtractIconForPath(path, 32); } catch { _icon = null; }
+            try
+            {
+                if (SpacePins.IsWebUrl(path)) _icon = SpacePins.CreateUrlIcon(32, path);
+                else _icon = IconExtractor.ExtractIconForPath(path, 32);
+            }
+            catch { _icon = null; }
         }
 
         protected override void Dispose(bool disposing)
@@ -1213,13 +1220,231 @@ namespace DesktopTurntable
         }
     }
 
+    /// <summary>Compact footer inside the pins card that chooses how web-address pins are opened.</summary>
+    internal sealed class BrowserSettingBar : Control
+    {
+        public event EventHandler DefaultRequested;
+        public event EventHandler ChooseRequested;
+
+        private readonly PillButton _defaultButton;
+        private readonly PillButton _chooseButton;
+        private string _browserPath = "";
+
+        public BrowserSettingBar()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            BackColor = PanelTheme.Card;
+            _defaultButton = new PillButton("使用系统默认", PillButtonStyle.Secondary);
+            _chooseButton = new PillButton("选择浏览器…", PillButtonStyle.Secondary);
+            _defaultButton.Font = PanelTheme.GetFont(12.5f, FontStyle.Bold);
+            _chooseButton.Font = PanelTheme.GetFont(12.5f, FontStyle.Bold);
+            _defaultButton.Click += delegate { if (DefaultRequested != null) DefaultRequested(this, EventArgs.Empty); };
+            _chooseButton.Click += delegate { if (ChooseRequested != null) ChooseRequested(this, EventArgs.Empty); };
+            Controls.Add(_defaultButton);
+            Controls.Add(_chooseButton);
+            AccessibleName = "网址打开方式";
+            AccessibleDescription = "使用系统默认浏览器，或选择一个浏览器程序来打开转盘空间中的网址。";
+        }
+
+        public string BrowserPath
+        {
+            get { return _browserPath; }
+            set
+            {
+                string next = (value ?? "").Trim();
+                if (_browserPath == next) return;
+                _browserPath = next;
+                Invalidate();
+            }
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            int h = PanelTheme.P(30);
+            int y = Math.Max(0, (Height - h) / 2);
+            int defaultW = PanelTheme.P(108), chooseW = PanelTheme.P(120);
+            _chooseButton.SetBounds(Width - PanelTheme.P(12) - chooseW, y, chooseW, h);
+            _defaultButton.SetBounds(_chooseButton.Left - PanelTheme.P(6) - defaultW, y, defaultW, h);
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            e.Graphics.Clear(Parent != null ? Parent.BackColor : PanelTheme.Card);
+        }
+
+        private static void DrawGlobe(Graphics g, float cx, float cy, float radius, float stroke)
+        {
+            using (Pen pen = new Pen(Color.FromArgb(245, 255, 255, 255), stroke))
+            {
+                pen.StartCap = LineCap.Round;
+                pen.EndCap = LineCap.Round;
+                g.DrawEllipse(pen, cx - radius, cy - radius, radius * 2f, radius * 2f);
+                g.DrawEllipse(pen, cx - radius * 0.5f, cy - radius, radius, radius * 2f);
+                g.DrawLine(pen, cx - radius, cy, cx + radius, cy);
+            }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            PanelTheme.SetQuality(g);
+            float s = PanelTheme.UiScale;
+            float w = Width / s, h = Height / s;
+            RectangleF bar = new RectangleF(0.5f, 0.5f, w - 1f, h - 1f);
+            PanelTheme.FillRound(g, bar, 12f, PanelTheme.AccentSoft);
+            PanelTheme.DrawRound(g, bar, 12f, PanelTheme.Alpha(PanelTheme.AccentBright, 44), 1f);
+
+            RectangleF tile = new RectangleF(10f, (h - 30f) / 2f, 30f, 30f);
+            using (LinearGradientBrush brush = new LinearGradientBrush(tile, Color.FromArgb(37, 99, 235), Color.FromArgb(6, 182, 212), 45f))
+            using (GraphicsPath tilePath = PanelTheme.RoundPath(tile, 9f))
+                g.FillPath(brush, tilePath);
+            DrawGlobe(g, tile.X + tile.Width / 2f, tile.Y + tile.Height / 2f, 7.4f, 1.65f);
+
+            PanelTheme.DrawText(g, "网址打开方式", PanelTheme.GetFont(12.5f, FontStyle.Bold), PanelTheme.TextPrimary, 49f, 5f, 160f, 19f, StringAlignment.Near, StringAlignment.Center);
+            string filename = "";
+            try { if (_browserPath.Length > 0) filename = Path.GetFileName(_browserPath); } catch { filename = _browserPath; }
+            string status;
+            Color statusColor = PanelTheme.TextSecondary;
+            if (_browserPath.Length == 0) status = "当前使用系统默认浏览器";
+            else if (!WebLinkLauncher.IsUsableBrowser(_browserPath))
+            {
+                status = "找不到 " + filename + "，将回退为系统默认浏览器";
+                statusColor = PanelTheme.Danger;
+            }
+            else status = "当前使用：" + filename + " · 仅对网址常用项生效";
+            float statusW = Math.Max(80f, _defaultButton.Left / s - 57f);
+            PanelTheme.DrawText(g, status, PanelTheme.GetFont(11f), statusColor, 49f, 23f, statusW, 17f, StringAlignment.Near, StringAlignment.Center, false, true);
+            _defaultButton.Enabled = _browserPath.Length > 0;
+        }
+    }
+
+    /// <summary>Small themed modal used by the 转盘空间 page to add a website to the inner ring.</summary>
+    internal sealed class AddUrlDialog : Form
+    {
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, string lParam);
+
+        private readonly TextBox _input;
+        private readonly Label _error;
+        private readonly PillButton _okButton;
+        private readonly PillButton _cancelButton;
+
+        public string UrlValue { get; private set; }
+
+        public AddUrlDialog()
+        {
+            UrlValue = "";
+            Text = "添加网址";
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            MinimizeBox = false;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.CenterParent;
+            BackColor = PanelTheme.PageBg;
+            AutoScaleMode = AutoScaleMode.None;
+            ClientSize = PanelTheme.P(500, 250);
+            KeyPreview = true;
+
+            _input = new TextBox();
+            _input.BorderStyle = BorderStyle.FixedSingle;
+            _input.AutoSize = false;
+            _input.Font = PanelTheme.GetFont(14f);
+            _input.BackColor = Color.White;
+            _input.ForeColor = PanelTheme.TextPrimary;
+            _input.AccessibleName = "网址";
+            Controls.Add(_input);
+
+            _error = new Label();
+            _error.AutoSize = false;
+            _error.BackColor = Color.Transparent;
+            _error.ForeColor = PanelTheme.Danger;
+            _error.Font = PanelTheme.GetFont(11.5f);
+            _error.Text = "";
+            Controls.Add(_error);
+
+            _okButton = new PillButton("添加到转盘", PillButtonStyle.Primary);
+            _cancelButton = new PillButton("取消", PillButtonStyle.Secondary);
+            _okButton.Click += delegate { Submit(); };
+            _cancelButton.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
+            Controls.Add(_okButton);
+            Controls.Add(_cancelButton);
+
+            _input.KeyDown += delegate(object sender, KeyEventArgs e)
+            {
+                if (e.KeyCode == Keys.Enter) { e.Handled = true; e.SuppressKeyPress = true; Submit(); }
+                else if (e.KeyCode == Keys.Escape) { e.Handled = true; e.SuppressKeyPress = true; DialogResult = DialogResult.Cancel; Close(); }
+            };
+            LayoutDialog();
+        }
+
+        private void LayoutDialog()
+        {
+            if (_input == null || _error == null || _okButton == null || _cancelButton == null) return;
+            int w = ClientSize.Width;
+            _input.SetBounds(PanelTheme.P(24), PanelTheme.P(102), w - PanelTheme.P(48), PanelTheme.P(34));
+            _error.SetBounds(PanelTheme.P(26), PanelTheme.P(140), w - PanelTheme.P(52), PanelTheme.P(20));
+            _okButton.SetBounds(w - PanelTheme.P(24) - PanelTheme.P(128), PanelTheme.P(186), PanelTheme.P(128), PanelTheme.P(34));
+            _cancelButton.SetBounds(_okButton.Left - PanelTheme.P(8) - PanelTheme.P(88), PanelTheme.P(186), PanelTheme.P(88), PanelTheme.P(34));
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            Graphics g = e.Graphics;
+            PanelTheme.SetQuality(g);
+            float s = PanelTheme.UiScale;
+            float w = ClientSize.Width / s;
+            PanelTheme.DrawText(g, "添加网址到转盘空间", PanelTheme.GetFont(18f, FontStyle.Bold), PanelTheme.TextPrimary, 24f, 18f, w - 48f, 30f, StringAlignment.Near, StringAlignment.Center);
+            PanelTheme.DrawText(g, "输入要固定的网址。不写协议时会自动补全 https://，网址会显示在转盘空间内环。", PanelTheme.GetFont(12.5f), PanelTheme.TextSecondary, 24f, 56f, w - 48f, 36f, StringAlignment.Near, StringAlignment.Near, true, false);
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            try { SendMessage(_input.Handle, 0x1501, new IntPtr(1), "例如：https://example.com 或 example.com"); } catch { }
+            _input.Focus();
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            LayoutDialog();
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); return true; }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        private void Submit()
+        {
+            string normalized;
+            if (!SpacePins.TryNormalizeWebUrl(_input.Text, out normalized))
+            {
+                _error.Text = "请输入有效的网址，例如 https://example.com";
+                _input.Focus();
+                _input.SelectAll();
+                return;
+            }
+            UrlValue = normalized;
+            DialogResult = DialogResult.OK;
+            Close();
+        }
+    }
+
     internal sealed class PinsEditorCard : Control
     {
         public event Action<string, bool> Notify;   // message, success
         public event EventHandler PinsChanged;
+        public event EventHandler DefaultBrowserRequested;
+        public event EventHandler ChooseBrowserRequested;
 
         private readonly PillButton _addFolder;
         private readonly PillButton _addApp;
+        private readonly PillButton _addUrl;
+        private readonly BrowserSettingBar _browserBar;
         private readonly List<PinRowControl> _rows = new List<PinRowControl>();
         private List<string> _pins = new List<string>();
         private bool _dropHover;
@@ -1234,11 +1459,28 @@ namespace DesktopTurntable
             DragDrop += OnDragDrop;
             _addFolder = new PillButton("+ 添加文件夹", PillButtonStyle.Secondary);
             _addApp = new PillButton("+ 添加应用", PillButtonStyle.Secondary);
+            _addUrl = new PillButton("+ 添加网址", PillButtonStyle.Secondary);
+            Font buttonFont = PanelTheme.GetFont(13f, FontStyle.Bold);
+            _addFolder.Font = buttonFont;
+            _addApp.Font = buttonFont;
+            _addUrl.Font = buttonFont;
             _addFolder.Click += OnAddFolder;
             _addApp.Click += OnAddApp;
+            _addUrl.Click += OnAddUrl;
+            _browserBar = new BrowserSettingBar();
+            _browserBar.DefaultRequested += delegate { if (DefaultBrowserRequested != null) DefaultBrowserRequested(this, EventArgs.Empty); };
+            _browserBar.ChooseRequested += delegate { if (ChooseBrowserRequested != null) ChooseBrowserRequested(this, EventArgs.Empty); };
             Controls.Add(_addFolder);
             Controls.Add(_addApp);
+            Controls.Add(_addUrl);
+            Controls.Add(_browserBar);
             ReloadFromDisk();
+        }
+
+        public string BrowserPath
+        {
+            get { return _browserBar.BrowserPath; }
+            set { _browserBar.BrowserPath = value; }
         }
 
         public void ReloadFromDisk()
@@ -1267,10 +1509,11 @@ namespace DesktopTurntable
 
         private void ArrangeChildren()
         {
-            int bw = PanelTheme.P(122);
+            int bw = PanelTheme.P(100);
             int bh = PanelTheme.P(34);
-            int gap = PanelTheme.P(8);
-            _addApp.SetBounds(Width - PanelTheme.P(18) - bw, PanelTheme.P(18), bw, bh);
+            int gap = PanelTheme.P(6);
+            _addUrl.SetBounds(Width - PanelTheme.P(18) - bw, PanelTheme.P(18), bw, bh);
+            _addApp.SetBounds(_addUrl.Left - gap - bw, PanelTheme.P(18), bw, bh);
             _addFolder.SetBounds(_addApp.Left - gap - bw, PanelTheme.P(18), bw, bh);
             int x = PanelTheme.P(18);
             int ww = Width - PanelTheme.P(36);
@@ -1279,6 +1522,8 @@ namespace DesktopTurntable
             int top = PanelTheme.P(64);
             for (int i = 0; i < _rows.Count; i++)
                 _rows[i].SetBounds(x, top + i * (rowH + rowGap), ww, rowH);
+            int barH = PanelTheme.P(46);
+            _browserBar.SetBounds(x, Height - PanelTheme.P(16) - barH, ww, barH);
         }
 
         protected override void OnResize(EventArgs e) { base.OnResize(e); ArrangeChildren(); }
@@ -1298,11 +1543,11 @@ namespace DesktopTurntable
             PanelTheme.FillRound(g, card, 16f, PanelTheme.Card);
             PanelTheme.DrawRound(g, card, 16f, _dropHover ? PanelTheme.AccentBright : PanelTheme.Border, _dropHover ? 2f : 1f);
             PanelTheme.DrawText(g, "转盘空间常用项", PanelTheme.GetFont(15.5f, FontStyle.Bold), PanelTheme.TextPrimary, 20f, 15f, w - 300f, 24f, StringAlignment.Near, StringAlignment.Center);
-            PanelTheme.DrawText(g, "最多 " + SpacePins.MaxPins + " 个 · 顺序即转盘第一层从左到右的排列顺序 · 支持拖入文件夹或快捷方式", PanelTheme.GetFont(12f), PanelTheme.TextSecondary, 20f, 38f, w - 300f, 20f, StringAlignment.Near, StringAlignment.Center);
+            PanelTheme.DrawText(g, "最多 " + SpacePins.MaxPins + " 个 · 文件夹、应用或网址 · 顺序即内环排列", PanelTheme.GetFont(11.5f), PanelTheme.TextSecondary, 20f, 38f, w - 360f, 20f, StringAlignment.Near, StringAlignment.Center);
 
             if (_pins.Count == 0)
             {
-                RectangleF empty = new RectangleF(18f, 64f, w - 36f, Math.Max(80f, h - 64f - 42f));
+                RectangleF empty = new RectangleF(18f, 64f, w - 36f, Math.Max(80f, h - 64f - 16f - 46f - 12f));
                 PanelTheme.FillRound(g, empty, 12f, PanelTheme.CardSoft);
                 using (Pen dash = new Pen(PanelTheme.BorderStrong, 1.2f))
                 {
@@ -1312,11 +1557,20 @@ namespace DesktopTurntable
                 PanelTheme.FillRound(g, new RectangleF(w / 2f - 24f, 92f, 48f, 48f), 14f, PanelTheme.AccentSoft);
                 UiGlyphs.Draw(g, GlyphKind.Folder, new RectangleF(w / 2f - 13f, 103f, 26f, 26f), PanelTheme.Accent);
                 PanelTheme.DrawText(g, "还没有常用项", PanelTheme.GetFont(14f, FontStyle.Bold), PanelTheme.TextPrimary, 0f, 146f, w, 22f, StringAlignment.Center, StringAlignment.Center);
-                PanelTheme.DrawText(g, "点击右上角添加文件夹或应用，也可以把桌面图标直接拖到这里。", PanelTheme.GetFont(12f), PanelTheme.TextSecondary, 0f, 170f, w, 20f, StringAlignment.Center, StringAlignment.Center);
+                PanelTheme.DrawText(g, "点击右上角添加文件夹、应用或网址，也可以把桌面图标直接拖到这里。", PanelTheme.GetFont(11.5f), PanelTheme.TextSecondary, 0f, 170f, w, 20f, StringAlignment.Center, StringAlignment.Center);
             }
-            else
+        }
+
+        private void OnAddUrl(object sender, EventArgs e)
+        {
+            using (AddUrlDialog dialog = new AddUrlDialog())
             {
-                PanelTheme.DrawText(g, "提示：也可以把文件夹或快捷方式直接拖入此区域；修改会立即保存，下次打开转盘空间时生效。", PanelTheme.GetFont(11.5f), PanelTheme.TextMuted, 22f, h - 28f, w - 44f, 18f, StringAlignment.Near, StringAlignment.Center, false, true);
+                if (dialog.ShowDialog(FindForm()) != DialogResult.OK) return;
+                string message;
+                bool ok = SpacePins.TryAdd(dialog.UrlValue, out message);
+                ReloadFromDisk();
+                if (ok && PinsChanged != null) PinsChanged(this, EventArgs.Empty);
+                if (Notify != null) Notify(message, ok);
             }
         }
 

@@ -506,12 +506,14 @@ namespace DesktopTurntable
         private readonly PinsEditorCard _pinsCard;
         private readonly Action<string, bool> _notify;
         private readonly Action _refreshAll;
+        private bool _relayouting;
 
         public SpacePage(Action<string, bool> notify, Action refreshAll)
         {
             _notify = notify;
             _refreshAll = refreshAll;
             BackColor = PanelTheme.PageBg;
+            AutoScroll = true;
 
             _spaceCard = new SettingCard("启用空白处长按 - 转盘空间", "在桌面空白处按住鼠标左键约 0.5 秒即可唤出转盘空间。关闭后空白处长按不再触发，桌面文件夹长按与托盘功能不受影响。",
                 GlyphKind.Wheel, Color.FromArgb(37, 99, 235), Color.FromArgb(219, 234, 254));
@@ -528,11 +530,39 @@ namespace DesktopTurntable
             };
             _pinsCard.Notify += delegate(string m, bool ok) { if (_notify != null) _notify(m, ok); };
             _pinsCard.PinsChanged += delegate { if (_refreshAll != null) _refreshAll(); };
+            _pinsCard.DefaultBrowserRequested += delegate
+            {
+                AppSettings.SetPreferredBrowser("");
+                _pinsCard.BrowserPath = "";
+                if (_notify != null) _notify("已改为使用系统默认浏览器打开网址。", true);
+            };
+            _pinsCard.ChooseBrowserRequested += delegate
+            {
+                using (OpenFileDialog od = new OpenFileDialog())
+                {
+                    od.Title = "选择用于打开网址的浏览器";
+                    od.Filter = "浏览器程序|*.exe|所有文件|*.*";
+                    od.CheckFileExists = true;
+                    try
+                    {
+                        string current = AppSettings.GetPreferredBrowser();
+                        if (current.Length > 0 && File.Exists(current)) od.InitialDirectory = Path.GetDirectoryName(current);
+                        else od.InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+                    }
+                    catch { }
+                    if (od.ShowDialog(FindForm()) != DialogResult.OK) return;
+                    string chosen = Path.GetFullPath(od.FileName);
+                    AppSettings.SetPreferredBrowser(chosen);
+                    _pinsCard.BrowserPath = AppSettings.GetPreferredBrowser();
+                    if (_notify != null) _notify("已设置使用「" + Path.GetFileName(chosen) + "」打开网址。", true);
+                }
+            };
         }
 
         public void RefreshState()
         {
             _spaceCard.Toggle.Checked = AppSettings.IsSpaceEnabled();
+            _pinsCard.BrowserPath = AppSettings.GetPreferredBrowser();
         }
 
         public void ReloadPins()
@@ -548,14 +578,26 @@ namespace DesktopTurntable
 
         private void Relayout()
         {
-            if (_spaceCard == null) return;
-            int x = PanelTheme.P(24);
-            int w = Math.Max(PanelTheme.P(200), Width - PanelTheme.P(48));
-            int top = PanelTheme.P(2);
-            _spaceCard.SetBounds(x, top, w, PanelTheme.P(92));
-            int listTop = top + PanelTheme.P(102);
-            int listHeight = Math.Max(PanelTheme.P(280), Height - listTop - PanelTheme.P(4));
-            _pinsCard.SetBounds(x, listTop, w, listHeight);
+            if (_spaceCard == null || _relayouting) return;
+            _relayouting = true;
+            try
+            {
+                int x = PanelTheme.P(24);
+                int w = Math.Max(PanelTheme.P(200), Width - PanelTheme.P(48));
+                int top = PanelTheme.P(2);
+                _spaceCard.SetBounds(x, top, w, PanelTheme.P(92));
+                int listTop = top + PanelTheme.P(102);
+                int listHeight = Math.Max(PanelTheme.P(460), Height - listTop - PanelTheme.P(4));
+                _pinsCard.SetBounds(x, listTop, w, listHeight);
+                int contentBottom = listTop + listHeight + PanelTheme.P(4);
+                // Reset stale scroll extents when the window shrinks; otherwise WinForms
+                // keeps a horizontal scrollbar from the previous, wider layout.
+                AutoScrollMinSize = Size.Empty;
+                AutoScrollPosition = Point.Empty;
+                PerformLayout();
+                AutoScrollMinSize = new Size(0, contentBottom);
+            }
+            finally { _relayouting = false; }
         }
     }
 
