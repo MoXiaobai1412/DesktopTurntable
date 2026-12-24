@@ -62,7 +62,7 @@ namespace DesktopTurntable
         private static int Main()
         {
             // ---------- version ----------
-            Check(AppVersion.Current == "1.5.0", "current version is 1.5.0");
+            Check(AppVersion.Current == "1.5.2", "current version is 1.5.2");
             Check(VersionMath.IsNewer("1.6.0", "1.5.0"), "1.6.0 is newer than 1.5.0");
             Check(!VersionMath.IsNewer("1.5.0", "1.5.0"), "equal versions are not newer");
             Check(VersionMath.IsNewer("v1.6", "1.5.9"), "v-prefixed minor bump is newer");
@@ -156,6 +156,17 @@ namespace DesktopTurntable
             // Real registry snapshot: every catalog item is evaluated without exceptions.
             List<InstalledPluginRef> realInstalled = MarketService.InstalledPlugins();
             Check(realInstalled != null, "store: installed plugins can be listed");
+
+            // ---------- update helper script ----------
+            string script = UpdateInstaller.BuildApplyScript(@"C:\stage\it's.exe", @"D:\app\DesktopTurntable.exe", 4321);
+            Check(script.IndexOf("$oldPid=4321", StringComparison.Ordinal) >= 0, "helper: waiting pid embedded");
+            Check(script.IndexOf("C:\\stage\\it''s.exe", StringComparison.Ordinal) >= 0, "helper: single quotes in staged path escaped");
+            Check(script.IndexOf("D:\\app\\DesktopTurntable.exe", StringComparison.Ordinal) >= 0, "helper: target path embedded");
+            Check(script.IndexOf("Get-Process -Id $oldPid", StringComparison.Ordinal) >= 0, "helper: waits for old process by polling");
+            Check(script.IndexOf("Start-Sleep -Milliseconds 250", StringComparison.Ordinal) >= 0, "helper: retry loop present");
+            Check(script.IndexOf("Start-Process -FilePath $target -WorkingDirectory $dir", StringComparison.Ordinal) >= 0, "helper: restarts with working directory");
+            Check(script.IndexOf("apply-update.log", StringComparison.Ordinal) >= 0, "helper: writes diagnostics log");
+            Check(script.IndexOf("Wait-Process", StringComparison.Ordinal) < 0, "helper: no fixed short Wait-Process timeout");
 
             Console.WriteLine("Passed: " + _pass + ", Failed: " + _fail);
             return _fail == 0 ? 0 : 1;

@@ -18,6 +18,7 @@ namespace DesktopTurntable
         private ToolStripMenuItem _startupItem;
         private ToolStripMenuItem _spaceItem;
         private bool _exiting;
+        private bool _restartPending;
 
         public TrayContext(WheelController controller)
         {
@@ -205,6 +206,7 @@ namespace DesktopTurntable
         {
             TrayContext tray = _instance;
             if (tray == null) return;
+            tray._restartPending = true;
             try { tray._tray.Visible = false; } catch { }
         }
 
@@ -233,9 +235,7 @@ namespace DesktopTurntable
                                 tray._tray.ShowBalloonTip(3500, "桌面转盘", "发现新版本 v" + info.Version + "，已自动下载，正在重启完成更新…", ToolTipIcon.Info);
                                 if (UpdateInstaller.LaunchAndExit(staged, out error))
                                 {
-                                    tray._exiting = true;
-                                    try { tray._tray.Visible = false; } catch { }
-                                    tray.ExitThread();
+                                    tray.ShutdownAndExit();
                                     return;
                                 }
                             }
@@ -258,6 +258,13 @@ namespace DesktopTurntable
                 {
                     panel.ShowDialog();
                 }
+                // The update flow hides the tray icon and closes this dialog first. The process must really
+                // exit afterwards, otherwise the helper can never replace the exe and the tray icon stays gone.
+                if (_restartPending)
+                {
+                    _restartPending = false;
+                    ShutdownAndExit();
+                }
             }
             catch (Exception ex)
             {
@@ -268,6 +275,12 @@ namespace DesktopTurntable
 
 
         private void OnExit(object sender, EventArgs e)
+        {
+            ShutdownAndExit();
+        }
+
+        /// <summary>Stops the wheel controller, removes the tray icon and ends the message loop exactly once.</summary>
+        private void ShutdownAndExit()
         {
             if (_exiting) return;
             _exiting = true;

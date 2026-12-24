@@ -16,7 +16,7 @@ namespace DesktopTurntable
     /// <summary>Version of the desktop application itself (plugins and effects have their own versions).</summary>
     internal static class AppVersion
     {
-        public const string Current = "1.5.0";
+        public const string Current = "1.5.2";
         public static readonly string GitHubOwner = "MoXiaobai1412";
         public static readonly string GitHubRepo = "DesktopTurntable";
         public static string ReleasesPage { get { return "https://github.com/" + GitHubOwner + "/" + GitHubRepo + "/releases"; } }
@@ -497,12 +497,25 @@ namespace DesktopTurntable
                 "$source='" + (sourceExe ?? "").Replace("'", "''") + "'\r\n" +
                 "$target='" + (targetExe ?? "").Replace("'", "''") + "'\r\n" +
                 "$oldPid=" + waitingProcessId.ToString(CultureInfo.InvariantCulture) + "\r\n" +
-                "try { Wait-Process -Id $oldPid -Timeout 20 -ErrorAction SilentlyContinue } catch { }\r\n" +
+                "$log=Join-Path $PSScriptRoot 'apply-update.log'\r\n" +
+                "function Note($m) { try { Add-Content -LiteralPath $log -Value ((Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + ' ' + $m) -Encoding UTF8 } catch { } }\r\n" +
+                "Note ('helper started: pid=' + $oldPid + ' source=' + $source + ' target=' + $target)\r\n" +
+                "for ($i=0; $i -lt 240; $i++) {\r\n" +
+                "  if (-not (Get-Process -Id $oldPid -ErrorAction SilentlyContinue)) { break }\r\n" +
+                "  Start-Sleep -Milliseconds 250\r\n" +
+                "}\r\n" +
+                "if (Get-Process -Id $oldPid -ErrorAction SilentlyContinue) { Note 'old process is still running; replacing anyway' }\r\n" +
                 "$done=$false\r\n" +
-                "for ($i=0; $i -lt 80; $i++) {\r\n" +
+                "for ($i=0; $i -lt 240; $i++) {\r\n" +
                 "  try { Copy-Item -LiteralPath $source -Destination $target -Force -ErrorAction Stop; $done=$true; break } catch { Start-Sleep -Milliseconds 250 }\r\n" +
                 "}\r\n" +
-                "if ($done) { try { Start-Process -FilePath $target } catch { } }\r\n";
+                "if ($done) {\r\n" +
+                "  Note ('replaced ' + $target)\r\n" +
+                "  $dir=Split-Path -Parent $target\r\n" +
+                "  for ($i=0; $i -lt 3; $i++) {\r\n" +
+                "    try { Start-Process -FilePath $target -WorkingDirectory $dir; Note 'restarted'; break } catch { Note ('restart failed: ' + $_.Exception.Message); Start-Sleep -Milliseconds 500 }\r\n" +
+                "  }\r\n" +
+                "} else { Note 'failed: could not replace the executable' }\r\n";
             return ps;
         }
 
@@ -530,6 +543,7 @@ namespace DesktopTurntable
                 psi.UseShellExecute = false;
                 psi.CreateNoWindow = true;
                 psi.WindowStyle = ProcessWindowStyle.Hidden;
+                psi.WorkingDirectory = Path.GetDirectoryName(script);
                 Process.Start(psi);
                 AppLog.Debug("Update staged, restarting via helper: " + stagedExe);
                 return true;
