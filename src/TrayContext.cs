@@ -35,10 +35,10 @@ namespace DesktopTurntable
             _icon = LoadAppIcon();
             _menu = new ContextMenuStrip();
             _menu.ShowImageMargin = false;
-            // Rebuild the very short menu right before every display. Rebuilding at open time
-            // guarantees that only these entries can ever be shown, even if Explorer holds on
-            // to an old tray icon or a previous menu instance while the app is being replaced.
-            _menu.Opening += delegate { BuildTrayMenu(); };
+            // Build the complete menu once, before assigning it to NotifyIcon. The two commands
+            // are static; mutating Items from Opening makes the shown menu depend on WinForms'
+            // opening-time layout pass, so keep the menu populated and measured before first use.
+            BuildTrayMenu();
 
             _tray = new NotifyIcon();
             _tray.Icon = _icon;
@@ -53,8 +53,6 @@ namespace DesktopTurntable
 
         private void BuildTrayMenu()
         {
-            for (int i = _menu.Items.Count - 1; i >= 0; i--) _menu.Items[i].Dispose();
-
             ToolStripMenuItem panelItem = new ToolStripMenuItem("打开控制面板…");
             panelItem.Font = new Font(panelItem.Font, FontStyle.Bold);
             panelItem.Click += delegate { OpenControlPanel("overview"); };
