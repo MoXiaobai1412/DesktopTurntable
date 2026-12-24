@@ -26,12 +26,13 @@ WIDTHS = {
     "backdrop-effects.gif": 900,
     "control-panel.gif": 900,
 }
-PANEL_PAGES = ["overview", "space", "appearance", "plugins", "icons", "update", "help"]
+PANEL_PAGES = ["overview", "space", "appearance", "plugins", "store", "icons", "update", "help"]
 PANEL_HOLD_MS = {
     "overview": 1250,
     "space": 1500,
     "appearance": 1500,
     "plugins": 1550,
+    "store": 1900,
     "icons": 1550,
     "update": 1900,
     "help": 1400,

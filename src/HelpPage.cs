@@ -88,7 +88,7 @@ namespace DesktopTurntable
                 "在「外观与灰幕」页切换经典灰幕、极光、星尘、夜雨等特效，还能隐藏快捷方式小箭头，让桌面更干净。"),
             new Topic(GlyphKind.ShortcutArrow, Color.FromArgb(225, 29, 72), Color.FromArgb(255, 228, 230),
                 "图标与插件",
-                "右键文件夹或 .lnk 可「更改图标」；「自定义图标」页把仓库图标绑定到任意文件、快捷方式或文件夹，「插件管理」页启停插件。")
+                "右键文件夹或 .lnk 可「更改图标」；「自定义图标」页把仓库图标绑定到任意文件、快捷方式或文件夹，「插件商店」页下载拓展与特效，「插件管理」页启停插件。")
         };
 
         private static readonly string[] TipTitles =
@@ -104,7 +104,7 @@ namespace DesktopTurntable
             "窗口或标签页较多时，滚轮、PageUp、PageDown 只翻外环，内环常用项保持不变。",
             "切换时会重启 Windows 资源管理器，已打开的文件夹窗口会被关闭；关闭开关即可恢复。",
             "「更改图标」支持文件夹、.lnk 和 .url；「自定义图标」页可把图标绑定到任意文件或文件夹。",
-            "把 DLL 放进拓展或灰幕插件目录，再到「插件管理」页重新加载；支持随时启用、停用或删除。"
+            "「插件商店」页分别展示灰幕特效与转盘拓展，可下载安装；也可把 DLL 放进对应目录再到「插件管理」页重新加载，支持随时启用、停用或删除。"
         };
 
         private static readonly Color[] TipAccents =

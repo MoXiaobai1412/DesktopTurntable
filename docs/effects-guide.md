@@ -4,7 +4,7 @@
 
 > 适用版本：桌面转盘 **1.5 及以上**，.NET Framework 4.8（Windows 10/11 自带，不需要安装 .NET SDK 或 Visual Studio）。
 >
-> 📚 这是特效插件的完整制作指南。只想安装现成特效：打开控制面板 →「插件管理」→ 顶部插件商店，勾选「仲夏流萤」「星云幻境」「深海潮汐」「太阳系仪」即可；想自己写：从[第 1 节](#1-原理特效插件是什么)读起，复制[最小模板](#41-最小可运行模板)就能编译出第一个 DLL。
+> 📚 这是特效插件的完整制作指南。只想安装现成特效：打开控制面板 →「插件商店」→「灰幕特效插件」组，勾选「仲夏流萤」「星云幻境」「深海潮汐」「太阳系仪」即可；想自己写：从[第 1 节](#1-原理特效插件是什么)读起，复制[最小模板](#41-最小可运行模板)就能编译出第一个 DLL。
 
 ## 0. 先看效果和源码
 
@@ -331,8 +331,8 @@ class EffectPreview
 - [ ] 在 1280×720、1920×1080、2560×1440 与 150% DPI 下分别看过静态帧；测试 `seconds` 很大时无异常。
 - [ ] 关闭再打开转盘、点其他特效再切回，动画能重新运行且无 GDI 句柄持续增长。
 - [ ] 仅引用 `DesktopTurntable.exe` 与 .NET Framework 自带程序集，目标为 .NET Framework 4.8、C# 5 可编译。
-- [ ] 如果上架本仓库的 GitHub 特效目录：把 DLL 与说明/截图放进 `marketplace/effects/`，在 `marketplace/catalog.json` 里登记 `kind: "effect"`、Id、名称、版本、下载文件名、SHA-256 与大小；在控制面板「插件管理」页顶部的插件商店中会自动拉取并显示；名称或 Id 不得与已有插件重名。
-- [ ] 运行仓库根目录的 `python tools/verify_marketplace.py`，确认登记的 DLL 存在、大小和 SHA-256 一致；再提交 PR，等待合并后所有用户就能在「插件管理 → 插件商店」看到并安装你的特效。
+- [ ] 如果上架本仓库的 GitHub 特效目录：把 DLL 与说明/截图放进 `marketplace/effects/`，在 `marketplace/catalog.json` 里登记 `kind: "effect"`、Id、名称、版本、下载文件名、SHA-256 与大小；在控制面板「插件商店」→「灰幕特效插件」组中会自动拉取并显示；名称或 Id 不得与已有插件重名。
+- [ ] 运行仓库根目录的 `python tools/verify_marketplace.py`，确认登记的 DLL 存在、大小和 SHA-256 一致；再提交 PR，等待合并后所有用户就能在「插件商店 → 灰幕特效插件」看到并安装你的特效。
 
 安装给普通用户时，把 DLL 放进 `%LOCALAPPDATA%\DesktopTurntable\effects` 后点「重新加载特效」。卸载时在「插件管理」删除该 DLL（被占用时会在下次启动删除），或退出程序后手动删文件。停用不会删除文件，只是不显示该 DLL 里的特效。
 
@@ -373,4 +373,4 @@ class EffectPreview
 依次确认：目标框架 `.NET Framework 4.8`、编译参数 `/target:library`、引用的是仓库的 `dist\DesktopTurntable.exe` 和 `System.Drawing.dll`、类为 `public` 且有无参构造、`Id` 未被占用、DLL 所在目录确实是 `%LOCALAPPDATA%\DesktopTurntable\effects`。然后看 `log.txt` 的 `Load effect plugin failed` 记录。
 
 **Q：怎么进 GitHub 商店？**
-参照 `docs\marketplace.md` 准备 `marketplace/effects/<Name>.dll` 并在 `marketplace/catalog.json` 增加条目，运行 `python tools/verify_marketplace.py`，提交 PR。合并后用户下次打开「插件管理」的插件商店即可看到；每个 DLL 的 SHA-256 和文件大小都会校验。
+参照 `docs\marketplace.md` 准备 `marketplace/effects/<Name>.dll` 并在 `marketplace/catalog.json` 增加条目，运行 `python tools/verify_marketplace.py`，提交 PR。合并后用户下次打开「插件商店」→「灰幕特效插件」即可看到；每个 DLL 的 SHA-256 和文件大小都会校验。

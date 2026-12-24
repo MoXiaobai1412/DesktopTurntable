@@ -164,7 +164,7 @@ namespace DesktopTurntable
 
     internal enum GlyphKind
     {
-        Wheel, Overview, Power, Startup, ShortcutArrow, Backdrop, Sparkle, Folder, Clock, Check, Help, Update, Download
+        Wheel, Overview, Power, Startup, ShortcutArrow, Backdrop, Sparkle, Folder, Clock, Check, Help, Update, Download, Store
     }
 
     internal static class UiGlyphs
@@ -320,6 +320,14 @@ namespace DesktopTurntable
                             g.DrawLine(pen, cx, y + h * 0.64f, cx - w * 0.20f, y + h * 0.44f);
                             g.DrawLine(pen, cx, y + h * 0.64f, cx + w * 0.20f, y + h * 0.44f);
                             g.DrawLine(pen, x + w * 0.14f, y + h * 0.88f, x + w * 0.86f, y + h * 0.88f);
+                            break;
+                        }
+                    case GlyphKind.Store:
+                        {
+                            // Shopping bag: rounded body with a curved handle above it.
+                            RectangleF body = new RectangleF(x + w * 0.16f, y + h * 0.34f, w * 0.68f, h * 0.54f);
+                            PanelTheme.DrawRound(g, body, w * 0.12f, color, penW);
+                            g.DrawArc(pen, x + w * 0.32f, y + h * 0.10f, w * 0.36f, h * 0.42f, 180f, 180f);
                             break;
                         }
                 }
@@ -788,13 +796,30 @@ namespace DesktopTurntable
             int x = PanelTheme.P(12);
             int w = Width - PanelTheme.P(24);
             int y = PanelTheme.P(102);
+            int linkTop = Height - PanelTheme.P(172);
             int h = PanelTheme.P(44);
             int gap = PanelTheme.P(6);
+            // With many destinations the fixed 44px rows would run into the GitHub link; step the
+            // row height (and gap) down until every item fits in the space above the link.
+            if (_items.Count > 0)
+            {
+                int available = linkTop - y - PanelTheme.P(10);
+                if (_items.Count * h + (_items.Count - 1) * gap > available)
+                {
+                    h = PanelTheme.P(38);
+                    gap = PanelTheme.P(4);
+                    if (_items.Count * h + (_items.Count - 1) * gap > available)
+                    {
+                        h = PanelTheme.P(34);
+                        gap = PanelTheme.P(3);
+                    }
+                }
+            }
             for (int i = 0; i < _items.Count; i++)
             {
                 _items[i].SetBounds(x, y + i * (h + gap), w, h);
             }
-            if (_link != null) _link.SetBounds(x, Height - PanelTheme.P(172), w, PanelTheme.P(40));
+            if (_link != null) _link.SetBounds(x, linkTop, w, PanelTheme.P(40));
         }
 
         protected override void OnPaintBackground(PaintEventArgs e)

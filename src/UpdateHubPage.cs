@@ -8,7 +8,7 @@ using System.Windows.Forms;
 
 namespace DesktopTurntable
 {
-    /// <summary>Modern page for application updates and update preferences. Plugin downloads live in the Plugins page store.</summary>
+    /// <summary>Plain, understated page for application updates and update preferences. Plugin downloads live in the Plugin Store page.</summary>
     internal sealed class UpdateHubPage : Panel
     {
         private readonly WheelController _controller;
@@ -50,7 +50,7 @@ namespace DesktopTurntable
             _manualHint.ForeColor = PanelTheme.TextMuted;
             _manualHint.Font = PanelTheme.GetFont(11.5f);
             _manualHint.TextAlign = ContentAlignment.TopLeft;
-            _manualHint.Text = "GitHub Releases 发布完整的程序安装包、版本说明和 SHA-256 校验文件。\r\n插件与特效的安装、更新已移至「插件管理 → 插件商店」；制作灰幕特效请阅读仓库 examples\\effects\\README.md，制作转盘空间扩展请阅读 docs\\expansions.md。";
+            _manualHint.Text = "GitHub Releases 发布完整的程序安装包、版本说明和 SHA-256 校验文件。\r\n插件与特效的安装、更新请前往「插件商店」；制作灰幕特效请阅读仓库 examples\\effects\\README.md，制作转盘空间扩展请阅读 docs\\expansions.md。";
 
             Controls.Add(_status);
             Controls.Add(_checkButton);
@@ -143,14 +143,14 @@ namespace DesktopTurntable
                         _latest = info;
                         _staged = null;
                         string notes = CleanNotes(info.Title, info.Notes);
-                        SetStatus(true, false, false, "发现新版本 v" + info.Version, "当前 v" + AppVersion.Current + " · 最新发行版 v" + info.Version + (notes.Length > 0 ? "\r\n" + notes : "\r\n点击「下载并安装」获取官方发行包；下载后会校验 SHA-256。"));
+                        SetStatus(true, false, false, "发现新版本 v" + info.Version, "最新发行版 v" + info.Version + (notes.Length > 0 ? "\r\n" + notes : "\r\n点击「下载并安装」获取官方发行包；下载后会校验 SHA-256。"));
                         if (!silent) _notify("发现新版本 v" + info.Version + "。", true);
                     }
                     else
                     {
                         _latest = info;
                         _staged = null;
-                        SetStatus(false, true, false, "已是最新版本 v" + AppVersion.Current, "GitHub 上没有比当前更新的正式发行版。插件与特效的安装和更新请前往「插件管理」的插件商店。");
+                        SetStatus(false, true, false, "已是最新版本 v" + AppVersion.Current, "GitHub 上没有比当前更新的正式发行版。");
                         if (!silent) _notify("当前已是最新版本 v" + AppVersion.Current + "。", true);
                     }
                     UpdateButtons();
@@ -231,12 +231,12 @@ namespace DesktopTurntable
             float W = Width / s;
             int margin = 24, top = 22;
             int cw = Math.Max(200, (int)Math.Round(W) - margin * 2);
-            _status.SetBounds(P(margin), P(top), P(cw), P(184));
-            int rowY = top + 184 + 12;
+            _status.SetBounds(P(margin), P(top), P(cw), P(134));
+            int rowY = top + 134 + 14;
             _checkButton.SetBounds(P(margin), P(rowY), P(116), P(36));
             _updateButton.SetBounds(P(margin + 128), P(rowY), P(190), P(36));
             _releaseButton.SetBounds(P(margin + 330), P(rowY), P(138), P(36));
-            int cardsY = rowY + 36 + 16;
+            int cardsY = rowY + 36 + 18;
             int half = (cw - 16) / 2;
             _startupCard.SetBounds(P(margin), P(cardsY), P(half), P(94));
             _autoCard.SetBounds(P(margin + half + 16), P(cardsY), P(half), P(94));
@@ -251,10 +251,14 @@ namespace DesktopTurntable
         private int P(float logical) { return (int)Math.Round(logical * PanelTheme.UiScale); }
     }
 
+    /// <summary>
+    /// Quiet, flat status card for the update page: no gradient banner, just a white surface with a
+    /// small state pill, the current version, the headline and two lines of detail.
+    /// </summary>
     internal sealed class UpdateStatusCard : Control
     {
-        public string Headline = "版本更新与下载";
-        public string Detail = "当前版本 v" + AppVersion.Current + " · 检查 GitHub 上的正式版本并校验 SHA-256；插件与特效请前往「插件管理 → 插件商店」。";
+        public string Headline = "检查应用更新";
+        public string Detail = "检查 GitHub 上的正式发行版并校验 SHA-256，安装包仅来自官方 Releases。";
         public bool Busy;
         public bool HasUpdate;
         public bool UpToDate;
@@ -275,140 +279,31 @@ namespace DesktopTurntable
             g.ScaleTransform(PanelTheme.UiScale, PanelTheme.UiScale);
             float w = Width / PanelTheme.UiScale, h = Height / PanelTheme.UiScale;
             RectangleF card = new RectangleF(0.5f, 0.5f, w - 1f, h - 1f);
-            Color a = Failed ? Color.FromArgb(120, 53, 15) : Color.FromArgb(29, 78, 216);
-            Color b = Failed ? Color.FromArgb(180, 83, 9) : Color.FromArgb(6, 148, 160);
-            if (UpToDate) { a = Color.FromArgb(4, 120, 87); b = Color.FromArgb(8, 145, 178); }
-            using (LinearGradientBrush bg = new LinearGradientBrush(card, a, b, 12f))
-            using (GraphicsPath path = PanelTheme.RoundPath(card, 20f))
-                g.FillPath(bg, path);
-            using (Pen ring = new Pen(Color.FromArgb(40, 255, 255, 255), 1.5f))
-            {
-                g.DrawEllipse(ring, w - 160f, -40f, 190f, 190f);
-                g.DrawEllipse(ring, w - 105f, -5f, 120f, 120f);
-                g.DrawEllipse(ring, w - 70f, 20f, 50f, 50f);
-            }
-            PanelTheme.DrawText(g, "桌面转盘  ·  v" + AppVersion.Current, PanelTheme.GetFont(11f, FontStyle.Bold), Color.FromArgb(205, 235, 255), 28f, 22f, w - 56f, 20f, StringAlignment.Near, StringAlignment.Center);
-            PanelTheme.DrawText(g, Headline, PanelTheme.GetFont(26f, FontStyle.Bold), Color.White, 28f, 46f, w - 56f, 40f, StringAlignment.Near, StringAlignment.Center);
-            PanelTheme.DrawText(g, Detail, PanelTheme.GetFont(12.5f), Color.FromArgb(228, 242, 255), 29f, 96f, w - 100f, 68f, StringAlignment.Near, StringAlignment.Near, true);
-            string badge = Busy ? "● 正在处理" : (HasUpdate ? "↑ 可更新" : (UpToDate ? "✓ 最新版" : (Failed ? "! 需要重试" : "版本 " + AppVersion.Current)));
-            SizeF badgeSize = g.MeasureString(badge, PanelTheme.GetFont(11f, FontStyle.Bold));
-            float bw = badgeSize.Width + 24f;
-            RectangleF br = new RectangleF(w - bw - 24f, 22f, bw, 26f);
-            PanelTheme.FillRound(g, br, 13f, Color.FromArgb(48, 255, 255, 255));
-            PanelTheme.DrawText(g, badge, PanelTheme.GetFont(11f, FontStyle.Bold), Color.White, br.X, br.Y, br.Width, br.Height, StringAlignment.Center, StringAlignment.Center);
-        }
-    }
+            PanelTheme.FillRound(g, card, 16f, PanelTheme.Card);
+            PanelTheme.DrawRound(g, card, 16f, PanelTheme.Border, 1f);
 
-    /// <summary>A selectable card in the Plugins page marketplace list. Conflict (duplicate-name) cards cannot be selected.</summary>
-    internal sealed class MarketItemCard : Control
-    {
-        public readonly MarketItem Item;
-        public readonly MarketEvaluation Evaluation;
-        private bool _hover;
-        private bool _selected;
-        public event Action SelectionChanged;
+            // Current version caption, top-left.
+            PanelTheme.DrawText(g, "当前版本  v" + AppVersion.Current, PanelTheme.GetFont(12f, FontStyle.Bold), PanelTheme.TextSecondary,
+                24f, 16f, w - 160f, 20f, StringAlignment.Near, StringAlignment.Center);
 
-        public bool Selected { get { return _selected; } }
-        public bool Installed { get { return Evaluation.Installed; } }
-        public bool UpdateAvailable { get { return Evaluation.UpdateAvailable; } }
-        public bool Conflict { get { return Evaluation.Conflict; } }
+            // Plain status pill, top-right.
+            string badge = Busy ? "检查中…" : (HasUpdate ? "可更新" : (UpToDate ? "已是最新" : (Failed ? "检查失败" : "未检查")));
+            Color badgeText, badgeBg;
+            if (Failed) { badgeText = Color.FromArgb(185, 28, 28); badgeBg = Color.FromArgb(254, 226, 226); }
+            else if (HasUpdate) { badgeText = Color.FromArgb(180, 83, 9); badgeBg = Color.FromArgb(254, 243, 199); }
+            else if (UpToDate) { badgeText = Color.FromArgb(4, 120, 87); badgeBg = Color.FromArgb(209, 250, 229); }
+            else { badgeText = PanelTheme.TextSecondary; badgeBg = Color.FromArgb(241, 245, 249); }
+            Font badgeFont = PanelTheme.GetFont(11f, FontStyle.Bold);
+            float bw = g.MeasureString(badge, badgeFont).Width + 24f;
+            RectangleF br = new RectangleF(w - bw - 22f, 14f, bw, 24f);
+            PanelTheme.FillRound(g, br, 12f, badgeBg);
+            PanelTheme.DrawText(g, badge, badgeFont, badgeText, br.X, br.Y, br.Width, br.Height, StringAlignment.Center, StringAlignment.Center);
 
-        public MarketItemCard(MarketEvaluation evaluation)
-        {
-            Evaluation = evaluation;
-            Item = evaluation.Item;
-            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
-            BackColor = PanelTheme.PageBg;
-            Cursor = Conflict ? Cursors.Default : Cursors.Hand;
-            TabStop = !Conflict;
-            AccessibleName = Item.Name;
-            AccessibleDescription = Evaluation.Reason;
-        }
-
-        protected override void OnPaintBackground(PaintEventArgs e) { e.Graphics.Clear(Parent != null ? Parent.BackColor : PanelTheme.PageBg); }
-
-        protected override void OnPaint(PaintEventArgs e)
-        {
-            Graphics g = e.Graphics;
-            PanelTheme.SetQuality(g);
-            g.ScaleTransform(PanelTheme.UiScale, PanelTheme.UiScale);
-            float w = Width / PanelTheme.UiScale, h = Height / PanelTheme.UiScale;
-            RectangleF card = new RectangleF(0.5f, 0.5f, w - 1f, h - 1f);
-            Color border = _selected ? PanelTheme.Accent : (_hover && !Conflict ? PanelTheme.BorderStrong : PanelTheme.Border);
-            PanelTheme.FillRound(g, card, 14f, _selected ? Color.FromArgb(239, 246, 255) : (Conflict ? Color.FromArgb(250, 250, 250) : Color.White));
-            PanelTheme.DrawRound(g, card, 14f, border, _selected ? 1.6f : 1f);
-            RectangleF box = new RectangleF(18f, (h - 22f) / 2f, 22f, 22f);
-            if (_selected)
-            {
-                PanelTheme.FillRound(g, box, 6f, PanelTheme.Accent);
-                using (Pen check = new Pen(Color.White, 2f))
-                {
-                    check.StartCap = LineCap.Round; check.EndCap = LineCap.Round; check.LineJoin = LineJoin.Round;
-                    g.DrawLines(check, new PointF[] { new PointF(box.X + 5f, box.Y + 11f), new PointF(box.X + 9f, box.Y + 15f), new PointF(box.X + 17f, box.Y + 7f) });
-                }
-            }
-            else if (Conflict)
-            {
-                PanelTheme.FillRound(g, box, 6f, Color.FromArgb(241, 245, 249));
-                PanelTheme.DrawRound(g, box, 6f, Color.FromArgb(203, 213, 225), 1.5f);
-                using (Pen dash = new Pen(Color.FromArgb(148, 163, 184), 1.6f))
-                    g.DrawLine(dash, box.X + 6f, box.Y + 11f, box.X + 16f, box.Y + 11f);
-            }
-            else PanelTheme.DrawRound(g, box, 6f, Color.FromArgb(148, 163, 184), 1.5f);
-            float kindX = 58f;
-            Color kindColor = Item.IsEffect ? Color.FromArgb(124, 58, 237) : Color.FromArgb(37, 99, 235);
-            Color kindBg = Item.IsEffect ? Color.FromArgb(237, 233, 254) : Color.FromArgb(219, 234, 254);
-            string kind = Item.IsEffect ? "灰幕特效" : "转盘拓展";
-            RectangleF badge = new RectangleF(kindX, (h - 54f) / 2f, 76f, 24f);
-            PanelTheme.FillRound(g, badge, 8f, kindBg);
-            PanelTheme.DrawText(g, kind, PanelTheme.GetFont(10.5f, FontStyle.Bold), kindColor, badge.X, badge.Y, badge.Width, badge.Height, StringAlignment.Center, StringAlignment.Center);
-            float titleX = kindX + 88f;
-            string name = Item.Name + "  v" + Item.Version;
-            PanelTheme.DrawText(g, name, PanelTheme.GetFont(13.5f, FontStyle.Bold), Conflict ? PanelTheme.TextMuted : PanelTheme.TextPrimary, titleX, (h - 54f) / 2f, w - titleX - 160f, 24f, StringAlignment.Near, StringAlignment.Center, false, true);
-            string sub = Item.Description;
-            if (Conflict) sub = Evaluation.Reason + (string.IsNullOrEmpty(Item.Description) ? "" : "  ·  " + Item.Description);
-            else if (string.IsNullOrEmpty(sub)) sub = Item.Id + " · 来自 GitHub 插件商店";
-            else sub = sub + "  ·  " + Item.Id;
-            PanelTheme.DrawText(g, sub, PanelTheme.GetFont(11f), PanelTheme.TextMuted, titleX, (h - 54f) / 2f + 24f, w - titleX - 148f, 22f, StringAlignment.Near, StringAlignment.Center, false, true);
-            string state;
-            Color stateColor;
-            Color stateBg;
-            if (Conflict) { state = "重名 · 不下载"; stateColor = Color.FromArgb(185, 28, 28); stateBg = Color.FromArgb(254, 226, 226); }
-            else if (UpdateAvailable) { state = "可更新"; stateColor = Color.FromArgb(180, 83, 9); stateBg = Color.FromArgb(254, 243, 199); }
-            else if (Installed) { state = "已安装"; stateColor = Color.FromArgb(4, 120, 87); stateBg = Color.FromArgb(209, 250, 229); }
-            else { state = "未安装"; stateColor = PanelTheme.TextMuted; stateBg = Color.FromArgb(241, 245, 249); }
-            float sw = Conflict ? 96f : 78f;
-            RectangleF sr = new RectangleF(w - sw - 22f, (h - 26f) / 2f, sw, 26f);
-            PanelTheme.FillRound(g, sr, 9f, stateBg);
-            PanelTheme.DrawText(g, state, PanelTheme.GetFont(10.5f, FontStyle.Bold), stateColor, sr.X, sr.Y, sr.Width, sr.Height, StringAlignment.Center, StringAlignment.Center);
-        }
-
-        private void Toggle()
-        {
-            if (Conflict) return;
-            _selected = !_selected;
-            Invalidate();
-            if (SelectionChanged != null) SelectionChanged();
-        }
-        protected override void OnClick(EventArgs e) { Toggle(); base.OnClick(e); }
-        protected override void OnKeyDown(KeyEventArgs e) { if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space) { e.Handled = true; Toggle(); return; } base.OnKeyDown(e); }
-        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
-        protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
-    }
-
-    internal static class PillButtonUpdateExtensions
-    {
-        public static int EnabledCount(this PillButton button)
-        {
-            Control p = button.Parent;
-            if (p == null) return 0;
-            int count = 0;
-            for (int i = 0; i < p.Controls.Count; i++)
-            {
-                MarketItemCard c = p.Controls[i] as MarketItemCard;
-                if (c != null && c.Selected && !c.Conflict) count++;
-            }
-            return count;
+            // Headline and a short explanation.
+            PanelTheme.DrawText(g, Headline, PanelTheme.GetFont(20f, FontStyle.Bold), PanelTheme.TextPrimary,
+                24f, 46f, w - 48f, 30f, StringAlignment.Near, StringAlignment.Center, false, true);
+            PanelTheme.DrawText(g, Detail, PanelTheme.GetFont(12f), PanelTheme.TextSecondary,
+                24f, 80f, w - 48f, 44f, StringAlignment.Near, StringAlignment.Near, true, true);
         }
     }
 }

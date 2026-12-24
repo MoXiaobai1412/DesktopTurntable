@@ -57,12 +57,27 @@ try {
     [System.Windows.Forms.Application]::DoEvents()
     Start-Sleep -Milliseconds 450
     $navigate = $type.GetMethod('Navigate', $flags)
-    $pages = @('overview', 'space', 'appearance', 'plugins', 'icons', 'update', 'help')
+    $pages = @('overview', 'space', 'appearance', 'plugins', 'store', 'icons', 'update', 'help')
     foreach ($page in $pages) {
         $navigate.Invoke($form, [object[]]@($page)) | Out-Null
         for ($i = 0; $i -lt 16; $i++) {
             [System.Windows.Forms.Application]::DoEvents()
             Start-Sleep -Milliseconds 35
+        }
+        if ($page -eq 'store') {
+            # The store pulls its catalog from GitHub in the background; wait until the rows exist
+            # (bounded so the renderer still works offline and simply captures the loading state).
+            $store = $type.GetField('_storePage', $flags).GetValue($form)
+            $loading = $store.GetType().GetField('_loading', $flags)
+            for ($i = 0; $i -lt 160; $i++) {
+                [System.Windows.Forms.Application]::DoEvents()
+                if (-not $loading.GetValue($store)) { break }
+                Start-Sleep -Milliseconds 50
+            }
+            for ($i = 0; $i -lt 10; $i++) {
+                [System.Windows.Forms.Application]::DoEvents()
+                Start-Sleep -Milliseconds 35
+            }
         }
         $bmp = New-Object System.Drawing.Bitmap $form.Width, $form.Height
         $form.DrawToBitmap($bmp, (New-Object System.Drawing.Rectangle 0, 0, $form.Width, $form.Height))

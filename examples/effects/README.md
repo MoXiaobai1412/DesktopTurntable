@@ -19,4 +19,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File examples\effects\build.ps1
 
 想从零学习如何制作插件、API 契约、性能优化、调试与上架商店，请阅读完整开发手册：**[`docs/effects-guide.md`](../../docs/effects-guide.md)**。
 
-也可以不编译，直接在控制面板 →「插件管理」→ 顶部插件商店勾选安装这四个例子的预编译版本。
+也可以不编译，直接在控制面板 →「插件商店」→「灰幕特效插件」勾选安装这四个例子的预编译版本。
