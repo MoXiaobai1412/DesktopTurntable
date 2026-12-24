@@ -9,6 +9,7 @@
 [![C# 5.0](https://img.shields.io/badge/C%23-5.0-239120?logo=csharp&logoColor=white)](#)
 [![EXE 400 KB](https://img.shields.io/badge/EXE-400%20KB-22c55e)](#)
 [![License MIT](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
+[![AI Agent · DeepSeek Harness](https://img.shields.io/badge/AI%20Agent-DeepSeek%20Harness-4D6BFE?logo=deepseek&logoColor=white)](#)
 
 ![桌面转盘动图：长按文件夹图标展开转盘，按住拖向子文件夹时金色高亮](docs/gifs/wheel-hero.gif)
 
