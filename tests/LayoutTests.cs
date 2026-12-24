@@ -155,6 +155,15 @@ internal static class LayoutTests
         float tileR = WheelLayout.TileRadius(one.IconPx);
         Check(sw >= 2f * tileR && sh >= 2f * tileR + WheelLayout.LabelGap(1.5f) + WheelLayout.LabelHeight(1.5f), "sprite covers tile, gap and label");
 
+        // Five items on the eight-slot ring keep the four cardinal points and put the fifth at top-left.
+        WheelLayout five = WheelLayout.Build(new Rectangle(0, 0, 2560, 1600), 1.5f, 1280f, 800f, 5, 0, 1, 5);
+        Check(five.Items.Count == 5 && five.RingCount == 1, "five items use one ring");
+        Check(Math.Abs(five.Items[0].X - 1280f) < 0.01f && five.Items[0].Y < 800f, "five items: item 0 at top");
+        Check(five.Items[1].X > 1280f && Math.Abs(five.Items[1].Y - 800f) < 0.01f, "five items: item 1 at right");
+        Check(Math.Abs(five.Items[2].X - 1280f) < 0.01f && five.Items[2].Y > 800f, "five items: item 2 at bottom");
+        Check(five.Items[3].X < 1280f && Math.Abs(five.Items[3].Y - 800f) < 0.01f, "five items: item 3 at left");
+        Check(five.Items[4].X < 1280f && five.Items[4].Y < 800f, "five items: item 4 at top-left");
+
         Console.WriteLine("Passed: " + _passed + ", Failed: " + _failed);
         return _failed == 0 ? 0 : 1;
     }

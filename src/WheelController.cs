@@ -67,6 +67,9 @@ namespace DesktopTurntable
         private string _folderName;
         private FolderCatalog _catalog;
         private LoadedPage _page;
+        // Page that just left the wheel; the overlay still paints it while fading out,
+        // so it is disposed only once the fade has finished.
+        private LoadedPage _pendingDisposePage;
         private int _pageIndex;
         private int _loadRequest;
         private float _centerX;
@@ -80,12 +83,13 @@ namespace DesktopTurntable
         private int _spaceWindowCount;
         private int _spacePageIndex;
         private string _openedFromPath;
-        private bool _tabsMode;
-        private IntPtr _tabsHwnd;
+        // Second-layer window expansion (built-in browser tabs or a plugin WheelExpansion).
+        private bool _expansionMode;
+        private WheelExpansionTarget _expansionTarget;
+        private WheelExpansionTarget _pendingExpansionTarget;
+        private WheelExpansionItem _pendingExpansionItem;
         private IntPtr _pendingCloseHwnd;
-        private IntPtr _pendingTabHwnd;
-        private int _pendingTabIndex = -1;
-        private IntPtr _noTabsHwnd;
+        private IntPtr _noExpansionHwnd;
         private volatile string _backdropEffectId;
 
         // Multi-level navigation. Each entry below the current level keeps its catalog,
@@ -118,6 +122,8 @@ namespace DesktopTurntable
             public int SpaceWindowCount;
             public int SpacePageIndex;
             public string OpenedFromPath;
+            public bool ExpansionMode;
+            public WheelExpansionTarget ExpansionTarget;
 
             public void Dispose()
             {
@@ -149,7 +155,8 @@ namespace DesktopTurntable
         internal bool TestSpaceMode { get { return _spaceMode; } }
         internal int TestSpacePinCount { get { return _spacePinCount; } }
         internal int TestSpaceWindowCount { get { return _spaceWindowCount; } }
-        internal bool TestTabsMode { get { return _tabsMode; } }
+        internal bool TestExpansionMode { get { return _expansionMode; } }
+        internal WheelExpansionTarget TestExpansionTarget { get { return _expansionTarget; } }
         internal IntPtr TestClosedHwnd;
         internal int TestCloseCount;
         internal int TestDepth { get { return _levels.Count; } }
@@ -420,8 +427,20 @@ namespace DesktopTurntable
                     try { _form.Dispose(); } catch { }
                     _form = null;
                 }
+                CompleteFadeOut();
             }
             catch (Exception ex) { AppLog.Error("Cleanup failed", ex); }
+        }
+
+        /// <summary>Disposes the page that was kept alive for the closing fade.</summary>
+        private void CompleteFadeOut()
+        {
+            LoadedPage old = _pendingDisposePage;
+            _pendingDisposePage = null;
+            if (old != null)
+            {
+                try { old.Dispose(); } catch { }
+            }
         }
 
         // ------------------------------------------------------------------
@@ -471,6 +490,13 @@ namespace DesktopTurntable
                         }
                     }
                     return;
+                }
+
+                if (_form != null && _form.IsFadingOut)
+                {
+                    _form.AdvanceAnimation(now);
+                    if (_form.IsFadingOut) return;
+                    CompleteFadeOut();
                 }
 
                 if (!_pressed) { StopTimer(); return; }
@@ -674,7 +700,8 @@ namespace DesktopTurntable
         private void CancelPress()
         {
             _pressed = false;
-            if (!_active) StopTimer();
+            // Keep the timer alive while the closing fade still needs animation ticks.
+            if (!_active && (_form == null || !_form.IsFadingOut)) StopTimer();
         }
 
         // ------------------------------------------------------------------
@@ -719,6 +746,12 @@ namespace DesktopTurntable
                 CancelPress();
                 return;
             }
+            // Blank desktop long-press opens the wheel space; let users switch that gesture off.
+            if (blank && !AppSettings.IsSpaceEnabled())
+            {
+                CancelPress();
+                return;
+            }
 
             _pressed = false;
             _active = true;
@@ -735,12 +768,12 @@ namespace DesktopTurntable
             _spacePinCount = 0;
             _spaceWindowCount = 0;
             _openedFromPath = null;
-            _tabsMode = false;
-            _tabsHwnd = IntPtr.Zero;
+            _expansionMode = false;
+            _expansionTarget = null;
+            _pendingExpansionTarget = null;
+            _pendingExpansionItem = null;
             _pendingCloseHwnd = IntPtr.Zero;
-            _pendingTabHwnd = IntPtr.Zero;
-            _pendingTabIndex = -1;
-            _noTabsHwnd = IntPtr.Zero;
+            _noExpansionHwnd = IntPtr.Zero;
 
             try
             {
@@ -936,9 +969,10 @@ namespace DesktopTurntable
             });
         }
 
-        private void ExpandBrowserTabs(IntPtr hwnd, string exePath, string windowTitle)
+        private void ExpandWindowExpansion(WheelExpansionTarget target)
         {
             if (!_active || _form == null || _form.State != OverlayState.Ready) return;
+            if (target == null || target.Expansion == null || target.Context == null) return;
             Native.POINT cur;
             if (!TryGetCursorPoint(out cur)) return;
             Rectangle rect;
@@ -962,12 +996,15 @@ namespace DesktopTurntable
             parent.SpaceWindowCount = _spaceWindowCount;
             parent.SpacePageIndex = _spacePageIndex;
             parent.OpenedFromPath = _openedFromPath;
+            parent.ExpansionMode = _expansionMode;
+            parent.ExpansionTarget = _expansionTarget;
             _levels.Push(parent);
 
             int request = Interlocked.Increment(ref _loadRequest);
+            string exePath = target.Context.ProcessPath ?? "";
             _folderPath = exePath;
             _sourcePath = exePath;
-            _folderName = string.IsNullOrEmpty(windowTitle) ? "标签页" : windowTitle;
+            _folderName = string.IsNullOrEmpty(target.Context.WindowTitle) ? target.Expansion.DisplayName : target.Context.WindowTitle;
             _catalog = null;
             _page = null;
             _pageIndex = 0;
@@ -977,8 +1014,8 @@ namespace DesktopTurntable
             _spaceWindowCount = 0;
             _spacePageIndex = 0;
             _openedFromPath = null;
-            _tabsMode = true;
-            _tabsHwnd = hwnd;
+            _expansionMode = true;
+            _expansionTarget = target;
             _monitorRect = rect;
             _dpi = dpi;
             _centerX = cur.X - rect.Left;
@@ -987,11 +1024,16 @@ namespace DesktopTurntable
             ResetDwell();
 
             _form.ShowChildLevel(_monitorRect, _dpi, _folderName, _centerX, _centerY);
-            AppLog.Debug("Expand browser tabs: " + _folderName + " (" + hwnd + ")");
-            BeginLoadTabs(hwnd, exePath, _folderName, _geometry, request);
+            AppLog.Debug("Expand window: " + target.Expansion.Id + " (" + _folderName + ")");
+            BeginLoadExpansion(target, exePath, _folderName, _geometry, request);
         }
 
-        private void BeginLoadTabs(IntPtr hwnd, string exePath, string folderName, WheelGeometry geometry, int request)
+        private void BeginLoadExpansion(WheelExpansionTarget target, string exePath, string folderName, WheelGeometry geometry, int request)
+        {
+            BeginLoadExpansionItems(target, null, exePath, folderName, geometry, request);
+        }
+
+        private void BeginLoadExpansionItems(WheelExpansionTarget target, WheelExpansionItem parentItem, string exePath, string folderName, WheelGeometry geometry, int request)
         {
             ThreadPool.QueueUserWorkItem(delegate
             {
@@ -1002,37 +1044,46 @@ namespace DesktopTurntable
                 {
                     if (request == Volatile.Read(ref _loadRequest))
                     {
-                        List<BrowserTabInfo> tabs = BrowserTabs.GetTabsForProcess(hwnd, exePath);
-                        if (tabs != null && tabs.Count > 0)
+                        // Plugins run on this worker thread; exceptions are contained here so a
+                        // broken expansion never takes the wheel down.
+                        IList<WheelExpansionItem> expansionItems = parentItem == null
+                            ? target.Expansion.Expand(target.Context)
+                            : target.Expansion.ExpandItem(target.Context, parentItem);
+                        if (expansionItems != null && expansionItems.Count > 0)
                         {
                             FolderCatalog cat = new FolderCatalog();
                             cat.FolderPath = exePath;
                             cat.FolderName = folderName;
                             cat.PageCapacity = geometry.PageCapacity;
-                            for (int i = 0; i < tabs.Count && cat.Entries.Count < 60; i++)
+                            for (int i = 0; i < expansionItems.Count && cat.Entries.Count < WheelExpansionRegistry.MaxExpansionItems; i++)
                             {
+                                WheelExpansionItem expansionItem = expansionItems[i];
+                                if (expansionItem == null || string.IsNullOrEmpty(expansionItem.Title)) continue;
                                 FolderEntry e = new FolderEntry();
-                                e.Name = tabs[i].Title;
-                                e.DisplayName = tabs[i].Title;
+                                e.Name = expansionItem.Title;
+                                e.DisplayName = expansionItem.Title;
                                 e.FullPath = exePath;
                                 e.IsDirectory = false;
-                                e.TabIndex = tabs[i].Index;
-                                e.TabWindow = tabs[i].Window;
+                                e.ExpansionItem = expansionItem;
+                                e.IconPath = expansionItem.IconPath;
                                 cat.Entries.Add(e);
                             }
-                            catalog = cat;
-                            page = IconExtractor.LoadPage(cat, 0, geometry, true, exePath);
+                            if (cat.Entries.Count > 0)
+                            {
+                                catalog = cat;
+                                page = IconExtractor.LoadPage(cat, 0, geometry, true, exePath);
+                            }
                         }
                     }
                 }
                 catch (Exception ex)
                 {
                     error = ex.Message;
-                    AppLog.Error("Load browser tabs failed", ex);
+                    AppLog.Error("Expand window failed: " + target.Expansion.Id, ex);
                 }
                 PostToWheel(delegate
                 {
-                    if (!_active || request != _loadRequest || !_tabsMode)
+                    if (!_active || request != _loadRequest || !_expansionMode)
                     {
                         if (page != null) page.Dispose();
                         return;
@@ -1042,8 +1093,8 @@ namespace DesktopTurntable
                     if (catalog == null || page == null)
                     {
                         if (old != null) old.Dispose();
-                        AppLog.Debug("No browser tabs: " + (error ?? "empty"));
-                        _noTabsHwnd = hwnd;
+                        AppLog.Debug("No expansion items: " + (error ?? "empty"));
+                        if (parentItem == null) _noExpansionHwnd = target.Context.WindowHandle;
                         PopLevel();
                         ResetDwell();
                         return;
@@ -1053,7 +1104,7 @@ namespace DesktopTurntable
                     _pageIndex = 0;
                     _form.SetPageData(catalog, page, 0);
                     if (old != null && old != page) old.Dispose();
-                    AppLog.Debug("Browser tabs loaded: " + catalog.TotalCount + " tab(s)");
+                    AppLog.Debug((parentItem == null ? "Expansion loaded: " : "Expansion item loaded: ") + target.Expansion.Id + ", " + catalog.TotalCount + " item(s)");
                     UpdateHoverToCursor();
                 });
             });
@@ -1271,9 +1322,11 @@ namespace DesktopTurntable
                     }
                     return;
                 }
-                // Hovering a supported browser window in the wheel space opens its tabs after 0.5s.
+                // Hovering a window in the wheel space that has an expansion (built-in browser
+                // tabs or a plugin-provided WheelExpansion) opens it after 0.5s.
                 WheelItem hoveredItem = GetHoveredItem();
-                if (_spaceMode && hoveredItem != null && hoveredItem.SpaceKind == WheelItem.KindSpaceWindow && hoveredItem.ExpandsTabs && hoveredItem.WindowHandle != _noTabsHwnd)
+                if (_spaceMode && hoveredItem != null && hoveredItem.SpaceKind == WheelItem.KindSpaceWindow
+                    && hoveredItem.Expansion != null && hoveredItem.WindowHandle != _noExpansionHwnd)
                 {
                     if (_dwellKind != 3 || _dwellIndex != _hoverIndex || _dwellRequest != _loadRequest)
                     {
@@ -1286,9 +1339,52 @@ namespace DesktopTurntable
                     if (unchecked(now - _dwellStartTick) >= SubFolderDwellMs)
                     {
                         ResetDwell();
-                        ExpandBrowserTabs(hoveredItem.WindowHandle, hoveredItem.FullPath, hoveredItem.Name);
+                        ExpandWindowExpansion(hoveredItem.Expansion);
                     }
                     return;
+                }
+                // An item of the expanded window level may ask to be activated on hover alone
+                // (for example "open the conversation with this person" after resting on it).
+                if (_expansionMode)
+                {
+                    FolderEntry expansionEntry = GetHoveredEntry();
+                    WheelExpansionItem expansionItem = expansionEntry == null ? null : expansionEntry.ExpansionItem;
+                    if (expansionItem != null && expansionItem.Expandable)
+                    {
+                        if (_dwellKind != 5 || _dwellIndex != _hoverIndex || _dwellRequest != _loadRequest)
+                        {
+                            _dwellKind = 5;
+                            _dwellIndex = _hoverIndex;
+                            _dwellRequest = _loadRequest;
+                            _dwellStartTick = now;
+                            return;
+                        }
+                        if (unchecked(now - _dwellStartTick) >= SubFolderDwellMs)
+                        {
+                            ResetDwell();
+                            ExpandIntoHoveredExpansionItem();
+                        }
+                        return;
+                    }
+                    if (expansionItem != null && expansionItem.HoverActivate)
+                    {
+                        if (_dwellKind != 4 || _dwellIndex != _hoverIndex || _dwellRequest != _loadRequest)
+                        {
+                            _dwellKind = 4;
+                            _dwellIndex = _hoverIndex;
+                            _dwellRequest = _loadRequest;
+                            _dwellStartTick = now;
+                            return;
+                        }
+                        if (unchecked(now - _dwellStartTick) >= SubFolderDwellMs)
+                        {
+                            ResetDwell();
+                            _pendingExpansionTarget = _expansionTarget;
+                            _pendingExpansionItem = expansionItem;
+                            EndWheel(null);
+                        }
+                        return;
+                    }
                 }
                 ResetDwell();
                 return;
@@ -1349,6 +1445,8 @@ namespace DesktopTurntable
             parent.SpaceWindowCount = _spaceWindowCount;
             parent.SpacePageIndex = _spacePageIndex;
             parent.OpenedFromPath = _openedFromPath;
+            parent.ExpansionMode = _expansionMode;
+            parent.ExpansionTarget = _expansionTarget;
             _levels.Push(parent);
 
             Interlocked.Increment(ref _loadRequest);
@@ -1367,8 +1465,8 @@ namespace DesktopTurntable
             _spacePinCount = 0;
             _spaceWindowCount = 0;
             _spacePageIndex = 0;
-            _tabsMode = false;
-            _tabsHwnd = IntPtr.Zero;
+            _expansionMode = false;
+            _expansionTarget = null;
             _monitorRect = rect;
             _dpi = dpi;
             // The new level opens where the cursor currently is, not at the parent's center.
@@ -1380,6 +1478,72 @@ namespace DesktopTurntable
             _form.ShowChildLevel(_monitorRect, _dpi, _folderName, _centerX, _centerY);
             AppLog.Debug("Expand level " + _levels.Count + ": " + childFolder + " (from " + entry.FullPath + ")");
             BeginLoadCatalog(_folderPath, _sourcePath);
+        }
+
+        /// <summary>
+        /// Opens the child level of an expansion item whose Expandable flag is set (for example
+        /// a bookmark folder or a file-system folder). The expansion state stays active so
+        /// releasing on the child entries hands them back to the same expansion's Activate,
+        /// and popping returns to the expansion level.
+        /// </summary>
+        private void ExpandIntoHoveredExpansionItem()
+        {
+            if (!_active || _form == null || _form.State != OverlayState.Ready) return;
+            if (!_expansionMode || _expansionTarget == null || _expansionTarget.Expansion == null || _expansionTarget.Context == null) return;
+            FolderEntry entry = GetHoveredEntry();
+            WheelExpansionItem item = entry == null ? null : entry.ExpansionItem;
+            if (item == null || !item.Expandable) return;
+            Native.POINT cur;
+            if (!TryGetCursorPoint(out cur)) return;
+            Rectangle rect;
+            float dpi;
+            if (!TryGetMonitorAt(cur, out rect, out dpi)) return;
+
+            LevelState parent = new LevelState();
+            parent.FolderPath = _folderPath;
+            parent.SourcePath = _sourcePath;
+            parent.FolderName = _folderName;
+            parent.Catalog = _catalog;
+            parent.Page = _page;
+            parent.PageIndex = _pageIndex;
+            parent.CenterX = _centerX;
+            parent.CenterY = _centerY;
+            parent.MonitorRect = _monitorRect;
+            parent.Dpi = _dpi;
+            parent.Geometry = _geometry;
+            parent.IsSpace = _spaceMode;
+            parent.SpacePinCount = _spacePinCount;
+            parent.SpaceWindowCount = _spaceWindowCount;
+            parent.SpacePageIndex = _spacePageIndex;
+            parent.OpenedFromPath = _openedFromPath;
+            parent.ExpansionMode = _expansionMode;
+            parent.ExpansionTarget = _expansionTarget;
+            _levels.Push(parent);
+
+            int request = Interlocked.Increment(ref _loadRequest);
+            string exePath = _expansionTarget.Context.ProcessPath ?? "";
+            _folderPath = exePath;
+            _sourcePath = exePath;
+            _folderName = item.Title;
+            _catalog = null;
+            _page = null;
+            _pageIndex = 0;
+            _hoverIndex = -1;
+            _spaceMode = false;
+            _spacePinCount = 0;
+            _spaceWindowCount = 0;
+            _spacePageIndex = 0;
+            _openedFromPath = null;
+            _monitorRect = rect;
+            _dpi = dpi;
+            _centerX = cur.X - rect.Left;
+            _centerY = cur.Y - rect.Top;
+            _geometry = new WheelGeometry(rect.Width, rect.Height, _dpi, _centerX, _centerY);
+            ResetDwell();
+
+            _form.ShowChildLevel(_monitorRect, _dpi, _folderName, _centerX, _centerY);
+            AppLog.Debug("Expand item: " + _expansionTarget.Expansion.Id + " (" + _folderName + ")");
+            BeginLoadExpansionItems(_expansionTarget, item, exePath, _folderName, _geometry, request);
         }
 
         private void PopLevel()
@@ -1412,8 +1576,8 @@ namespace DesktopTurntable
             _spaceWindowCount = level.SpaceWindowCount;
             _spacePageIndex = level.SpacePageIndex;
             _openedFromPath = level.OpenedFromPath;
-            _tabsMode = false;
-            _tabsHwnd = IntPtr.Zero;
+            _expansionMode = level.ExpansionMode;
+            _expansionTarget = level.ExpansionTarget;
             ResetDwell();
 
             if (_spaceMode)
@@ -1464,7 +1628,7 @@ namespace DesktopTurntable
                 _form.SetHover(hover);
             }
             bool closeHot = false;
-            if (hover >= 0 && !_tabsMode)
+            if (hover >= 0 && !_expansionMode)
                 closeHot = _form.IsCloseButtonAt(x - _monitorRect.Left, y - _monitorRect.Top);
             _form.SetCloseHot(closeHot);
         }
@@ -1483,13 +1647,14 @@ namespace DesktopTurntable
                 if (idx >= 0 && idx < page.Items.Count)
                 {
                     WheelItem item = page.Items[idx];
-                    if (_tabsMode)
+                    if (_expansionMode)
                     {
-                        // A tab of the expanded browser window: select it after the wheel closes.
-                        if (item.Entry != null && item.Entry.TabIndex >= 0)
+                        // An item of the expanded window level: hand it back to its expansion
+                        // after the wheel has closed.
+                        if (item.Entry != null && item.Entry.ExpansionItem != null)
                         {
-                            _pendingTabHwnd = item.Entry.TabWindow != IntPtr.Zero ? item.Entry.TabWindow : _tabsHwnd;
-                            _pendingTabIndex = item.Entry.TabIndex;
+                            _pendingExpansionTarget = _expansionTarget;
+                            _pendingExpansionItem = item.Entry.ExpansionItem;
                         }
                     }
                     else if (item.SpaceKind == WheelItem.KindSpaceWindow)
@@ -1505,10 +1670,11 @@ namespace DesktopTurntable
             else if (_hoverIndex < 0 && layout != null
                 && IsInHub(layout, x - _monitorRect.Left, y - _monitorRect.Top))
             {
-                if (_tabsMode)
+                if (_expansionMode)
                 {
-                    // Releasing on the centre of the tabs level switches to the browser window.
-                    switchHwnd = _tabsHwnd;
+                    // Releasing on the centre of an expanded level switches to the window it belongs to.
+                    if (_expansionTarget != null && _expansionTarget.Context != null)
+                        switchHwnd = _expansionTarget.Context.WindowHandle;
                 }
                 else if (!string.IsNullOrEmpty(_openedFromPath))
                 {
@@ -1567,12 +1733,20 @@ namespace DesktopTurntable
                 _spaceWindowCount = 0;
                 _spacePageIndex = 0;
                 _openedFromPath = null;
-                _tabsMode = false;
-                _tabsHwnd = IntPtr.Zero;
-                _noTabsHwnd = IntPtr.Zero;
+                _expansionMode = false;
+                _expansionTarget = null;
+                _noExpansionHwnd = IntPtr.Zero;
                 if (old != null)
                 {
-                    try { old.Dispose(); } catch { }
+                    if (_form != null && _form.IsFadingOut)
+                    {
+                        CompleteFadeOut();
+                        _pendingDisposePage = old;
+                    }
+                    else
+                    {
+                        try { old.Dispose(); } catch { }
+                    }
                 }
                 DisposeLevels();
                 if (_pressLv != IntPtr.Zero && Native.IsWindow(_pressLv))
@@ -1582,15 +1756,17 @@ namespace DesktopTurntable
                 else
                     AppLog.Debug(string.IsNullOrEmpty(launchPath) ? "Wheel cancelled" : "Wheel launch: " + launchPath);
             }
-            StopTimer();
+            // While the closing fade is running the timer keeps driving AdvanceAnimation
+            // (and disposes the pending page when it finishes); otherwise stop it right away.
+            if (_form == null || !_form.IsFadingOut) StopTimer();
             IntPtr closeHwnd = _pendingCloseHwnd;
-            IntPtr tabHwnd = _pendingTabHwnd;
-            int tabIndex = _pendingTabIndex;
+            WheelExpansionTarget expansionTarget = _pendingExpansionTarget;
+            WheelExpansionItem expansionItem = _pendingExpansionItem;
             _pendingCloseHwnd = IntPtr.Zero;
-            _pendingTabHwnd = IntPtr.Zero;
-            _pendingTabIndex = -1;
+            _pendingExpansionTarget = null;
+            _pendingExpansionItem = null;
             if (closeHwnd != IntPtr.Zero) CloseWindowForGesture(closeHwnd);
-            if (tabHwnd != IntPtr.Zero && tabIndex >= 0) SelectBrowserTab(tabHwnd, tabIndex);
+            if (expansionItem != null) ActivateExpansionItem(expansionTarget, expansionItem);
             if (switchHwnd != IntPtr.Zero) SwitchToWindow(switchHwnd);
             if (!string.IsNullOrEmpty(launchPath)) Launch(launchPath);
         }
@@ -1609,20 +1785,22 @@ namespace DesktopTurntable
             WindowSwitcher.Close(hwnd);
         }
 
-        private void SelectBrowserTab(IntPtr hwnd, int tabIndex)
+        private void ActivateExpansionItem(WheelExpansionTarget target, WheelExpansionItem item)
         {
-            AppLog.Debug("Wheel select tab: " + tabIndex + " in " + hwnd);
+            if (target == null || target.Expansion == null || item == null) return;
+            AppLog.Debug("Wheel expansion activate: " + target.Expansion.Id);
 #if TESTHOOKS
             if (_testMode)
             {
-                BrowserTabs.SelectTab(hwnd, tabIndex);
+                try { target.Expansion.Activate(target.Context, item); }
+                catch (Exception ex) { AppLog.Error("Wheel expansion activate failed: " + target.Expansion.Id, ex); }
                 return;
             }
 #endif
             ThreadPool.QueueUserWorkItem(delegate
             {
-                try { BrowserTabs.SelectTab(hwnd, tabIndex); }
-                catch (Exception ex) { AppLog.Error("Select browser tab failed", ex); }
+                try { target.Expansion.Activate(target.Context, item); }
+                catch (Exception ex) { AppLog.Error("Wheel expansion activate failed: " + target.Expansion.Id, ex); }
             });
         }
 

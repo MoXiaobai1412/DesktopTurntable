@@ -30,7 +30,8 @@ namespace DesktopTurntable
         private const int WS_EX_TRANSPARENT = 0x00000020;
         private const float TargetOpacity = 0.88f;
         private const int RevealDurationMs = 320;
-        private const int VeilFadeMs = 150;
+        private const int VeilFadeMs = 260;
+        private const int VeilFadeOutMs = 260;
         private const float RingDelayStep = 0.10f;
         private const float RevealStartScale = 0.40f;
 
@@ -60,6 +61,9 @@ namespace DesktopTurntable
         private int _animStartTick;
         private float _animT = 1f;
         private int _veilStartTick;
+        private bool _fadeOut;
+        private int _fadeOutStartTick;
+        private float _fadeOutFrom;
 
         // Backdrop ("灰幕") effect.
         private BackdropEffect _effect;
@@ -143,6 +147,8 @@ namespace DesktopTurntable
         public LoadedPage Page { get { return _page; } }
         public OverlayState State { get { return _state; } }
         public string EffectId { get { return _effectId; } }
+        /// <summary>True while the overlay is playing its closing fade (dimmed veil turning transparent).</summary>
+        public bool IsFadingOut { get { return _fadeOut; } }
 
         /// <summary>Switches the backdrop effect id (built-in or plugin). Unknown ids fall back to the default.</summary>
         public void SetBackdropEffect(string effectId)
@@ -200,6 +206,9 @@ namespace DesktopTurntable
             _spaceMode = false;
             _spacePinCount = 0;
             _spaceWindowCount = 0;
+            _fadeOut = false;
+            _fadeOutFrom = 0f;
+            _fadeOutStartTick = 0;
             _veilStartTick = Environment.TickCount;
             ResetEffectClock();
             Opacity = 0.0;
@@ -227,6 +236,9 @@ namespace DesktopTurntable
             _spaceWindowCount = 0;
             _animating = false;
             _animT = 1f;
+            _fadeOut = false;
+            _fadeOutFrom = 0f;
+            _fadeOutStartTick = 0;
             _veilStartTick = Environment.TickCount;
             ResetEffectClock();
             Opacity = 0.0;
@@ -374,6 +386,25 @@ namespace DesktopTurntable
 
         public void HideOverlay()
         {
+            if (_fadeOut) return;
+            if (Visible && Opacity > 0.01)
+            {
+                // Fade out: keep the current picture on screen and let AdvanceAnimation
+                // gradually lower the window opacity, so the veil brightens into the desktop.
+                _fadeOut = true;
+                _fadeOutFrom = (float)Opacity;
+                _fadeOutStartTick = Environment.TickCount;
+                _hoverAnimStartTick = 0;
+                return;
+            }
+            HideOverlayNow();
+        }
+
+        private void HideOverlayNow()
+        {
+            _fadeOut = false;
+            _fadeOutFrom = 0f;
+            _fadeOutStartTick = 0;
             if (Visible) Hide();
             _state = OverlayState.Hidden;
             _catalog = null;
@@ -513,10 +544,25 @@ namespace DesktopTurntable
 
         /// <summary>
         /// Drives the two short opening animations: the veil fades in, then the items burst out of
-        /// the folder icon at the wheel centre and settle on their ring slots (ease-out).
+        /// the folder icon at the wheel centre and settle on their ring slots (ease-out), and the
+        /// closing fade that turns the veil transparent again when the wheel ends.
         /// </summary>
         public void AdvanceAnimation(int nowTick)
         {
+            if (_fadeOut)
+            {
+                float ft = (float)unchecked(nowTick - _fadeOutStartTick) / VeilFadeOutMs;
+                if (ft < 0f) ft = 0f;
+                if (ft >= 1f)
+                {
+                    HideOverlayNow();
+                    return;
+                }
+                float fo = _fadeOutFrom * (1f - EaseOutCubic(ft));
+                if (fo < 0.01f) fo = 0.01f;
+                Opacity = fo;
+                return;
+            }
             if (_veilStartTick != 0)
             {
                 float vt = (float)unchecked(nowTick - _veilStartTick) / VeilFadeMs;
@@ -649,7 +695,6 @@ namespace DesktopTurntable
             WheelLayout L = _layout;
             if (L == null || L.RingCount <= 0) return;
             float dpi = _dpi;
-            double[] fractions = WheelLayout.GetRadiiFractions(L.RingCount);
             bool animating = _animating && _animT < 1f;
             float t = animating ? _animT : 1f;
 
@@ -658,9 +703,17 @@ namespace DesktopTurntable
             {
                 for (int r = 0; r < L.RingCount; r++)
                 {
+                    float ringRadius = L.RingRadius(r);
+                    if (ringRadius <= 0f) continue;
+                    bool ringUsed = false;
+                    for (int i = 0; i < L.Items.Count; i++)
+                    {
+                        if (L.Items[i].Ring == r) { ringUsed = true; break; }
+                    }
+                    if (!ringUsed) continue;
                     float s = animating ? RingProgress(r, t) : 1f;
                     if (s <= 0.001f) continue;
-                    float radius = (float)(fractions[r] * L.Rmax) * s;
+                    float radius = ringRadius * s;
                     g.DrawEllipse(guide, cx - radius, cy - radius, radius * 2f, radius * 2f);
                 }
             }
@@ -1194,9 +1247,9 @@ namespace DesktopTurntable
                     case OverlayState.Loading: return "正在展开转盘空间…";
                     case OverlayState.PageLoading: return "正在翻页…";
                     case OverlayState.Error: return "无法读取转盘空间，松开退出";
-                    case OverlayState.Empty: return "转盘空间还没有内容  ·  右键托盘“转盘空间常用项…”添加";
+                    case OverlayState.Empty: return "转盘空间还没有内容  ·  在托盘「打开控制面板…」的「转盘空间」页添加";
                     case OverlayState.Ready:
-                        if (_spacePinCount + _spaceWindowCount == 0) return "转盘空间还没有内容  ·  右键托盘“转盘空间常用项…”添加";
+                        if (_spacePinCount + _spaceWindowCount == 0) return "转盘空间还没有内容  ·  在托盘「打开控制面板…」的「转盘空间」页添加";
                         if (_layout != null && _layout.PageCount > 1)
                             return "拖到文件夹可展开  ·  拖到应用或窗口松开启动/切换  ·  其他位置松开退出  ·  滚轮翻页";
                         return "拖到文件夹可展开  ·  拖到应用或窗口松开启动/切换  ·  其他位置松开退出";
@@ -1245,8 +1298,8 @@ namespace DesktopTurntable
                     line2 = "松开启动  ·  拖到其他位置取消";
                 else if (hovered.SpaceKind == WheelItem.KindSpaceWindow)
                 {
-                    if (hovered.ExpandsTabs)
-                        line2 = "松开切换  ·  停留 0.5 秒展开标签页  ·  左上 × 退出  ·  其他位置取消";
+                    if (hovered.HasExpansion)
+                        line2 = "松开切换  ·  停留 0.5 秒展开  ·  左上 × 退出  ·  其他位置取消";
                     else
                         line2 = "松开切换到该窗口  ·  左上角 × 退出应用  ·  拖到其他位置取消";
                 }

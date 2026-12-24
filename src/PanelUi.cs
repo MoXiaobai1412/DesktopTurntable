@@ -1,0 +1,1841 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Text;
+using System.Globalization;
+using System.Windows.Forms;
+
+namespace DesktopTurntable
+{
+    /// <summary>Shared visual language for the control panel (all sizes are logical pixels at 96 DPI).</summary>
+    internal static class PanelTheme
+    {
+        public static float UiScale = 1f;
+
+        public static readonly Color PageBg = Color.FromArgb(244, 246, 251);
+        public static readonly Color Card = Color.White;
+        public static readonly Color CardSoft = Color.FromArgb(248, 250, 252);
+        public static readonly Color Border = Color.FromArgb(226, 232, 240);
+        public static readonly Color BorderStrong = Color.FromArgb(203, 213, 225);
+        public static readonly Color TextPrimary = Color.FromArgb(15, 23, 42);
+        public static readonly Color TextSecondary = Color.FromArgb(100, 116, 139);
+        public static readonly Color TextMuted = Color.FromArgb(148, 163, 184);
+        public static readonly Color Accent = Color.FromArgb(37, 99, 235);
+        public static readonly Color AccentBright = Color.FromArgb(59, 130, 246);
+        public static readonly Color AccentDark = Color.FromArgb(29, 78, 216);
+        public static readonly Color AccentSoft = Color.FromArgb(239, 246, 255);
+        public static readonly Color Success = Color.FromArgb(16, 185, 129);
+        public static readonly Color Danger = Color.FromArgb(220, 38, 38);
+        public static readonly Color DangerSoft = Color.FromArgb(254, 242, 242);
+        public static readonly Color SidebarTop = Color.FromArgb(15, 23, 42);
+        public static readonly Color SidebarBottom = Color.FromArgb(17, 31, 64);
+        public static readonly Color SidebarText = Color.FromArgb(203, 213, 225);
+        public static readonly Color SidebarMuted = Color.FromArgb(125, 143, 175);
+
+        private static readonly Dictionary<string, Font> FontCache = new Dictionary<string, Font>();
+
+        public static int P(float logical)
+        {
+            return (int)Math.Round(logical * UiScale);
+        }
+
+        public static Size P(int w, int h)
+        {
+            return new Size(P(w), P(h));
+        }
+
+        public static Color Alpha(Color color, int alpha)
+        {
+            if (alpha < 0) alpha = 0;
+            if (alpha > 255) alpha = 255;
+            return Color.FromArgb(alpha, color.R, color.G, color.B);
+        }
+
+        public static Color Mix(Color a, Color b, float amount)
+        {
+            if (amount < 0f) amount = 0f;
+            if (amount > 1f) amount = 1f;
+            return Color.FromArgb(
+                (int)Math.Round(a.R + (b.R - a.R) * amount),
+                (int)Math.Round(a.G + (b.G - a.G) * amount),
+                (int)Math.Round(a.B + (b.B - a.B) * amount));
+        }
+
+        /// <summary>Pixel-sized UI font (not points) so it scales with our explicit Graphics transform.</summary>
+        public static Font GetFont(float pixelSize, FontStyle style)
+        {
+            string key = pixelSize.ToString("0.##", CultureInfo.InvariantCulture) + "|" + (int)style;
+            lock (FontCache)
+            {
+                Font font;
+                if (!FontCache.TryGetValue(key, out font))
+                {
+                    font = new Font("Microsoft YaHei UI", pixelSize, style, GraphicsUnit.Pixel);
+                    FontCache[key] = font;
+                }
+                return font;
+            }
+        }
+
+        public static Font GetFont(float pixelSize)
+        {
+            return GetFont(pixelSize, FontStyle.Regular);
+        }
+
+        public static void DrawText(Graphics g, string text, Font font, Color color, float x, float y, float w, float h,
+            StringAlignment align, StringAlignment line, bool wrap, bool ellipsis)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            using (StringFormat fmt = new StringFormat())
+            {
+                fmt.Alignment = align;
+                fmt.LineAlignment = line;
+                fmt.Trimming = ellipsis ? StringTrimming.EllipsisCharacter : StringTrimming.None;
+                fmt.FormatFlags = wrap ? StringFormatFlags.LineLimit : StringFormatFlags.NoWrap;
+                fmt.HotkeyPrefix = HotkeyPrefix.None;
+                using (SolidBrush brush = new SolidBrush(color))
+                {
+                    g.DrawString(text, font, brush, new RectangleF(x, y, w, h), fmt);
+                }
+            }
+        }
+
+        public static void DrawText(Graphics g, string text, Font font, Color color, float x, float y, float w, float h,
+            StringAlignment align, StringAlignment line, bool wrap)
+        {
+            DrawText(g, text, font, color, x, y, w, h, align, line, wrap, false);
+        }
+
+        public static void DrawText(Graphics g, string text, Font font, Color color, float x, float y, float w, float h,
+            StringAlignment align, StringAlignment line)
+        {
+            DrawText(g, text, font, color, x, y, w, h, align, line, false, false);
+        }
+
+        public static void FillRound(Graphics g, RectangleF rect, float radius, Color color)
+        {
+            using (GraphicsPath path = RoundPath(rect, radius))
+            using (SolidBrush brush = new SolidBrush(color))
+            {
+                g.FillPath(brush, path);
+            }
+        }
+
+        public static void DrawRound(Graphics g, RectangleF rect, float radius, Color color, float width)
+        {
+            using (GraphicsPath path = RoundPath(rect, radius))
+            using (Pen pen = new Pen(color, width))
+            {
+                g.DrawPath(pen, path);
+            }
+        }
+
+        public static GraphicsPath RoundPath(RectangleF r, float radius)
+        {
+            GraphicsPath path = new GraphicsPath();
+            float d = Math.Min(radius * 2f, Math.Min(r.Width, r.Height));
+            if (d <= 0.01f)
+            {
+                path.AddRectangle(r);
+                path.CloseFigure();
+                return path;
+            }
+            float x = r.X, y = r.Y, w = r.Width, h = r.Height;
+            path.AddArc(x, y, d, d, 180, 90);
+            path.AddArc(x + w - d, y, d, d, 270, 90);
+            path.AddArc(x + w - d, y + h - d, d, d, 0, 90);
+            path.AddArc(x, y + h - d, d, d, 90, 90);
+            path.CloseFigure();
+            return path;
+        }
+
+        public static void SetQuality(Graphics g)
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+            g.ScaleTransform(UiScale, UiScale);
+        }
+    }
+
+    internal enum GlyphKind
+    {
+        Wheel, Overview, Power, Startup, ShortcutArrow, Backdrop, Sparkle, Folder, Clock, Check, Help
+    }
+
+    internal static class UiGlyphs
+    {
+        public static void Draw(Graphics g, GlyphKind kind, RectangleF r, Color color)
+        {
+            float x = r.X, y = r.Y, w = r.Width, h = r.Height;
+            float cx = x + w / 2f, cy = y + h / 2f;
+            float penW = Math.Max(1.5f, Math.Min(w, h) * 0.085f);
+            using (Pen pen = new Pen(color, penW))
+            using (SolidBrush brush = new SolidBrush(color))
+            {
+                pen.StartCap = LineCap.Round;
+                pen.EndCap = LineCap.Round;
+                pen.LineJoin = LineJoin.Round;
+                switch (kind)
+                {
+                    case GlyphKind.Overview:
+                        {
+                            float gap = w * 0.13f;
+                            float side = (w - gap) / 2f;
+                            PanelTheme.FillRound(g, new RectangleF(x, y, side, side), side * 0.28f, color);
+                            PanelTheme.FillRound(g, new RectangleF(x + side + gap, y, side, side), side * 0.28f, color);
+                            PanelTheme.FillRound(g, new RectangleF(x, y + side + gap, side, side), side * 0.28f, color);
+                            PanelTheme.FillRound(g, new RectangleF(x + side + gap, y + side + gap, side, side), side * 0.28f, color);
+                            break;
+                        }
+                    case GlyphKind.Wheel:
+                        {
+                            float radius = w * 0.30f;
+                            g.DrawEllipse(pen, cx - radius, cy - radius, radius * 2, radius * 2);
+                            float dot = w * 0.09f;
+                            g.FillEllipse(brush, cx - dot, cy - dot, dot * 2, dot * 2);
+                            for (int i = 0; i < 6; i++)
+                            {
+                                double a = Math.PI * 2 * i / 6.0 - Math.PI / 2;
+                                float px = cx + (float)Math.Cos(a) * w * 0.42f;
+                                float py = cy + (float)Math.Sin(a) * h * 0.42f;
+                                float dr = w * 0.07f;
+                                g.FillEllipse(brush, px - dr, py - dr, dr * 2, dr * 2);
+                            }
+                            break;
+                        }
+                    case GlyphKind.Power:
+                        {
+                            RectangleF arc = new RectangleF(cx - w * 0.34f, cy - h * 0.30f, w * 0.68f, h * 0.68f);
+                            g.DrawArc(pen, arc, -55, 290);
+                            g.DrawLine(pen, cx, cy - h * 0.42f, cx, cy - h * 0.06f);
+                            break;
+                        }
+                    case GlyphKind.Startup:
+                        {
+                            g.DrawLine(pen, x + w * 0.20f, y + h * 0.80f, x + w * 0.78f, y + h * 0.22f);
+                            g.DrawLine(pen, x + w * 0.42f, y + h * 0.22f, x + w * 0.78f, y + h * 0.22f);
+                            g.DrawLine(pen, x + w * 0.78f, y + h * 0.22f, x + w * 0.78f, y + h * 0.58f);
+                            g.DrawLine(pen, x + w * 0.20f, y + h * 0.80f, x + w * 0.20f, y + h * 0.60f);
+                            break;
+                        }
+                    case GlyphKind.ShortcutArrow:
+                        {
+                            g.DrawLine(pen, x + w * 0.22f, y + h * 0.80f, x + w * 0.72f, y + h * 0.30f);
+                            g.DrawLine(pen, x + w * 0.40f, y + h * 0.30f, x + w * 0.72f, y + h * 0.30f);
+                            g.DrawLine(pen, x + w * 0.72f, y + h * 0.30f, x + w * 0.72f, y + h * 0.62f);
+                            g.DrawLines(pen, new PointF[]
+                            {
+                                new PointF(x + w * 0.26f, y + h * 0.80f),
+                                new PointF(x + w * 0.26f, y + h * 0.28f),
+                                new PointF(x + w * 0.38f, y + h * 0.28f)
+                            });
+                            break;
+                        }
+                    case GlyphKind.Backdrop:
+                        {
+                            RectangleF frame = new RectangleF(x + w * 0.08f, y + h * 0.14f, w * 0.84f, h * 0.72f);
+                            g.DrawArc(pen, frame, 180, 180);
+                            using (Pen thin = new Pen(color, penW * 0.85f))
+                            {
+                                g.DrawArc(thin, new RectangleF(x + w * 0.16f, y + h * 0.30f, w * 0.50f, h * 0.50f), 200, 140);
+                                g.DrawArc(thin, new RectangleF(x + w * 0.36f, y + h * 0.42f, w * 0.50f, h * 0.42f), 200, 140);
+                            }
+                            g.FillEllipse(brush, x + w * 0.60f, y + h * 0.22f, w * 0.14f, h * 0.14f);
+                            break;
+                        }
+                    case GlyphKind.Sparkle:
+                        {
+                            PointF[] pts = new PointF[8];
+                            for (int i = 0; i < 8; i++)
+                            {
+                                double a = Math.PI * 2 * i / 8.0 - Math.PI / 2;
+                                float rad = (i % 2 == 0) ? w * 0.44f : w * 0.15f;
+                                pts[i] = new PointF(cx + (float)Math.Cos(a) * rad, cy + (float)Math.Sin(a) * rad);
+                            }
+                            g.FillPolygon(brush, pts);
+                            break;
+                        }
+                    case GlyphKind.Folder:
+                        {
+                            PointF[] pts = new PointF[]
+                            {
+                                new PointF(x + w * 0.10f, y + h * 0.78f),
+                                new PointF(x + w * 0.10f, y + h * 0.24f),
+                                new PointF(x + w * 0.40f, y + h * 0.24f),
+                                new PointF(x + w * 0.48f, y + h * 0.36f),
+                                new PointF(x + w * 0.90f, y + h * 0.36f),
+                                new PointF(x + w * 0.90f, y + h * 0.78f)
+                            };
+                            g.DrawPolygon(pen, pts);
+                            break;
+                        }
+                    case GlyphKind.Clock:
+                        {
+                            g.DrawEllipse(pen, x + w * 0.12f, y + h * 0.12f, w * 0.76f, h * 0.76f);
+                            g.DrawLine(pen, cx, cy, cx, cy - h * 0.24f);
+                            g.DrawLine(pen, cx, cy, cx + w * 0.18f, cy + h * 0.10f);
+                            break;
+                        }
+                    case GlyphKind.Check:
+                        {
+                            using (Pen check = new Pen(color, penW * 1.25f))
+                            {
+                                check.StartCap = LineCap.Round;
+                                check.EndCap = LineCap.Round;
+                                check.LineJoin = LineJoin.Round;
+                                g.DrawLines(check, new PointF[]
+                                {
+                                    new PointF(x + w * 0.20f, y + h * 0.52f),
+                                    new PointF(x + w * 0.42f, y + h * 0.74f),
+                                    new PointF(x + w * 0.82f, y + h * 0.28f)
+                                });
+                            }
+                            break;
+                        }
+                    case GlyphKind.Help:
+                        {
+                            float radius = w * 0.40f;
+                            g.DrawEllipse(pen, cx - radius, cy - radius, radius * 2f, radius * 2f);
+                            PanelTheme.DrawText(g, "?", PanelTheme.GetFont(w * 0.56f, FontStyle.Bold), color,
+                                x, y - h * 0.04f, w, h, StringAlignment.Center, StringAlignment.Center);
+                            break;
+                        }
+                }
+            }
+        }
+    }
+
+    internal enum PillButtonStyle { Primary, Secondary, Ghost, Danger }
+
+    /// <summary>Rounded button drawn entirely by GDI+ so it matches the rest of the panel.</summary>
+    internal sealed class PillButton : Control
+    {
+        private PillButtonStyle _style;
+        private bool _hover;
+        private bool _pressed;
+
+        public PillButton(string text, PillButtonStyle style)
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+            _style = style;
+            Text = text;
+            Font = PanelTheme.GetFont(14f, FontStyle.Bold);
+            Cursor = Cursors.Hand;
+            TabStop = true;
+            Height = PanelTheme.P(34);
+            AccessibleRole = AccessibleRole.PushButton;
+            AccessibleName = text;
+        }
+
+        public PillButtonStyle Style
+        {
+            get { return _style; }
+            set { _style = value; Invalidate(); }
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            Color bg = (Parent != null) ? Parent.BackColor : PanelTheme.PageBg;
+            e.Graphics.Clear(bg);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            PanelTheme.SetQuality(g);
+            float s = PanelTheme.UiScale;
+            float w = Width / s, h = Height / s;
+            RectangleF r = new RectangleF(0.5f, 0.5f, w - 1f, h - 1f);
+            float radius = Math.Min(h / 2f, 12f);
+            Color fill, border, text;
+            switch (_style)
+            {
+                case PillButtonStyle.Primary:
+                    fill = _pressed ? Color.FromArgb(30, 64, 175) : (_hover ? PanelTheme.AccentDark : PanelTheme.Accent);
+                    border = fill;
+                    text = Color.White;
+                    break;
+                case PillButtonStyle.Danger:
+                    fill = _pressed ? Color.FromArgb(254, 202, 202) : (_hover ? Color.FromArgb(254, 226, 226) : PanelTheme.DangerSoft);
+                    border = _hover ? Color.FromArgb(252, 165, 165) : Color.FromArgb(254, 202, 202);
+                    text = PanelTheme.Danger;
+                    break;
+                case PillButtonStyle.Ghost:
+                    fill = _pressed ? Color.FromArgb(226, 232, 240) : (_hover ? Color.FromArgb(241, 245, 249) : Color.FromArgb(255, 255, 255, 0));
+                    border = Color.FromArgb(0, 0, 0, 0);
+                    text = PanelTheme.Accent;
+                    break;
+                default:
+                    fill = _pressed ? Color.FromArgb(226, 232, 240) : (_hover ? PanelTheme.CardSoft : Color.White);
+                    border = _hover ? PanelTheme.BorderStrong : PanelTheme.Border;
+                    text = Color.FromArgb(51, 65, 85);
+                    break;
+            }
+            if (!Enabled)
+            {
+                fill = Color.FromArgb(241, 245, 249);
+                border = PanelTheme.Border;
+                text = PanelTheme.TextMuted;
+            }
+            PanelTheme.FillRound(g, r, radius, fill);
+            if (border.A > 0 && _style != PillButtonStyle.Ghost) PanelTheme.DrawRound(g, r, radius, border, 1f);
+            if (_style == PillButtonStyle.Ghost && _hover) PanelTheme.FillRound(g, r, radius, Color.FromArgb(239, 246, 255));
+            PanelTheme.DrawText(g, Text, Font, text, 0, 0, w, h, StringAlignment.Center, StringAlignment.Center);
+            if (Focused)
+            {
+                RectangleF focus = new RectangleF(3f, 3f, w - 6f, h - 6f);
+                PanelTheme.DrawRound(g, focus, Math.Max(1f, radius - 2f), PanelTheme.Alpha(PanelTheme.Accent, 110), 1f);
+            }
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; _pressed = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) { _pressed = true; Invalidate(); } base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { _pressed = false; Invalidate(); base.OnMouseUp(e); }
+        protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space)
+            {
+                e.Handled = true;
+                OnClick(EventArgs.Empty);
+                return;
+            }
+            base.OnKeyDown(e);
+        }
+        protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+        protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+    }
+
+    internal sealed class ToggleSwitch : Control
+    {
+        private bool _checked;
+        private bool _hover;
+        private Color _accent = PanelTheme.Accent;
+
+        public event EventHandler CheckedChanged;
+
+        public ToggleSwitch()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+            Size = PanelTheme.P(46, 26);
+            Cursor = Cursors.Hand;
+            TabStop = true;
+            AccessibleRole = AccessibleRole.CheckButton;
+        }
+
+        public bool Checked
+        {
+            get { return _checked; }
+            set { if (_checked != value) { _checked = value; Invalidate(); } }
+        }
+
+        public Color AccentColor
+        {
+            get { return _accent; }
+            set { _accent = value; Invalidate(); }
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            e.Graphics.Clear(Parent != null ? Parent.BackColor : PanelTheme.Card);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            PanelTheme.SetQuality(g);
+            float s = PanelTheme.UiScale;
+            float w = Width / s, h = Height / s;
+            float r = h / 2f;
+            Color track = _checked ? (_hover ? PanelTheme.AccentDark : _accent) : (_hover ? Color.FromArgb(148, 163, 184) : Color.FromArgb(203, 213, 225));
+            if (!Enabled) track = Color.FromArgb(226, 232, 240);
+            PanelTheme.FillRound(g, new RectangleF(0, 0, w, h), r, track);
+            float d = h - 6f;
+            float x = _checked ? w - d - 3f : 3f;
+            using (SolidBrush shadow = new SolidBrush(Color.FromArgb(30, 15, 23, 42)))
+                g.FillEllipse(shadow, x, 4f, d, d);
+            using (SolidBrush thumb = new SolidBrush(Color.White))
+                g.FillEllipse(thumb, x, 3f, d, d);
+            if (!_checked && !_hover)
+                using (Pen edge = new Pen(Color.FromArgb(203, 213, 225), 1f))
+                    g.DrawEllipse(edge, x, 3f, d, d);
+        }
+
+        protected override void OnClick(EventArgs e)
+        {
+            if (!Enabled) return;
+            _checked = !_checked;
+            Invalidate();
+            base.OnClick(e);
+            if (CheckedChanged != null) CheckedChanged(this, EventArgs.Empty);
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter)
+            {
+                e.Handled = true;
+                OnClick(EventArgs.Empty);
+                return;
+            }
+            base.OnKeyDown(e);
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+        protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+    }
+
+    /// <summary>White rounded card with a soft colored icon tile, title, wrapping subtitle and a toggle.</summary>
+    internal sealed class SettingCard : Control
+    {
+        public readonly ToggleSwitch Toggle;
+        public string Title;
+        public string Subtitle;
+        public GlyphKind Glyph;
+        public Color IconForeground;
+        public Color IconBackground;
+        private bool _hover;
+
+        public SettingCard(string title, string subtitle, GlyphKind glyph, Color foreground, Color background)
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            BackColor = PanelTheme.Card;
+            Title = title;
+            Subtitle = subtitle;
+            Glyph = glyph;
+            IconForeground = foreground;
+            IconBackground = background;
+            Toggle = new ToggleSwitch();
+            Toggle.AccentColor = PanelTheme.Accent;
+            Controls.Add(Toggle);
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            PositionToggle();
+        }
+
+        private void PositionToggle()
+        {
+            int tw = PanelTheme.P(46);
+            int th = PanelTheme.P(26);
+            Toggle.SetBounds(Width - PanelTheme.P(20) - tw, (Height - th) / 2, tw, th);
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            e.Graphics.Clear(Parent != null ? Parent.BackColor : PanelTheme.PageBg);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            PanelTheme.SetQuality(g);
+            float s = PanelTheme.UiScale;
+            float w = Width / s, h = Height / s;
+            RectangleF card = new RectangleF(1f, 1f, w - 2f, h - 2f);
+            PanelTheme.FillRound(g, card, 16f, PanelTheme.Card);
+            PanelTheme.DrawRound(g, card, 16f, _hover ? Color.FromArgb(203, 213, 225) : PanelTheme.Border, 1f);
+            RectangleF tile = new RectangleF(18f, (h - 44f) / 2f, 44f, 44f);
+            PanelTheme.FillRound(g, tile, 12f, IconBackground);
+            UiGlyphs.Draw(g, Glyph, new RectangleF(tile.X + 11f, tile.Y + 11f, 22f, 22f), IconForeground);
+
+            float textX = 76f;
+            float textW = w - textX - 66f - 16f;
+            float titleY = h / 2f - 25f;
+            PanelTheme.DrawText(g, Title, PanelTheme.GetFont(15.5f, FontStyle.Bold), PanelTheme.TextPrimary,
+                textX, titleY, textW, 24f, StringAlignment.Near, StringAlignment.Center);
+            PanelTheme.DrawText(g, Subtitle, PanelTheme.GetFont(12.5f), PanelTheme.TextSecondary,
+                textX, titleY + 23f, textW, 39f, StringAlignment.Near, StringAlignment.Near, true);
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
+    }
+
+    internal sealed class NavItem : Control
+    {
+        public readonly string Key;
+        private bool _selected;
+        private bool _hover;
+
+        public NavItem(string key, string title, GlyphKind glyph)
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+            Key = key;
+            Text = title;
+            Glyph = glyph;
+            Cursor = Cursors.Hand;
+            TabStop = true;
+            BackColor = PanelTheme.SidebarTop;
+            AccessibleRole = AccessibleRole.PageTab;
+            AccessibleName = title;
+        }
+
+        public GlyphKind Glyph { get; private set; }
+
+        public bool Selected
+        {
+            get { return _selected; }
+            set { if (_selected != value) { _selected = value; Invalidate(); } }
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            e.Graphics.Clear(BackColor);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            PanelTheme.SetQuality(g);
+            float s = PanelTheme.UiScale;
+            float w = Width / s, h = Height / s;
+            RectangleF r = new RectangleF(0, 0, w, h);
+            if (_selected)
+            {
+                using (LinearGradientBrush lgb = new LinearGradientBrush(new RectangleF(0, 0, w, h), Color.FromArgb(37, 99, 235), Color.FromArgb(14, 165, 233), 0f))
+                using (GraphicsPath path = PanelTheme.RoundPath(new RectangleF(1f, 1f, w - 2f, h - 2f), 12f))
+                    g.FillPath(lgb, path);
+                PanelTheme.FillRound(g, new RectangleF(0f, h / 2f - 10f, 3.5f, 20f), 2f, Color.FromArgb(191, 219, 254));
+            }
+            else if (_hover)
+            {
+                PanelTheme.FillRound(g, new RectangleF(1f, 1f, w - 2f, h - 2f), 12f, Color.FromArgb(24, 255, 255, 255));
+            }
+            Color fg = _selected ? Color.White : PanelTheme.SidebarText;
+            UiGlyphs.Draw(g, Glyph, new RectangleF(16f, (h - 20f) / 2f, 20f, 20f), _selected ? Color.White : Color.FromArgb(147, 197, 253));
+            PanelTheme.DrawText(g, Text, PanelTheme.GetFont(14.5f, _selected ? FontStyle.Bold : FontStyle.Regular), fg,
+                48f, 0, w - 58f, h, StringAlignment.Near, StringAlignment.Center);
+        }
+
+        protected override void OnClick(EventArgs e) { base.OnClick(e); }
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space) { e.Handled = true; OnClick(EventArgs.Empty); return; }
+            base.OnKeyDown(e);
+        }
+        protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+        protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+    }
+
+    internal sealed class SidebarControl : Panel
+    {
+        private readonly List<NavItem> _items = new List<NavItem>();
+        private bool _wheelEnabled;
+        private bool _autoStart;
+        public event Action<string> PageRequested;
+
+        public SidebarControl()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            BackColor = PanelTheme.SidebarTop;
+            DoubleBuffered = true;
+        }
+
+        public void AddItem(string key, string title, GlyphKind glyph)
+        {
+            NavItem item = new NavItem(key, title, glyph);
+            item.Tag = key;
+            item.Click += delegate { if (PageRequested != null) PageRequested(key); };
+            _items.Add(item);
+            Controls.Add(item);
+            Relayout();
+        }
+
+        public void SelectItem(string key)
+        {
+            for (int i = 0; i < _items.Count; i++) _items[i].Selected = _items[i].Key == key;
+        }
+
+        public void UpdateStatus(bool wheelEnabled, bool autoStart)
+        {
+            _wheelEnabled = wheelEnabled;
+            _autoStart = autoStart;
+            Invalidate();
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            Relayout();
+        }
+
+        private void Relayout()
+        {
+            int x = PanelTheme.P(12);
+            int w = Width - PanelTheme.P(24);
+            int y = PanelTheme.P(102);
+            int h = PanelTheme.P(44);
+            int gap = PanelTheme.P(6);
+            for (int i = 0; i < _items.Count; i++)
+            {
+                _items[i].SetBounds(x, y + i * (h + gap), w, h);
+            }
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            using (LinearGradientBrush lgb = new LinearGradientBrush(new Rectangle(0, 0, Math.Max(1, Width), Math.Max(1, Height)), PanelTheme.SidebarTop, PanelTheme.SidebarBottom, 110f))
+                e.Graphics.FillRectangle(lgb, ClientRectangle);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+            g.ScaleTransform(PanelTheme.UiScale, PanelTheme.UiScale);
+            float w = Width / PanelTheme.UiScale, h = Height / PanelTheme.UiScale;
+
+            // Soft decorative rings in the lower part of the sidebar.
+            using (Pen decor = new Pen(Color.FromArgb(12, 255, 255, 255), 1.2f))
+            {
+                g.DrawEllipse(decor, w - 150f, h - 205f, 290f, 290f);
+                g.DrawEllipse(decor, w - 100f, h - 155f, 190f, 190f);
+            }
+
+            // Brand tile with the wheel emblem.
+            RectangleF tile = new RectangleF(20f, 26f, 42f, 42f);
+            using (LinearGradientBrush lgb = new LinearGradientBrush(tile, Color.FromArgb(59, 130, 246), Color.FromArgb(34, 211, 238), 45f))
+            using (GraphicsPath path = PanelTheme.RoundPath(tile, 13f))
+                g.FillPath(lgb, path);
+            UiGlyphs.Draw(g, GlyphKind.Wheel, new RectangleF(tile.X + 9f, tile.Y + 9f, 24f, 24f), Color.White);
+            PanelTheme.DrawText(g, "桌面转盘", PanelTheme.GetFont(18f, FontStyle.Bold), Color.White, 72f, 24f, w - 82f, 26f, StringAlignment.Near, StringAlignment.Center);
+            PanelTheme.DrawText(g, "控制面板  ·  CONTROL CENTER", PanelTheme.GetFont(9.5f), Color.FromArgb(125, 211, 252), 73f, 49f, w - 82f, 18f, StringAlignment.Near, StringAlignment.Center);
+
+            // Tiny section caption above nav.
+            PanelTheme.DrawText(g, "设置导航", PanelTheme.GetFont(10.5f, FontStyle.Bold), Color.FromArgb(105, 126, 160), 26f, 82f, w - 40f, 16f, StringAlignment.Near, StringAlignment.Center);
+
+            // Status card at the bottom.
+            RectangleF statusRect = new RectangleF(14f, h - 118f, w - 28f, 72f);
+            PanelTheme.FillRound(g, statusRect, 14f, Color.FromArgb(42, 255, 255, 255));
+            PanelTheme.DrawRound(g, statusRect, 14f, Color.FromArgb(36, 255, 255, 255), 1f);
+            Color dotColor = _wheelEnabled ? Color.FromArgb(52, 211, 153) : Color.FromArgb(148, 163, 184);
+            using (SolidBrush glow = new SolidBrush(PanelTheme.Alpha(dotColor, 45)))
+                g.FillEllipse(glow, 26f, h - 94f, 18f, 18f);
+            using (SolidBrush dot = new SolidBrush(dotColor))
+                g.FillEllipse(dot, 31f, h - 89f, 8f, 8f);
+            PanelTheme.DrawText(g, _wheelEnabled ? "长按转盘运行中" : "长按转盘已暂停", PanelTheme.GetFont(13f, FontStyle.Bold), Color.White, 52f, h - 98f, w - 76f, 20f, StringAlignment.Near, StringAlignment.Center);
+            PanelTheme.DrawText(g, _autoStart ? "已开启开机自动启动" : "开机自动启动未开启", PanelTheme.GetFont(11.5f), PanelTheme.SidebarMuted, 52f, h - 78f, w - 76f, 18f, StringAlignment.Near, StringAlignment.Center);
+
+            PanelTheme.DrawText(g, "设置即时生效 · 数据仅保存在本机", PanelTheme.GetFont(10.5f), Color.FromArgb(106, 125, 158), 0f, h - 34f, w, 18f, StringAlignment.Center, StringAlignment.Center);
+        }
+    }
+
+    internal sealed class WindowIconButton : Control
+    {
+        public bool IsClose;
+        private bool _hover;
+        private bool _pressed;
+
+        public WindowIconButton(bool close)
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            IsClose = close;
+            Cursor = Cursors.Hand;
+            Size = PanelTheme.P(32, 32);
+            AccessibleRole = AccessibleRole.PushButton;
+            AccessibleName = close ? "关闭" : "最小化";
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            e.Graphics.Clear(Parent != null ? Parent.BackColor : PanelTheme.PageBg);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            PanelTheme.SetQuality(g);
+            float s = PanelTheme.UiScale;
+            float w = Width / s, h = Height / s;
+            if (_hover || _pressed)
+            {
+                Color bg = IsClose ? (_pressed ? Color.FromArgb(254, 202, 202) : Color.FromArgb(254, 226, 226)) : (_pressed ? Color.FromArgb(226, 232, 240) : Color.FromArgb(241, 245, 249));
+                PanelTheme.FillRound(g, new RectangleF(0, 0, w, h), 9f, bg);
+            }
+            Color ink = IsClose && _hover ? Color.FromArgb(185, 28, 28) : Color.FromArgb(71, 85, 105);
+            using (Pen pen = new Pen(ink, 1.5f))
+            {
+                pen.StartCap = LineCap.Round;
+                pen.EndCap = LineCap.Round;
+                if (IsClose)
+                {
+                    g.DrawLine(pen, w * 0.31f, h * 0.31f, w * 0.69f, h * 0.69f);
+                    g.DrawLine(pen, w * 0.69f, h * 0.31f, w * 0.31f, h * 0.69f);
+                }
+                else
+                {
+                    g.DrawLine(pen, w * 0.28f, h * 0.53f, w * 0.72f, h * 0.53f);
+                }
+            }
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; _pressed = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) { _pressed = true; Invalidate(); } base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { _pressed = false; Invalidate(); base.OnMouseUp(e); }
+    }
+
+    internal sealed class ContentHeader : Control
+    {
+        public string Title;
+        public string Subtitle;
+        public bool Running = true;
+        public readonly WindowIconButton CloseButton;
+        public readonly WindowIconButton MinButton;
+
+        public ContentHeader()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            BackColor = PanelTheme.PageBg;
+            CloseButton = new WindowIconButton(true);
+            MinButton = new WindowIconButton(false);
+            Controls.Add(CloseButton);
+            Controls.Add(MinButton);
+            Title = "";
+            Subtitle = "";
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            int bw = PanelTheme.P(32);
+            int y = PanelTheme.P(20);
+            CloseButton.SetBounds(Width - PanelTheme.P(18) - bw, y, bw, bw);
+            MinButton.SetBounds(CloseButton.Left - PanelTheme.P(6) - bw, y, bw, bw);
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            e.Graphics.Clear(PanelTheme.PageBg);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            PanelTheme.SetQuality(g);
+            float s = PanelTheme.UiScale;
+            float w = Width / s, h = Height / s;
+            PanelTheme.DrawText(g, Title, PanelTheme.GetFont(25f, FontStyle.Bold), PanelTheme.TextPrimary, 24f, 14f, w - 240f, 36f, StringAlignment.Near, StringAlignment.Center);
+            PanelTheme.DrawText(g, Subtitle, PanelTheme.GetFont(12.5f), PanelTheme.TextSecondary, 25f, 46f, w - 240f, 22f, StringAlignment.Near, StringAlignment.Center);
+
+            // Small live status pill next to the window buttons.
+            string chip = Running ? "●  运行中" : "●  已暂停";
+            Font cf = PanelTheme.GetFont(11.5f, FontStyle.Bold);
+            SizeF measured = g.MeasureString(chip, cf);
+            float cw = measured.Width + 18f;
+            float cx = w - 112f - cw;
+            RectangleF pill = new RectangleF(cx, 24f, cw, 26f);
+            PanelTheme.FillRound(g, pill, 13f, Running ? Color.FromArgb(220, 252, 231) : Color.FromArgb(226, 232, 240));
+            PanelTheme.DrawText(g, chip, cf, Running ? Color.FromArgb(21, 128, 61) : Color.FromArgb(71, 85, 105), pill.X, pill.Y, pill.Width, pill.Height, StringAlignment.Center, StringAlignment.Center);
+        }
+    }
+
+    internal sealed class ToastControl : Control
+    {
+        private readonly Timer _timer = new Timer();
+        private bool _success = true;
+
+        public ToastControl()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            Visible = false;
+            _timer.Interval = 3600;
+            _timer.Tick += delegate { _timer.Stop(); Visible = false; };
+        }
+
+        public void ShowToast(string message, bool success)
+        {
+            Text = message ?? "";
+            _success = success;
+            if (Parent != null)
+            {
+                float s = PanelTheme.UiScale;
+                float measured = 260f;
+                try
+                {
+                    using (Graphics g = CreateGraphics())
+                    {
+                        g.ScaleTransform(s, s);
+                        measured = g.MeasureString(Text, PanelTheme.GetFont(13f)).Width;
+                    }
+                }
+                catch { }
+                float maxW = Math.Max(160f, Parent.ClientSize.Width / s - 48f);
+                int w = (int)Math.Round(Math.Min(maxW, measured + 64f) * s);
+                int h = PanelTheme.P(42);
+                int x = Math.Max(0, (Parent.ClientSize.Width - w) / 2);
+                int y = Math.Max(0, Parent.ClientSize.Height - PanelTheme.P(58));
+                SetBounds(x, y, w, h);
+            }
+            Visible = true;
+            BringToFront();
+            Invalidate();
+            _timer.Stop();
+            _timer.Start();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                try { _timer.Stop(); _timer.Dispose(); } catch { }
+            }
+            base.Dispose(disposing);
+        }
+
+        protected override void OnMouseClick(MouseEventArgs e)
+        {
+            base.OnMouseClick(e);
+            _timer.Stop();
+            Visible = false;
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            e.Graphics.Clear(Parent != null ? Parent.BackColor : PanelTheme.PageBg);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            if (string.IsNullOrEmpty(Text)) return;
+            Graphics g = e.Graphics;
+            PanelTheme.SetQuality(g);
+            float s = PanelTheme.UiScale;
+            float w = Width / s, h = Height / s;
+            PanelTheme.FillRound(g, new RectangleF(0, 0, w, h), h / 2f, Color.FromArgb(15, 23, 42));
+            Color accent = _success ? Color.FromArgb(52, 211, 153) : Color.FromArgb(248, 113, 113);
+            using (SolidBrush dot = new SolidBrush(accent)) g.FillEllipse(dot, 16f, h / 2f - 4f, 8f, 8f);
+            PanelTheme.DrawText(g, Text, PanelTheme.GetFont(13f), Color.White, 32f, 0f, w - 46f, h, StringAlignment.Near, StringAlignment.Center);
+        }
+    }
+
+    internal sealed class HeroBanner : Control
+    {
+        public string[] Stats = new string[0];
+
+        public HeroBanner()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            BackColor = PanelTheme.PageBg;
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            e.Graphics.Clear(Parent != null ? Parent.BackColor : PanelTheme.PageBg);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+            g.ScaleTransform(PanelTheme.UiScale, PanelTheme.UiScale);
+            float s = PanelTheme.UiScale;
+            float w = Width / s, h = Height / s;
+            RectangleF body = new RectangleF(0, 0, w, h);
+            using (GraphicsPath path = PanelTheme.RoundPath(body, 20f))
+            {
+                using (LinearGradientBrush lgb = new LinearGradientBrush(body, Color.FromArgb(37, 99, 235), Color.FromArgb(6, 182, 212), 12f))
+                    g.FillPath(lgb, path);
+                GraphicsState state = g.Save();
+                g.SetClip(path);
+                using (SolidBrush glow = new SolidBrush(Color.FromArgb(28, 255, 255, 255)))
+                {
+                    g.FillEllipse(glow, w - 230f, -95f, 330f, 330f);
+                    g.FillEllipse(glow, w - 170f, -40f, 220f, 220f);
+                }
+                // Decorative wheel on the right.
+                float wcX = w - 98f, wcY = h / 2f;
+                using (Pen outer = new Pen(Color.FromArgb(80, 255, 255, 255), 2f))
+                using (Pen middle = new Pen(Color.FromArgb(50, 255, 255, 255), 1.4f))
+                using (SolidBrush dots = new SolidBrush(Color.FromArgb(190, 255, 255, 255)))
+                {
+                    g.DrawEllipse(outer, wcX - 54f, wcY - 54f, 108f, 108f);
+                    g.DrawEllipse(middle, wcX - 34f, wcY - 34f, 68f, 68f);
+                    for (int i = 0; i < 6; i++)
+                    {
+                        double a = Math.PI * 2 * i / 6.0 - Math.PI / 2;
+                        float px = wcX + (float)Math.Cos(a) * 54f;
+                        float py = wcY + (float)Math.Sin(a) * 54f;
+                        g.FillEllipse(dots, px - 5f, py - 5f, 10f, 10f);
+                    }
+                    g.FillEllipse(dots, wcX - 6f, wcY - 6f, 12f, 12f);
+                }
+                g.Restore(state);
+            }
+            PanelTheme.DrawText(g, "桌面转盘，一切尽在掌控", PanelTheme.GetFont(25f, FontStyle.Bold), Color.White, 26f, 20f, w - 180f, 36f, StringAlignment.Near, StringAlignment.Center);
+            PanelTheme.DrawText(g, "长按桌面图标或空白处，展开你的快捷方式与窗口。\r\n常用设置集中在这里，随时调整，即时生效。", PanelTheme.GetFont(12.5f), Color.FromArgb(225, 255, 255, 255), 27f, 55f, w - 190f, 38f, StringAlignment.Near, StringAlignment.Near, true);
+            float x = 26f;
+            Font sf = PanelTheme.GetFont(11.5f, FontStyle.Bold);
+            for (int i = 0; i < Stats.Length; i++)
+            {
+                string stat = Stats[i] ?? "";
+                SizeF sz = g.MeasureString(stat, sf);
+                float cw = sz.Width + 18f;
+                RectangleF chip = new RectangleF(x, h - 37f, cw, 23f);
+                PanelTheme.FillRound(g, chip, 11.5f, Color.FromArgb(36, 255, 255, 255));
+                PanelTheme.DrawText(g, stat, sf, Color.White, chip.X, chip.Y, chip.Width, chip.Height, StringAlignment.Center, StringAlignment.Center);
+                x += cw + 8f;
+            }
+        }
+    }
+
+    internal sealed class PinsPreviewCard : Control
+    {
+        public readonly PillButton ManageButton;
+        private int _count;
+        private readonly List<string> _names = new List<string>();
+
+        public PinsPreviewCard()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            BackColor = PanelTheme.Card;
+            ManageButton = new PillButton("管理常用项", PillButtonStyle.Primary);
+            Controls.Add(ManageButton);
+        }
+
+        public void SetPins(List<string> pins)
+        {
+            _names.Clear();
+            if (pins != null)
+            {
+                for (int i = 0; i < pins.Count; i++) _names.Add(SpacePins.DisplayNameOf(pins[i]));
+            }
+            _count = _names.Count;
+            Invalidate();
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            int bw = PanelTheme.P(122);
+            int bh = PanelTheme.P(34);
+            ManageButton.SetBounds(Width - PanelTheme.P(20) - bw, (Height - bh) / 2, bw, bh);
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            e.Graphics.Clear(Parent != null ? Parent.BackColor : PanelTheme.PageBg);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            PanelTheme.SetQuality(g);
+            float s = PanelTheme.UiScale;
+            float w = Width / s, h = Height / s;
+            RectangleF card = new RectangleF(1f, 1f, w - 2f, h - 2f);
+            PanelTheme.FillRound(g, card, 16f, PanelTheme.Card);
+            PanelTheme.DrawRound(g, card, 16f, PanelTheme.Border, 1f);
+            PanelTheme.DrawText(g, "转盘空间常用项", PanelTheme.GetFont(15.5f, FontStyle.Bold), PanelTheme.TextPrimary, 20f, 14f, w - 160f, 24f, StringAlignment.Near, StringAlignment.Center);
+            PanelTheme.DrawText(g, "已固定 " + _count + " / " + SpacePins.MaxPins + " · 顺序对应转盘第一层", PanelTheme.GetFont(12f), PanelTheme.TextSecondary, 20f, 36f, w - 160f, 20f, StringAlignment.Near, StringAlignment.Center);
+            if (_count == 0)
+            {
+                PanelTheme.DrawText(g, "还没有常用项。把文件夹或应用固定到转盘，长按桌面空白处即可一触即达。", PanelTheme.GetFont(12.5f), PanelTheme.TextMuted, 20f, 62f, w - 42f, 30f, StringAlignment.Near, StringAlignment.Center);
+                return;
+            }
+            float x = 20f, y = 66f;
+            float maxX = w - 20f;
+            Font chipFont = PanelTheme.GetFont(12f);
+            int shown = 0;
+            for (int i = 0; i < _names.Count; i++)
+            {
+                string name = _names[i];
+                if (name.Length > 12) name = name.Substring(0, 11) + "…";
+                SizeF sz = g.MeasureString(name, chipFont);
+                float cw = sz.Width + 22f;
+                if (x + cw > maxX && shown > 0) break;
+                PanelTheme.FillRound(g, new RectangleF(x, y, cw, 27f), 13.5f, PanelTheme.AccentSoft);
+                PanelTheme.DrawText(g, name, chipFont, Color.FromArgb(55, 48, 163), x, y, cw, 27f, StringAlignment.Center, StringAlignment.Center);
+                x += cw + 8f;
+                shown++;
+            }
+        }
+    }
+
+    internal sealed class PinRowControl : Control
+    {
+        public readonly int Index;
+        public readonly string PinPath;
+        public string DisplayName;
+        private Bitmap _icon;
+        private int _hoverButton = -1;
+        private bool _hover;
+
+        public event Action<PinRowControl, int> ActionRequested; // 0 move up, 1 move down, 2 remove
+
+        public PinRowControl(int index, string path, string displayName)
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            Index = index;
+            PinPath = path;
+            DisplayName = displayName;
+            BackColor = PanelTheme.Card;
+            try { _icon = IconExtractor.ExtractIconForPath(path, 32); } catch { _icon = null; }
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && _icon != null) { try { _icon.Dispose(); } catch { } _icon = null; }
+            base.Dispose(disposing);
+        }
+
+        private RectangleF ButtonRect(int which, float w, float h)
+        {
+            // Logical rectangles for the small actions at the right edge.
+            float right = w - 10f;
+            float rh = 30f, ry = (h - rh) / 2f;
+            if (which == 2) return new RectangleF(right - 50f, ry, 50f, rh);
+            if (which == 1) return new RectangleF(right - 50f - 4f - 28f, ry, 28f, rh);
+            return new RectangleF(right - 50f - 4f - 28f - 4f - 28f, ry, 28f, rh);
+        }
+
+        protected override void OnResize(EventArgs e) { base.OnResize(e); Invalidate(); }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            e.Graphics.Clear(Parent != null ? Parent.BackColor : PanelTheme.Card);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            PanelTheme.SetQuality(g);
+            float s = PanelTheme.UiScale;
+            float w = Width / s, h = Height / s;
+            RectangleF row = new RectangleF(1f, 1f, w - 2f, h - 2f);
+            PanelTheme.FillRound(g, row, 12f, _hover ? Color.FromArgb(241, 245, 249) : PanelTheme.CardSoft);
+            PanelTheme.DrawRound(g, row, 12f, PanelTheme.Border, 1f);
+
+            // Number badge / icon tile.
+            RectangleF tile = new RectangleF(12f, (h - 32f) / 2f, 32f, 32f);
+            PanelTheme.FillRound(g, tile, 9f, PanelTheme.Alpha(PanelTheme.Accent, 20));
+            if (_icon != null)
+            {
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.DrawImage(_icon, new RectangleF(tile.X + 4f, tile.Y + 4f, 24f, 24f));
+            }
+            else
+            {
+                PanelTheme.DrawText(g, (Index + 1).ToString(CultureInfo.InvariantCulture), PanelTheme.GetFont(13f, FontStyle.Bold), PanelTheme.Accent, tile.X, tile.Y, tile.Width, tile.Height, StringAlignment.Center, StringAlignment.Center);
+            }
+
+            float textX = 56f;
+            float textW = w - textX - 136f;
+            PanelTheme.DrawText(g, DisplayName, PanelTheme.GetFont(14f, FontStyle.Bold), PanelTheme.TextPrimary, textX, 8f, textW, 19f, StringAlignment.Near, StringAlignment.Center, false, true);
+            PanelTheme.DrawText(g, PinPath, PanelTheme.GetFont(11f), PanelTheme.TextMuted, textX, 26f, textW, 16f, StringAlignment.Near, StringAlignment.Center, false, true);
+
+            // Action buttons.
+            string[] labels = { "↑", "↓", "移除" };
+            bool canUp = Index > 0;
+            for (int i = 0; i < 3; i++)
+            {
+                RectangleF br = ButtonRect(i, w, h);
+                bool hovered = _hoverButton == i;
+                Color fill = hovered ? (i == 2 ? Color.FromArgb(254, 226, 226) : Color.FromArgb(219, 234, 254)) : Color.FromArgb(241, 245, 249);
+                PanelTheme.FillRound(g, br, 8f, fill);
+                Color fg = i == 2 ? (hovered ? Color.FromArgb(185, 28, 28) : Color.FromArgb(100, 116, 139)) : (hovered ? PanelTheme.Accent : Color.FromArgb(100, 116, 139));
+                if (i == 0 && !canUp) fg = Color.FromArgb(203, 213, 225);
+                Font f = i < 2 ? PanelTheme.GetFont(15f, FontStyle.Bold) : PanelTheme.GetFont(11.5f, FontStyle.Bold);
+                PanelTheme.DrawText(g, labels[i], f, fg, br.X, br.Y, br.Width, br.Height, StringAlignment.Center, StringAlignment.Center);
+            }
+        }
+
+        private int HitButton(int x, int y)
+        {
+            float s = PanelTheme.UiScale;
+            float w = Width / s, h = Height / s;
+            PointF lp = new PointF(x / s, y / s);
+            for (int i = 0; i < 3; i++)
+                if (ButtonRect(i, w, h).Contains(lp)) return i;
+            return -1;
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            int hit = HitButton(e.X, e.Y);
+            if (hit != _hoverButton) { _hoverButton = hit; Invalidate(); }
+            Cursor = hit >= 0 ? Cursors.Hand : Cursors.Default;
+            base.OnMouseMove(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            _hover = false; _hoverButton = -1; Invalidate();
+            base.OnMouseLeave(e);
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+
+        protected override void OnMouseClick(MouseEventArgs e)
+        {
+            base.OnMouseClick(e);
+            if (e.Button != MouseButtons.Left) return;
+            int hit = HitButton(e.X, e.Y);
+            if (hit >= 0 && ActionRequested != null) ActionRequested(this, hit);
+        }
+    }
+
+    internal sealed class PinsEditorCard : Control
+    {
+        public event Action<string, bool> Notify;   // message, success
+        public event EventHandler PinsChanged;
+
+        private readonly PillButton _addFolder;
+        private readonly PillButton _addApp;
+        private readonly List<PinRowControl> _rows = new List<PinRowControl>();
+        private List<string> _pins = new List<string>();
+        private bool _dropHover;
+
+        public PinsEditorCard()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            BackColor = PanelTheme.Card;
+            AllowDrop = true;
+            DragEnter += OnDragEnter;
+            DragLeave += delegate { _dropHover = false; Invalidate(); };
+            DragDrop += OnDragDrop;
+            _addFolder = new PillButton("+ 添加文件夹", PillButtonStyle.Secondary);
+            _addApp = new PillButton("+ 添加应用", PillButtonStyle.Secondary);
+            _addFolder.Click += OnAddFolder;
+            _addApp.Click += OnAddApp;
+            Controls.Add(_addFolder);
+            Controls.Add(_addApp);
+            ReloadFromDisk();
+        }
+
+        public void ReloadFromDisk()
+        {
+            _pins = SpacePins.Normalize(SpacePins.Load());
+            for (int i = 0; i < _rows.Count; i++)
+            {
+                Controls.Remove(_rows[i]);
+                _rows[i].Dispose();
+            }
+            _rows.Clear();
+            for (int i = 0; i < _pins.Count; i++)
+            {
+                PinRowControl row = new PinRowControl(i, _pins[i], SpacePins.DisplayNameOf(_pins[i]));
+                row.ActionRequested += OnRowAction;
+                row.AllowDrop = true;
+                row.DragEnter += OnDragEnter;
+                row.DragLeave += delegate { _dropHover = false; Invalidate(); };
+                row.DragDrop += OnDragDrop;
+                _rows.Add(row);
+                Controls.Add(row);
+            }
+            ArrangeChildren();
+            Invalidate();
+        }
+
+        private void ArrangeChildren()
+        {
+            int bw = PanelTheme.P(122);
+            int bh = PanelTheme.P(34);
+            int gap = PanelTheme.P(8);
+            _addApp.SetBounds(Width - PanelTheme.P(18) - bw, PanelTheme.P(18), bw, bh);
+            _addFolder.SetBounds(_addApp.Left - gap - bw, PanelTheme.P(18), bw, bh);
+            int x = PanelTheme.P(18);
+            int ww = Width - PanelTheme.P(36);
+            int rowH = PanelTheme.P(50);
+            int rowGap = PanelTheme.P(6);
+            int top = PanelTheme.P(64);
+            for (int i = 0; i < _rows.Count; i++)
+                _rows[i].SetBounds(x, top + i * (rowH + rowGap), ww, rowH);
+        }
+
+        protected override void OnResize(EventArgs e) { base.OnResize(e); ArrangeChildren(); }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            e.Graphics.Clear(Parent != null ? Parent.BackColor : PanelTheme.PageBg);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            PanelTheme.SetQuality(g);
+            float s = PanelTheme.UiScale;
+            float w = Width / s, h = Height / s;
+            RectangleF card = new RectangleF(1f, 1f, w - 2f, h - 2f);
+            PanelTheme.FillRound(g, card, 16f, PanelTheme.Card);
+            PanelTheme.DrawRound(g, card, 16f, _dropHover ? PanelTheme.AccentBright : PanelTheme.Border, _dropHover ? 2f : 1f);
+            PanelTheme.DrawText(g, "转盘空间常用项", PanelTheme.GetFont(15.5f, FontStyle.Bold), PanelTheme.TextPrimary, 20f, 15f, w - 300f, 24f, StringAlignment.Near, StringAlignment.Center);
+            PanelTheme.DrawText(g, "最多 " + SpacePins.MaxPins + " 个 · 顺序即转盘第一层从左到右的排列顺序 · 支持拖入文件夹或快捷方式", PanelTheme.GetFont(12f), PanelTheme.TextSecondary, 20f, 38f, w - 300f, 20f, StringAlignment.Near, StringAlignment.Center);
+
+            if (_pins.Count == 0)
+            {
+                RectangleF empty = new RectangleF(18f, 64f, w - 36f, Math.Max(80f, h - 64f - 42f));
+                PanelTheme.FillRound(g, empty, 12f, PanelTheme.CardSoft);
+                using (Pen dash = new Pen(PanelTheme.BorderStrong, 1.2f))
+                {
+                    dash.DashStyle = DashStyle.Dash;
+                    using (GraphicsPath path = PanelTheme.RoundPath(empty, 12f)) g.DrawPath(dash, path);
+                }
+                PanelTheme.FillRound(g, new RectangleF(w / 2f - 24f, 92f, 48f, 48f), 14f, PanelTheme.AccentSoft);
+                UiGlyphs.Draw(g, GlyphKind.Folder, new RectangleF(w / 2f - 13f, 103f, 26f, 26f), PanelTheme.Accent);
+                PanelTheme.DrawText(g, "还没有常用项", PanelTheme.GetFont(14f, FontStyle.Bold), PanelTheme.TextPrimary, 0f, 146f, w, 22f, StringAlignment.Center, StringAlignment.Center);
+                PanelTheme.DrawText(g, "点击右上角添加文件夹或应用，也可以把桌面图标直接拖到这里。", PanelTheme.GetFont(12f), PanelTheme.TextSecondary, 0f, 170f, w, 20f, StringAlignment.Center, StringAlignment.Center);
+            }
+            else
+            {
+                PanelTheme.DrawText(g, "提示：也可以把文件夹或快捷方式直接拖入此区域；修改会立即保存，下次打开转盘空间时生效。", PanelTheme.GetFont(11.5f), PanelTheme.TextMuted, 22f, h - 28f, w - 44f, 18f, StringAlignment.Near, StringAlignment.Center, false, true);
+            }
+        }
+
+        private void OnAddFolder(object sender, EventArgs e)
+        {
+            using (FolderBrowserDialog fb = new FolderBrowserDialog())
+            {
+                fb.Description = "选择要固定到转盘空间的文件夹";
+                fb.ShowNewFolderButton = false;
+                try { fb.SelectedPath = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory); } catch { }
+                if (fb.ShowDialog(FindForm()) != DialogResult.OK) return;
+                string message;
+                bool ok = SpacePins.TryAdd(fb.SelectedPath, out message);
+                ReloadFromDisk();
+                if (PinsChanged != null) PinsChanged(this, EventArgs.Empty);
+                if (Notify != null) Notify(message, ok);
+            }
+        }
+
+        private void OnAddApp(object sender, EventArgs e)
+        {
+            using (OpenFileDialog od = new OpenFileDialog())
+            {
+                od.Title = "选择要固定到转盘空间的应用或快捷方式";
+                od.Filter = "程序与快捷方式|*.exe;*.lnk;*.url;*.bat;*.cmd;*.com;*.appref-ms;*.ps1|所有文件|*.*";
+                od.CheckFileExists = true;
+                od.Multiselect = true;
+                try { od.InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory); } catch { }
+                if (od.ShowDialog(FindForm()) != DialogResult.OK) return;
+                int added = 0;
+                string lastMessage = "";
+                bool anyFailed = false;
+                for (int i = 0; i < od.FileNames.Length; i++)
+                {
+                    string message;
+                    bool ok = SpacePins.TryAdd(od.FileNames[i], out message);
+                    lastMessage = message;
+                    if (ok) added++;
+                    else anyFailed = true;
+                }
+                ReloadFromDisk();
+                if (added > 0 && PinsChanged != null) PinsChanged(this, EventArgs.Empty);
+                if (Notify != null)
+                {
+                    if (added > 1) Notify("已添加 " + added + " 个常用项到转盘空间。", true);
+                    else Notify(lastMessage, added > 0 || !anyFailed);
+                }
+            }
+        }
+
+        private void OnRowAction(PinRowControl row, int action)
+        {
+            List<string> pins = SpacePins.Normalize(SpacePins.Load());
+            int idx = -1;
+            for (int i = 0; i < pins.Count; i++)
+                if (string.Equals(pins[i], row.PinPath, StringComparison.OrdinalIgnoreCase)) { idx = i; break; }
+            if (idx < 0) { ReloadFromDisk(); return; }
+            if (action == 2)
+            {
+                pins.RemoveAt(idx);
+            }
+            else if (action == 0 && idx > 0)
+            {
+                string tmp = pins[idx - 1]; pins[idx - 1] = pins[idx]; pins[idx] = tmp;
+            }
+            else if (action == 1 && idx < pins.Count - 1)
+            {
+                string tmp = pins[idx + 1]; pins[idx + 1] = pins[idx]; pins[idx] = tmp;
+            }
+            else return;
+            bool saved = SpacePins.Save(pins);
+            ReloadFromDisk();
+            if (PinsChanged != null) PinsChanged(this, EventArgs.Empty);
+            if (Notify != null)
+            {
+                if (!saved) Notify("保存失败，请检查 " + SpacePins.DataFile + " 是否可写。", false);
+                else if (action == 2) Notify("已从转盘空间移除该常用项。", true);
+                else Notify("已调整常用项的排列顺序。", true);
+            }
+        }
+
+        private void OnDragEnter(object sender, DragEventArgs e)
+        {
+            if (e.Data != null && e.Data.GetDataPresent(DataFormats.FileDrop))
+            {
+                e.Effect = DragDropEffects.Link;
+                _dropHover = true;
+                Invalidate();
+            }
+            else e.Effect = DragDropEffects.None;
+        }
+
+        private void OnDragDrop(object sender, DragEventArgs e)
+        {
+            _dropHover = false;
+            Invalidate();
+            if (e.Data == null || !e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+            string[] files = e.Data.GetData(DataFormats.FileDrop) as string[];
+            if (files == null) return;
+            int added = 0;
+            string lastMessage = "";
+            for (int i = 0; i < files.Length; i++)
+            {
+                string message;
+                bool ok = SpacePins.TryAdd(files[i], out message);
+                lastMessage = message;
+                if (ok) added++;
+            }
+            ReloadFromDisk();
+            if (added > 0 && PinsChanged != null) PinsChanged(this, EventArgs.Empty);
+            if (Notify != null)
+            {
+                if (added > 1) Notify("已添加 " + added + " 个常用项到转盘空间。", true);
+                else Notify(lastMessage, added > 0);
+            }
+        }
+    }
+
+    internal sealed class EffectCard : Control
+    {
+        public readonly string EffectId;
+        public readonly string DisplayName;
+        public readonly string Description;
+        public readonly bool Animated;
+        public readonly bool BuiltIn;
+        public event Action<string> SelectedRequested;
+        private bool _selected;
+        private bool _hover;
+
+        public EffectCard(BackdropEffectEntry entry, string description)
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+            BackColor = PanelTheme.PageBg;
+            EffectId = entry.Id;
+            DisplayName = entry.DisplayName;
+            Description = description ?? "";
+            Animated = entry.Animated;
+            BuiltIn = entry.BuiltIn;
+            Cursor = Cursors.Hand;
+            TabStop = true;
+            AccessibleRole = AccessibleRole.RadioButton;
+            AccessibleName = entry.DisplayName;
+        }
+
+        public bool Selected
+        {
+            get { return _selected; }
+            set { if (_selected != value) { _selected = value; Invalidate(); } }
+        }
+
+        public static string Describe(string id)
+        {
+            switch ((id ?? "").ToLowerInvariant())
+            {
+                case "classic": return "沉稳克制的灰色渐变，专注不打扰";
+                case "gradient": return "深空蓝黑过渡到柔光的经典底色";
+                case "aurora": return "柔和流动的极光色带";
+                case "stars": return "缓缓闪烁的星尘与夜空";
+                case "ripples": return "轻柔扩散的水面波纹";
+                case "grid": return "低对比度的科技网格";
+                case "rain": return "斜落的雨丝与湿润夜色";
+                case "bokeh": return "漂浮的柔焦光斑";
+                default: return "来自插件的自定义灰幕背景特效";
+            }
+        }
+
+        public static void PaintSwatch(Graphics g, RectangleF r, string id)
+        {
+            GraphicsState state = g.Save();
+            using (GraphicsPath path = PanelTheme.RoundPath(r, 12f))
+            {
+                g.SetClip(path);
+                string key = (id ?? "").ToLowerInvariant();
+                Color c1, c2;
+                switch (key)
+                {
+                    case "classic": c1 = Color.FromArgb(100, 116, 139); c2 = Color.FromArgb(51, 65, 85); break;
+                    case "gradient": c1 = Color.FromArgb(30, 41, 82); c2 = Color.FromArgb(79, 70, 229); break;
+                    case "aurora": c1 = Color.FromArgb(13, 148, 136); c2 = Color.FromArgb(124, 58, 237); break;
+                    case "stars": c1 = Color.FromArgb(15, 23, 42); c2 = Color.FromArgb(30, 58, 138); break;
+                    case "ripples": c1 = Color.FromArgb(14, 116, 144); c2 = Color.FromArgb(59, 130, 246); break;
+                    case "grid": c1 = Color.FromArgb(30, 58, 95); c2 = Color.FromArgb(51, 65, 85); break;
+                    case "rain": c1 = Color.FromArgb(30, 41, 59); c2 = Color.FromArgb(71, 85, 105); break;
+                    case "bokeh": c1 = Color.FromArgb(88, 28, 135); c2 = Color.FromArgb(192, 38, 211); break;
+                    default: c1 = Color.FromArgb(79, 70, 229); c2 = Color.FromArgb(168, 85, 247); break;
+                }
+                using (LinearGradientBrush bg = new LinearGradientBrush(r, c1, c2, 35f)) g.FillRectangle(bg, r);
+                if (key == "stars")
+                {
+                    using (SolidBrush star = new SolidBrush(Color.FromArgb(220, 255, 255, 255)))
+                    {
+                        g.FillEllipse(star, r.X + r.Width * 0.20f, r.Y + r.Height * 0.22f, 2.4f, 2.4f);
+                        g.FillEllipse(star, r.X + r.Width * 0.58f, r.Y + r.Height * 0.18f, 1.8f, 1.8f);
+                        g.FillEllipse(star, r.X + r.Width * 0.72f, r.Y + r.Height * 0.62f, 2.2f, 2.2f);
+                        g.FillEllipse(star, r.X + r.Width * 0.36f, r.Y + r.Height * 0.74f, 1.6f, 1.6f);
+                    }
+                }
+                else if (key == "grid")
+                {
+                    using (Pen line = new Pen(Color.FromArgb(55, 191, 219, 254), 1f))
+                    {
+                        for (int i = 1; i < 4; i++) g.DrawLine(line, r.X + r.Width * i / 4f, r.Y, r.X + r.Width * i / 4f, r.Bottom);
+                        for (int i = 1; i < 3; i++) g.DrawLine(line, r.X, r.Y + r.Height * i / 3f, r.Right, r.Y + r.Height * i / 3f);
+                    }
+                }
+                else if (key == "ripples")
+                {
+                    using (Pen ring = new Pen(Color.FromArgb(95, 224, 242, 254), 1.4f))
+                    {
+                        g.DrawEllipse(ring, r.X + r.Width * 0.22f, r.Y + r.Height * 0.22f, r.Width * 0.56f, r.Height * 0.56f);
+                        g.DrawEllipse(ring, r.X + r.Width * 0.36f, r.Y + r.Height * 0.36f, r.Width * 0.28f, r.Height * 0.28f);
+                    }
+                }
+                else if (key == "rain")
+                {
+                    using (Pen drop = new Pen(Color.FromArgb(90, 226, 232, 240), 1.2f))
+                    {
+                        g.DrawLine(drop, r.X + r.Width * 0.28f, r.Y + r.Height * 0.18f, r.X + r.Width * 0.18f, r.Y + r.Height * 0.52f);
+                        g.DrawLine(drop, r.X + r.Width * 0.58f, r.Y + r.Height * 0.42f, r.X + r.Width * 0.47f, r.Y + r.Height * 0.82f);
+                        g.DrawLine(drop, r.X + r.Width * 0.80f, r.Y + r.Height * 0.22f, r.X + r.Width * 0.70f, r.Y + r.Height * 0.54f);
+                    }
+                }
+                else if (key == "bokeh")
+                {
+                    using (SolidBrush glow = new SolidBrush(Color.FromArgb(85, 253, 230, 138)))
+                    {
+                        g.FillEllipse(glow, r.X + r.Width * 0.16f, r.Y + r.Height * 0.18f, r.Width * 0.42f, r.Height * 0.46f);
+                        g.FillEllipse(glow, r.X + r.Width * 0.56f, r.Y + r.Height * 0.40f, r.Width * 0.30f, r.Height * 0.36f);
+                    }
+                }
+                else if (key == "aurora")
+                {
+                    using (Pen band = new Pen(Color.FromArgb(100, 167, 243, 208), 4f))
+                    {
+                        band.StartCap = LineCap.Round; band.EndCap = LineCap.Round;
+                        g.DrawBezier(band, r.X + 4f, r.Y + r.Height * 0.72f, r.X + r.Width * 0.35f, r.Y + r.Height * 0.05f, r.X + r.Width * 0.55f, r.Y + r.Height * 0.95f, r.Right - 4f, r.Y + r.Height * 0.30f);
+                    }
+                }
+                else if (!(key == "classic" || key == "gradient"))
+                {
+                    using (SolidBrush dot = new SolidBrush(Color.FromArgb(190, 255, 255, 255)))
+                        g.FillEllipse(dot, r.X + r.Width * 0.34f, r.Y + r.Height * 0.34f, r.Width * 0.32f, r.Height * 0.32f);
+                }
+                else
+                {
+                    using (Pen line = new Pen(Color.FromArgb(70, 255, 255, 255), 1.3f))
+                        g.DrawArc(line, r.X + r.Width * 0.18f, r.Y + r.Height * 0.42f, r.Width * 0.64f, r.Height * 0.64f, 195, 150);
+                }
+            }
+            g.Restore(state);
+            using (Pen edge = new Pen(Color.FromArgb(28, 15, 23, 42), 1f)) g.DrawPath(edge, PanelTheme.RoundPath(r, 12f));
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            e.Graphics.Clear(Parent != null ? Parent.BackColor : PanelTheme.PageBg);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            PanelTheme.SetQuality(g);
+            float s = PanelTheme.UiScale;
+            float w = Width / s, h = Height / s;
+            RectangleF card = new RectangleF(1f, 1f, w - 2f, h - 2f);
+            PanelTheme.FillRound(g, card, 14f, _selected ? Color.FromArgb(239, 246, 255) : (_hover ? Color.FromArgb(250, 251, 253) : PanelTheme.Card));
+            PanelTheme.DrawRound(g, card, 14f, _selected ? PanelTheme.Accent : (_hover ? PanelTheme.BorderStrong : PanelTheme.Border), _selected ? 1.8f : 1f);
+            PaintSwatch(g, new RectangleF(12f, (h - 46f) / 2f, 46f, 46f), EffectId);
+
+            float textX = 70f;
+            float titleW = w - textX - 46f;
+            PanelTheme.DrawText(g, DisplayName, PanelTheme.GetFont(14.5f, FontStyle.Bold), PanelTheme.TextPrimary, textX, 12f, titleW, 22f, StringAlignment.Near, StringAlignment.Center, false, true);
+            PanelTheme.DrawText(g, Description, PanelTheme.GetFont(11.5f), PanelTheme.TextSecondary, textX, 33f, titleW, 17f, StringAlignment.Near, StringAlignment.Center, false, true);
+
+            float badgeX = textX;
+            Font bf = PanelTheme.GetFont(10.5f, FontStyle.Bold);
+            if (!BuiltIn)
+            {
+                SizeF sz = g.MeasureString("插件", bf);
+                RectangleF b = new RectangleF(badgeX, 51f, sz.Width + 12f, 16f);
+                PanelTheme.FillRound(g, b, 8f, Color.FromArgb(237, 233, 254));
+                PanelTheme.DrawText(g, "插件", bf, Color.FromArgb(109, 40, 217), b.X, b.Y, b.Width, b.Height, StringAlignment.Center, StringAlignment.Center);
+                badgeX = b.Right + 5f;
+            }
+            if (Animated)
+            {
+                SizeF sz = g.MeasureString("动态", bf);
+                RectangleF b = new RectangleF(badgeX, 51f, sz.Width + 12f, 16f);
+                PanelTheme.FillRound(g, b, 8f, Color.FromArgb(224, 242, 254));
+                PanelTheme.DrawText(g, "动态", bf, Color.FromArgb(3, 105, 161), b.X, b.Y, b.Width, b.Height, StringAlignment.Center, StringAlignment.Center);
+            }
+
+            float rx = w - 24f, ry = 21f;
+            if (_selected)
+            {
+                using (SolidBrush fill = new SolidBrush(PanelTheme.Accent))
+                    g.FillEllipse(fill, rx - 10f, ry - 10f, 20f, 20f);
+                UiGlyphs.Draw(g, GlyphKind.Check, new RectangleF(rx - 8f, ry - 8f, 16f, 16f), Color.White);
+            }
+            else
+            {
+                using (Pen ring = new Pen(PanelTheme.BorderStrong, 1.4f))
+                    g.DrawEllipse(ring, rx - 9f, ry - 9f, 18f, 18f);
+            }
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnClick(EventArgs e)
+        {
+            base.OnClick(e);
+            if (SelectedRequested != null) SelectedRequested(EffectId);
+        }
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space) { e.Handled = true; OnClick(EventArgs.Empty); return; }
+            base.OnKeyDown(e);
+        }
+        protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+        protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+    }
+
+    /// <summary>
+    /// One row in the plugin manager. Plugin rows carry their own switch and delete
+    /// button; built-in entries are listed read-only.
+    /// </summary>
+    internal sealed class PluginCard : Control
+    {
+        private const float DeleteWidth = 72f;
+        private const float ToggleWidth = 46f;
+        private const float ToggleHeight = 26f;
+        private const float ButtonHeight = 32f;
+        private const float RightMargin = 18f;
+        private const float ControlGap = 14f;
+        private const float DisabledFillR = 248f;
+        private const float DisabledFillG = 250f;
+        private const float DisabledFillB = 252f;
+
+        public readonly string PluginId;
+        public readonly string SourcePath;
+        public readonly bool IsBuiltIn;
+        private readonly string _displayName;
+        private readonly string _typeLabel;
+        private readonly string _meta;
+        private readonly string _source;
+        private readonly bool _effectPlugin;
+        private readonly ToggleSwitch _toggle;
+        private readonly PillButton _deleteButton;
+        private bool _enabled;
+        private bool _hover;
+
+        public event Action<PluginCard, bool> EnabledRequested;
+        public event Action<PluginCard> DeleteRequested;
+
+        public bool EnabledState { get { return _enabled; } }
+        public string DisplayName { get { return _displayName; } }
+
+        public PluginCard(string id, string displayName, string typeLabel, string meta, string source, bool builtIn, bool enabled, bool effectPlugin)
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            PluginId = id ?? "";
+            SourcePath = source ?? "";
+            IsBuiltIn = builtIn;
+            _displayName = string.IsNullOrEmpty(displayName) ? (id ?? "") : displayName;
+            _typeLabel = typeLabel ?? "";
+            _meta = meta ?? "";
+            _source = source ?? "";
+            _effectPlugin = effectPlugin;
+            _enabled = builtIn || enabled;
+            BackColor = CurrentFill();
+            AccessibleRole = AccessibleRole.Grouping;
+            AccessibleName = _displayName;
+
+            if (!builtIn)
+            {
+                _toggle = new ToggleSwitch();
+                _toggle.Checked = enabled;
+                _toggle.TabStop = true;
+                _toggle.AccessibleName = "启用或停用 " + _displayName;
+                _toggle.CheckedChanged += delegate
+                {
+                    if (EnabledRequested != null) EnabledRequested(this, _toggle.Checked);
+                };
+                Controls.Add(_toggle);
+
+                _deleteButton = new PillButton("删除", PillButtonStyle.Danger);
+                _deleteButton.Font = PanelTheme.GetFont(12.5f, FontStyle.Bold);
+                _deleteButton.AccessibleName = "删除插件 " + _displayName;
+                _deleteButton.Click += delegate
+                {
+                    if (DeleteRequested != null) DeleteRequested(this);
+                };
+                Controls.Add(_deleteButton);
+            }
+        }
+
+        private Color CurrentFill()
+        {
+            return _enabled ? PanelTheme.Card : Color.FromArgb((int)DisabledFillR, (int)DisabledFillG, (int)DisabledFillB);
+        }
+
+        /// <summary>Updates the visual state after the registry accepted a change.</summary>
+        public void SetEnabledState(bool enabled)
+        {
+            if (IsBuiltIn) enabled = true;
+            if (_enabled == enabled) return;
+            _enabled = enabled;
+            if (_toggle != null && _toggle.Checked != enabled) _toggle.Checked = enabled;
+            BackColor = CurrentFill();
+            Invalidate(true);
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            if (_toggle != null && _deleteButton != null)
+            {
+                float s = PanelTheme.UiScale;
+                int deleteW = (int)Math.Round(DeleteWidth * s), buttonH = (int)Math.Round(ButtonHeight * s);
+                int toggleW = (int)Math.Round(ToggleWidth * s), toggleH = (int)Math.Round(ToggleHeight * s);
+                int right = Width - (int)Math.Round(RightMargin * s);
+                _deleteButton.SetBounds(right - deleteW, (Height - buttonH) / 2, deleteW, buttonH);
+                _toggle.SetBounds(_deleteButton.Left - (int)Math.Round(ControlGap * s) - toggleW, (Height - toggleH) / 2, toggleW, toggleH);
+            }
+            Invalidate();
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            e.Graphics.Clear(Parent != null ? Parent.BackColor : PanelTheme.PageBg);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            PanelTheme.SetQuality(g);
+            float s = PanelTheme.UiScale;
+            float w = Width / s, h = Height / s;
+            RectangleF card = new RectangleF(1f, 1f, w - 2f, h - 2f);
+            PanelTheme.FillRound(g, card, 16f, CurrentFill());
+            PanelTheme.DrawRound(g, card, 16f, _hover && _enabled ? PanelTheme.BorderStrong : PanelTheme.Border, 1f);
+
+            // Kind icon tile.
+            RectangleF tile = new RectangleF(18f, (h - 46f) / 2f, 46f, 46f);
+            Color tileFill, iconColor;
+            if (_effectPlugin)
+            {
+                tileFill = _enabled ? Color.FromArgb(236, 254, 255) : Color.FromArgb(241, 245, 249);
+                iconColor = _enabled ? Color.FromArgb(8, 145, 178) : Color.FromArgb(148, 163, 184);
+            }
+            else
+            {
+                tileFill = _enabled ? Color.FromArgb(245, 243, 255) : Color.FromArgb(241, 245, 249);
+                iconColor = _enabled ? Color.FromArgb(124, 58, 237) : Color.FromArgb(148, 163, 184);
+            }
+            PanelTheme.FillRound(g, tile, 12f, tileFill);
+            if (_effectPlugin)
+                UiGlyphs.Draw(g, GlyphKind.Backdrop, new RectangleF(tile.X + 11f, tile.Y + 11f, 24f, 24f), iconColor);
+            else
+                UiGlyphs.Draw(g, GlyphKind.Sparkle, new RectangleF(tile.X + 12f, tile.Y + 12f, 22f, 22f), iconColor);
+
+            float textX = 78f;
+            float textW = Math.Max(40f, w - textX - (IsBuiltIn ? 112f : 246f));
+            PanelTheme.DrawText(g, _displayName, PanelTheme.GetFont(15f, FontStyle.Bold),
+                _enabled ? PanelTheme.TextPrimary : PanelTheme.TextSecondary, textX, 12f, textW, 22f, StringAlignment.Near, StringAlignment.Center, false, true);
+            string meta = _meta;
+            if (!string.IsNullOrEmpty(_typeLabel))
+            {
+                if (meta.Length > 0) meta = _typeLabel + "  ·  " + meta; else meta = _typeLabel;
+            }
+            PanelTheme.DrawText(g, meta, PanelTheme.GetFont(12f), _enabled ? PanelTheme.TextSecondary : PanelTheme.TextMuted,
+                textX, 36f, textW, 18f, StringAlignment.Near, StringAlignment.Center, false, true);
+            PanelTheme.DrawText(g, _enabled ? _source : (_source.Length > 0 ? _source + "  ·  已停用" : "已停用"), PanelTheme.GetFont(11f), PanelTheme.TextMuted,
+                textX, 58f, textW, 16f, StringAlignment.Near, StringAlignment.Center, false, true);
+
+            if (IsBuiltIn)
+            {
+                string tag = "内置";
+                Font tf = PanelTheme.GetFont(11f, FontStyle.Bold);
+                SizeF sz = g.MeasureString(tag, tf);
+                float pw = sz.Width + 20f;
+                RectangleF pill = new RectangleF(w - 20f - pw, (h - 24f) / 2f, pw, 24f);
+                PanelTheme.FillRound(g, pill, 12f, PanelTheme.AccentSoft);
+                PanelTheme.DrawText(g, tag, tf, PanelTheme.Accent, pill.X, pill.Y, pill.Width, pill.Height, StringAlignment.Center, StringAlignment.Center);
+            }
+            else
+            {
+                // State pill sits directly before the switch.
+                float right = w - RightMargin;
+                float toggleX = right - DeleteWidth - ControlGap - ToggleWidth;
+                string state = _enabled ? "已启用" : "已停用";
+                Font sf = PanelTheme.GetFont(11f, FontStyle.Bold);
+                SizeF sz = g.MeasureString(state, sf);
+                float pw = sz.Width + 18f, ph = 24f;
+                RectangleF pill = new RectangleF(toggleX - 12f - pw, (h - ph) / 2f, pw, ph);
+                PanelTheme.FillRound(g, pill, 12f, _enabled ? Color.FromArgb(220, 252, 231) : Color.FromArgb(241, 245, 249));
+                PanelTheme.DrawText(g, state, sf, _enabled ? Color.FromArgb(21, 128, 61) : Color.FromArgb(100, 116, 139),
+                    pill.X, pill.Y, pill.Width, pill.Height, StringAlignment.Center, StringAlignment.Center);
+            }
+        }
+    }
+
+    internal sealed class EmptyStateCard : Control
+    {
+        public string Title;
+        public string Subtitle;
+        public EmptyStateCard(string title, string subtitle)
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            BackColor = PanelTheme.PageBg;
+            Title = title;
+            Subtitle = subtitle;
+        }
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            e.Graphics.Clear(Parent != null ? Parent.BackColor : PanelTheme.PageBg);
+        }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            PanelTheme.SetQuality(g);
+            float s = PanelTheme.UiScale;
+            float w = Width / s, h = Height / s;
+            RectangleF card = new RectangleF(1f, 1f, w - 2f, h - 2f);
+            PanelTheme.FillRound(g, card, 16f, PanelTheme.Card);
+            using (Pen dash = new Pen(PanelTheme.BorderStrong, 1.3f))
+            {
+                dash.DashStyle = DashStyle.Dash;
+                using (GraphicsPath path = PanelTheme.RoundPath(card, 16f)) g.DrawPath(dash, path);
+            }
+            float cy = h / 2f;
+            PanelTheme.FillRound(g, new RectangleF(w / 2f - 28f, cy - 62f, 56f, 56f), 16f, Color.FromArgb(245, 243, 255));
+            UiGlyphs.Draw(g, GlyphKind.Sparkle, new RectangleF(w / 2f - 15f, cy - 49f, 30f, 30f), Color.FromArgb(124, 58, 237));
+            PanelTheme.DrawText(g, Title, PanelTheme.GetFont(15f, FontStyle.Bold), PanelTheme.TextPrimary, 20f, cy + 2f, w - 40f, 24f, StringAlignment.Center, StringAlignment.Center);
+            PanelTheme.DrawText(g, Subtitle, PanelTheme.GetFont(12f), PanelTheme.TextSecondary, 30f, cy + 28f, w - 60f, 40f, StringAlignment.Center, StringAlignment.Near, true);
+        }
+    }
+}

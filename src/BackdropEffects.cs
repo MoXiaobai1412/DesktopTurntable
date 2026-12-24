@@ -6,6 +6,7 @@ using System.Drawing.Imaging;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace DesktopTurntable
 {
@@ -33,6 +34,7 @@ namespace DesktopTurntable
         public string DisplayName;
         public bool Animated;
         public bool BuiltIn;
+        public bool Enabled;
         public string Source;
         public BackdropEffect Effect;
     }
@@ -46,6 +48,10 @@ namespace DesktopTurntable
         private static readonly HashSet<string> _loadedAssemblies = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private static readonly List<BackdropEffect> _plugins = new List<BackdropEffect>();
         private static readonly Dictionary<BackdropEffect, string> _pluginSources = new Dictionary<BackdropEffect, string>();
+        private static HashSet<string> _disabled = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private static HashSet<string> _pendingDelete = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private const string DisabledFileName = ".disabled";
+        private const string PendingDeleteFileName = ".uninstall";
         public static string DirectoryOverride;
 
         public static string EffectsDirectory
@@ -73,7 +79,7 @@ namespace DesktopTurntable
             {
                 EnsureLoaded();
                 for (int i = 0; i < _entries.Count; i++)
-                    if (string.Equals(_entries[i].Id, id, StringComparison.OrdinalIgnoreCase)) return true;
+                    if (_entries[i].Enabled && string.Equals(_entries[i].Id, id, StringComparison.OrdinalIgnoreCase)) return true;
                 return false;
             }
         }
@@ -86,11 +92,13 @@ namespace DesktopTurntable
                 if (!string.IsNullOrEmpty(id))
                 {
                     for (int i = 0; i < _entries.Count; i++)
-                        if (string.Equals(_entries[i].Id, id, StringComparison.OrdinalIgnoreCase)) return _entries[i];
+                        if (_entries[i].Enabled && string.Equals(_entries[i].Id, id, StringComparison.OrdinalIgnoreCase)) return _entries[i];
                 }
                 for (int i = 0; i < _entries.Count; i++)
-                    if (string.Equals(_entries[i].Id, DefaultId, StringComparison.OrdinalIgnoreCase)) return _entries[i];
-                return _entries.Count > 0 ? _entries[0] : null;
+                    if (_entries[i].Enabled && string.Equals(_entries[i].Id, DefaultId, StringComparison.OrdinalIgnoreCase)) return _entries[i];
+                for (int i = 0; i < _entries.Count; i++)
+                    if (_entries[i].Enabled) return _entries[i];
+                return null;
             }
         }
 
@@ -114,9 +122,100 @@ namespace DesktopTurntable
             lock (SyncRoot) { _entries = null; }
         }
 
+        /// <summary>Number of enabled effects (built-in and plugin entries included).</summary>
+        public static int EnabledCount
+        {
+            get
+            {
+                lock (SyncRoot)
+                {
+                    EnsureLoaded();
+                    int n = 0;
+                    for (int i = 0; i < _entries.Count; i++) if (_entries[i].Enabled) n++;
+                    return n;
+                }
+            }
+        }
+
+        /// <summary>Enables or disables every effect provided by one plugin DLL; the choice is kept next to the DLLs.</summary>
+        public static bool SetEnabled(string id, bool enabled)
+        {
+            if (string.IsNullOrEmpty(id)) return false;
+            lock (SyncRoot)
+            {
+                EnsureLoaded();
+                BackdropEffectEntry entry = FindAnyLocked(id);
+                if (entry == null || entry.BuiltIn || string.IsNullOrEmpty(entry.Source)) return false;
+                string source = entry.Source;
+                for (int i = 0; i < _entries.Count; i++)
+                {
+                    BackdropEffectEntry item = _entries[i];
+                    if (item.BuiltIn || !SamePath(item.Source, source)) continue;
+                    string key = item.Id.ToLowerInvariant();
+                    if (enabled) _disabled.Remove(key); else _disabled.Add(key);
+                    item.Enabled = enabled;
+                }
+                SaveStateLocked();
+                return true;
+            }
+        }
+
+        /// <summary>Removes an effect plugin; a still-mapped DLL is deleted at the next start.</summary>
+        public static bool Uninstall(string id, out bool deferred)
+        {
+            deferred = false;
+            if (string.IsNullOrEmpty(id)) return false;
+            lock (SyncRoot)
+            {
+                EnsureLoaded();
+                BackdropEffectEntry entry = FindAnyLocked(id);
+                if (entry == null || entry.BuiltIn || string.IsNullOrEmpty(entry.Source)) return false;
+                string source = entry.Source;
+                string fileName = Path.GetFileName(source);
+                List<string> removedIds = new List<string>();
+                for (int i = _entries.Count - 1; i >= 0; i--)
+                {
+                    BackdropEffectEntry item = _entries[i];
+                    if (item.BuiltIn || !SamePath(item.Source, source)) continue;
+                    removedIds.Add(item.Id.ToLowerInvariant());
+                    _entries.RemoveAt(i);
+                }
+                for (int i = _plugins.Count - 1; i >= 0; i--)
+                {
+                    string pluginSource;
+                    if (!_pluginSources.TryGetValue(_plugins[i], out pluginSource) || !SamePath(pluginSource, source)) continue;
+                    _pluginSources.Remove(_plugins[i]);
+                    _plugins.RemoveAt(i);
+                }
+                for (int i = 0; i < removedIds.Count; i++) _disabled.Remove(removedIds[i]);
+                bool deleted = false;
+                try
+                {
+                    if (File.Exists(source)) File.Delete(source);
+                    deleted = !File.Exists(source);
+                }
+                catch (Exception ex) { AppLog.Debug("Deferred effect plugin delete: " + source + " :: " + ex.Message); }
+                if (deleted)
+                {
+                    _loadedAssemblies.Remove(source);
+                    _pendingDelete.Remove(fileName);
+                }
+                else
+                {
+                    _pendingDelete.Add(fileName.ToLowerInvariant());
+                    deferred = true;
+                }
+                SaveStateLocked();
+                return true;
+            }
+        }
+
         private static void EnsureLoaded()
         {
             if (_entries != null) return;
+            string dir = EffectsDirectory;
+            LoadStateLocked(dir);
+            CleanupPendingDeletesLocked(dir);
             List<BackdropEffectEntry> entries = new List<BackdropEffectEntry>();
             HashSet<string> ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             Add(entries, ids, new ClassicBackdrop(), true, null);
@@ -149,6 +248,7 @@ namespace DesktopTurntable
             e.DisplayName = name;
             e.Animated = animated;
             e.BuiltIn = builtIn;
+            e.Enabled = builtIn || _disabled == null || !_disabled.Contains(id.ToLowerInvariant());
             e.Source = source;
             e.Effect = fx;
             entries.Add(e);
@@ -166,6 +266,8 @@ namespace DesktopTurntable
             for (int i = 0; i < files.Length; i++)
             {
                 string file = files[i];
+                string fileName = Path.GetFileName(file);
+                if (_pendingDelete.Contains(fileName.ToLowerInvariant())) continue;
                 if (!_loadedAssemblies.Contains(file))
                 {
                     _loadedAssemblies.Add(file);
@@ -199,6 +301,100 @@ namespace DesktopTurntable
                 _pluginSources.TryGetValue(_plugins[i], out source);
                 Add(entries, ids, _plugins[i], false, source);
             }
+        }
+
+        private static BackdropEffectEntry FindAnyLocked(string id)
+        {
+            for (int i = 0; i < _entries.Count; i++)
+                if (string.Equals(_entries[i].Id, id, StringComparison.OrdinalIgnoreCase)) return _entries[i];
+            return null;
+        }
+
+        private static bool SamePath(string a, string b)
+        {
+            if (string.IsNullOrEmpty(a) || string.IsNullOrEmpty(b)) return false;
+            try { return string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase); }
+            catch { return string.Equals(a, b, StringComparison.OrdinalIgnoreCase); }
+        }
+
+        private static void LoadStateLocked(string dir)
+        {
+            _disabled = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            _pendingDelete = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                if (!Directory.Exists(dir)) return;
+                string disabledPath = Path.Combine(dir, DisabledFileName);
+                if (File.Exists(disabledPath))
+                {
+                    string[] lines = File.ReadAllLines(disabledPath, Encoding.UTF8);
+                    for (int i = 0; i < lines.Length; i++)
+                    {
+                        string line = lines[i].Trim();
+                        if (line.Length > 0) _disabled.Add(line.ToLowerInvariant());
+                    }
+                }
+                string pendingPath = Path.Combine(dir, PendingDeleteFileName);
+                if (File.Exists(pendingPath))
+                {
+                    string[] lines = File.ReadAllLines(pendingPath, Encoding.UTF8);
+                    for (int i = 0; i < lines.Length; i++)
+                    {
+                        string name = Path.GetFileName(lines[i].Trim());
+                        if (name.Length > 0 && name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)) _pendingDelete.Add(name.ToLowerInvariant());
+                    }
+                }
+            }
+            catch (Exception ex) { AppLog.Debug("Read effect plugin state failed: " + ex.Message); }
+        }
+
+        private static void CleanupPendingDeletesLocked(string dir)
+        {
+            if (_pendingDelete.Count == 0) return;
+            bool changed = false;
+            List<string> pending = new List<string>(_pendingDelete);
+            for (int i = 0; i < pending.Count; i++)
+            {
+                string file = Path.Combine(dir, pending[i]);
+                try
+                {
+                    if (File.Exists(file)) File.Delete(file);
+                    if (!File.Exists(file))
+                    {
+                        _pendingDelete.Remove(pending[i]);
+                        _loadedAssemblies.Remove(file);
+                        changed = true;
+                    }
+                }
+                catch (Exception ex) { AppLog.Debug("Pending effect plugin delete failed: " + file + " :: " + ex.Message); }
+            }
+            if (changed) SaveStateLocked();
+        }
+
+        private static void SaveStateLocked()
+        {
+            try
+            {
+                string dir = EffectsDirectory;
+                if (_disabled.Count > 0 || _pendingDelete.Count > 0) Directory.CreateDirectory(dir);
+                string disabledPath = Path.Combine(dir, DisabledFileName);
+                if (_disabled.Count > 0)
+                {
+                    List<string> ids = new List<string>(_disabled);
+                    ids.Sort(StringComparer.Ordinal);
+                    File.WriteAllLines(disabledPath, ids.ToArray(), new UTF8Encoding(false));
+                }
+                else if (File.Exists(disabledPath)) File.Delete(disabledPath);
+                string pendingPath = Path.Combine(dir, PendingDeleteFileName);
+                if (_pendingDelete.Count > 0)
+                {
+                    List<string> names = new List<string>(_pendingDelete);
+                    names.Sort(StringComparer.Ordinal);
+                    File.WriteAllLines(pendingPath, names.ToArray(), new UTF8Encoding(false));
+                }
+                else if (File.Exists(pendingPath)) File.Delete(pendingPath);
+            }
+            catch (Exception ex) { AppLog.Debug("Save effect plugin state failed: " + ex.Message); }
         }
     }
 

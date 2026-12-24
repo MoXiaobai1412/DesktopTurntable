@@ -6,7 +6,7 @@ using System.Drawing.Drawing2D;
 // Build (from the repository root):
 //   C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /target:library /reference:dist\DesktopTurntable.exe /out:MyEffect.dll examples\MyBackdropEffect.cs
 // Then copy MyEffect.dll to %LOCALAPPDATA%\DesktopTurntable\effects and use the tray menu
-// "灰幕背景特效" -> "重新加载特效插件" (or restart the app).
+// Control Panel -> "外观与灰幕" -> "重新加载特效" (or restart the app).
 namespace DesktopTurntable
 {
     public sealed class MyBackdropEffect : BackdropEffect

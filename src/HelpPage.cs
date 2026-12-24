@@ -1,0 +1,418 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Windows.Forms;
+
+namespace DesktopTurntable
+{
+    /// <summary>Scrollable, illustrated user guide hosted inside the control panel.</summary>
+    internal sealed class HelpPage : Panel
+    {
+        private readonly HelpCanvas _canvas;
+
+        public HelpPage(Action<string> navigate)
+        {
+            BackColor = PanelTheme.PageBg;
+            AutoScroll = true;
+            _canvas = new HelpCanvas(navigate);
+            Controls.Add(_canvas);
+        }
+
+        public void ScrollToTop()
+        {
+            try { AutoScrollPosition = new Point(0, 0); }
+            catch { }
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            Relayout();
+        }
+
+        private void Relayout()
+        {
+            if (_canvas == null) return;
+            int reserve = SystemInformation.VerticalScrollBarWidth;
+            int w = Math.Max(PanelTheme.P(560), Width - PanelTheme.P(48) - reserve);
+            _canvas.SetBounds(PanelTheme.P(24), 0, w, PanelTheme.P(HelpCanvas.LogicalHeight));
+            AutoScrollMinSize = new Size(0, PanelTheme.P(HelpCanvas.LogicalHeight + 16));
+        }
+    }
+
+    internal sealed class HelpCanvas : Control
+    {
+        internal const int LogicalHeight = 1236;
+
+        private sealed class Topic
+        {
+            public GlyphKind Glyph;
+            public Color Accent;
+            public Color Soft;
+            public string Title;
+            public string Text;
+
+            public Topic(GlyphKind glyph, Color accent, Color soft, string title, string text)
+            {
+                Glyph = glyph;
+                Accent = accent;
+                Soft = soft;
+                Title = title;
+                Text = text;
+            }
+        }
+
+        private sealed class LinkRegion
+        {
+            public RectangleF Rect;
+            public string Key;
+        }
+
+        private static readonly Topic[] Topics = new Topic[]
+        {
+            new Topic(GlyphKind.Folder, Color.FromArgb(217, 119, 6), Color.FromArgb(254, 243, 199),
+                "多层文件夹",
+                "停在子文件夹上约 0.5 秒，即可在鼠标处展开下一层；空白处停约 1 秒退回上一层，每层都能独立翻页。"),
+            new Topic(GlyphKind.Overview, Color.FromArgb(37, 99, 235), Color.FromArgb(219, 234, 254),
+                "窗口与浏览器标签",
+                "外环是已打开的窗口，拖到图标即可切换；停在图标上，拖到小叉号可关闭。停在 Edge / Chrome 窗口上 0.5 秒还能展开所有标签页。"),
+            new Topic(GlyphKind.Wheel, Color.FromArgb(13, 148, 136), Color.FromArgb(204, 251, 241),
+                "翻页与屏幕边缘",
+                "一页放不下时，用鼠标滚轮或 PageUp / PageDown 翻页；圆环靠近屏幕边缘时会自动避让，不会被截断。"),
+            new Topic(GlyphKind.Sparkle, Color.FromArgb(124, 58, 237), Color.FromArgb(237, 233, 254),
+                "转盘空间",
+                "在桌面空白处按住约 0.5 秒进入转盘空间：内环最多 6 个常用文件夹或应用，可在「转盘空间」页增删、排序。"),
+            new Topic(GlyphKind.Backdrop, Color.FromArgb(8, 145, 178), Color.FromArgb(207, 250, 254),
+                "外观与灰幕",
+                "在「外观与灰幕」页切换经典灰幕、极光、星尘、夜雨等特效，还能隐藏快捷方式小箭头，让桌面更干净。"),
+            new Topic(GlyphKind.ShortcutArrow, Color.FromArgb(225, 29, 72), Color.FromArgb(255, 228, 230),
+                "图标与插件",
+                "右键桌面文件夹可「更改图标」「固定到转盘」；在「插件管理」页可以启用、停用或删除拓展与灰幕特效插件。")
+        };
+
+        private static readonly string[] TipTitles =
+        {
+            "取消与关闭", "文件夹快捷方式", "外环翻页",
+            "隐藏小箭头", "图标定制", "拓展与插件"
+        };
+
+        private static readonly string[] TipTexts =
+        {
+            "按 Esc、点击右键，或在空白处 / 原地松开鼠标，转盘都会立即关闭。",
+            "只有指向文件夹的 .lnk 才能长按展开；指向程序或文件的快捷方式不会触发。",
+            "窗口或标签页较多时，滚轮、PageUp、PageDown 只翻外环，内环常用项保持不变。",
+            "切换时会重启 Windows 资源管理器，已打开的文件夹窗口会被关闭；关闭开关即可恢复。",
+            "右键文件夹选择「更改图标」可设置 SVG；桌面与转盘图标一起替换，「恢复默认图标」同时还原。",
+            "把 DLL 放进拓展或灰幕插件目录，再到「插件管理」页重新加载；支持随时启用、停用或删除。"
+        };
+
+        private static readonly Color[] TipAccents =
+        {
+            Color.FromArgb(37, 99, 235), Color.FromArgb(217, 119, 6), Color.FromArgb(13, 148, 136),
+            Color.FromArgb(124, 58, 237), Color.FromArgb(8, 145, 178), Color.FromArgb(225, 29, 72)
+        };
+
+        private static readonly string[] LinkTitles = { "概览", "转盘空间", "外观与灰幕", "插件管理" };
+        private static readonly string[] LinkSubtitles = { "开关总览", "常用项管理", "特效 · 小箭头", "启停 · 删除" };
+        private static readonly string[] LinkKeys = { "overview", "space", "appearance", "plugins" };
+        private static readonly Color[] LinkAccents =
+        {
+            Color.FromArgb(37, 99, 235), Color.FromArgb(13, 148, 136),
+            Color.FromArgb(8, 145, 178), Color.FromArgb(124, 58, 237)
+        };
+        private static readonly Color[] LinkSoft =
+        {
+            Color.FromArgb(239, 246, 255), Color.FromArgb(204, 251, 241),
+            Color.FromArgb(207, 250, 254), Color.FromArgb(245, 243, 255)
+        };
+
+        private readonly Action<string> _navigate;
+        private readonly List<LinkRegion> _links = new List<LinkRegion>();
+        private int _hoverLink = -1;
+
+        public HelpCanvas(Action<string> navigate)
+        {
+            _navigate = navigate;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+                     ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            BackColor = PanelTheme.PageBg;
+            TabStop = false;
+            AccessibleName = "桌面转盘使用说明";
+            AccessibleRole = AccessibleRole.Document;
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            e.Graphics.Clear(PanelTheme.PageBg);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            PanelTheme.SetQuality(g);
+            float s = PanelTheme.UiScale;
+            float w = Math.Max(560f, Width / s);
+            _links.Clear();
+
+            float heroH = 140f;
+            DrawHero(g, new RectangleF(0f, 0f, w, heroH));
+
+            float y = 157f;
+            DrawSectionTitle(g, 0f, y, w, "三步上手", "从按住到启动，只要一个流畅的动作");
+            y += 30f;
+            float stepGap = 14f;
+            float stepW = (w - stepGap * 2f) / 3f;
+            float stepH = 108f;
+            string[] numbers = { "01", "02", "03" };
+            string[] stepTitles = { "长按", "拖动", "松开" };
+            string[] stepTexts =
+            {
+                "在桌面文件夹图标上按住鼠标左键约 0.5 秒，圆环就会从图标处展开。",
+                "按住左键并拖向目标图标，经过的项目会高亮；不想打开时拖回空白处松开即可取消。",
+                "在目标图标上松开左键即可启动；如果松开在空白处或原地，转盘会直接收起。"
+            };
+            GlyphKind[] stepGlyphs = { GlyphKind.Clock, GlyphKind.Startup, GlyphKind.Check };
+            Color[] stepAccents =
+            {
+                Color.FromArgb(37, 99, 235), Color.FromArgb(124, 58, 237), Color.FromArgb(16, 185, 129)
+            };
+            Color[] stepSoft =
+            {
+                Color.FromArgb(239, 246, 255), Color.FromArgb(245, 243, 255), Color.FromArgb(236, 253, 245)
+            };
+            for (int i = 0; i < 3; i++)
+                DrawStep(g, new RectangleF(i * (stepW + stepGap), y, stepW, stepH), numbers[i], stepTitles[i],
+                    stepTexts[i], stepGlyphs[i], stepAccents[i], stepSoft[i]);
+            y += stepH + 18f;
+
+            DrawSectionTitle(g, 0f, y, w, "核心玩法", "拖动、多层展开、转盘空间与窗口切换");
+            y += 30f;
+            float colGap = 14f;
+            float topicW = (w - colGap) / 2f;
+            float topicH = 122f;
+            float rowGap = 12f;
+            for (int i = 0; i < Topics.Length; i++)
+            {
+                int row = i / 2;
+                int col = i % 2;
+                DrawTopic(g, new RectangleF(col * (topicW + colGap), y + row * (topicH + rowGap), topicW, topicH), Topics[i]);
+            }
+            y += 3f * topicH + 2f * rowGap + 20f;
+
+            DrawSectionTitle(g, 0f, y, w, "快速设置", "点击卡片，直接前往对应页面");
+            y += 30f;
+            float linkGap = 12f;
+            float linkW = (w - linkGap * 3f) / 4f;
+            float linkH = 94f;
+            for (int i = 0; i < 4; i++)
+            {
+                RectangleF rect = new RectangleF(i * (linkW + linkGap), y, linkW, linkH);
+                LinkRegion region = new LinkRegion();
+                region.Rect = rect;
+                region.Key = LinkKeys[i];
+                _links.Add(region);
+                DrawQuickLink(g, rect, i);
+            }
+            y += linkH + 20f;
+
+            DrawSectionTitle(g, 0f, y, w, "细节与提示", "几个容易忽略的小地方");
+            y += 30f;
+            DrawTips(g, new RectangleF(0f, y, w, 230f));
+            y += 230f + 18f;
+
+            PanelTheme.DrawText(g,
+                "Windows 11 提示：「更改图标」「固定到转盘」可能在右键菜单的「显示更多选项」里。",
+                PanelTheme.GetFont(11.5f), PanelTheme.TextMuted, 0f, y, w, 18f,
+                StringAlignment.Center, StringAlignment.Center);
+            PanelTheme.DrawText(g,
+                "设置仅保存在本机 · 桌面转盘不联网，也不会移动或修改你的文件",
+                PanelTheme.GetFont(11.5f), PanelTheme.TextMuted, 0f, y + 21f, w, 18f,
+                StringAlignment.Center, StringAlignment.Center);
+        }
+
+        private static void DrawHero(Graphics g, RectangleF r)
+        {
+            using (LinearGradientBrush brush = new LinearGradientBrush(r, Color.FromArgb(29, 78, 216),
+                       Color.FromArgb(8, 145, 178), 0f))
+            using (GraphicsPath path = PanelTheme.RoundPath(r, 20f))
+            {
+                g.FillPath(brush, path);
+                GraphicsState saved = g.Save();
+                try
+                {
+                    g.SetClip(path, CombineMode.Intersect);
+                    float cx = r.Right - 112f;
+                    float cy = r.Y + r.Height / 2f;
+                    using (SolidBrush glow = new SolidBrush(Color.FromArgb(24, 255, 255, 255)))
+                        g.FillEllipse(glow, cx - 98f, cy - 98f, 196f, 196f);
+                    using (Pen ring = new Pen(Color.FromArgb(54, 255, 255, 255), 1.4f))
+                    {
+                        g.DrawEllipse(ring, cx - 70f, cy - 70f, 140f, 140f);
+                        g.DrawEllipse(ring, cx - 46f, cy - 46f, 92f, 92f);
+                    }
+                    for (int i = 0; i < 8; i++)
+                    {
+                        double a = Math.PI * 2.0 * i / 8.0 - Math.PI / 2.0;
+                        float px = cx + (float)Math.Cos(a) * 70f;
+                        float py = cy + (float)Math.Sin(a) * 70f;
+                        float d = (i % 2 == 0) ? 9f : 6f;
+                        using (SolidBrush dot = new SolidBrush(Color.FromArgb(i % 2 == 0 ? 230 : 140, 255, 255, 255)))
+                            g.FillEllipse(dot, px - d / 2f, py - d / 2f, d, d);
+                    }
+                    using (SolidBrush halo = new SolidBrush(Color.FromArgb(48, 255, 255, 255)))
+                        g.FillEllipse(halo, cx - 27f, cy - 27f, 54f, 54f);
+                    UiGlyphs.Draw(g, GlyphKind.Wheel, new RectangleF(cx - 16f, cy - 16f, 32f, 32f), Color.White);
+                }
+                finally { g.Restore(saved); }
+            }
+
+            PanelTheme.DrawText(g, "长按即展开，拖到即启动", PanelTheme.GetFont(28f, FontStyle.Bold), Color.White,
+                r.X + 30f, r.Y + 15f, r.Width - 220f, 42f, StringAlignment.Near, StringAlignment.Center);
+            PanelTheme.DrawText(g, "从第一次长按，到多层文件夹、转盘空间与个性化设置，这一页带你玩转桌面转盘。",
+                PanelTheme.GetFont(13f), Color.FromArgb(219, 234, 254), r.X + 31f, r.Y + 58f, r.Width - 238f, 42f,
+                StringAlignment.Near, StringAlignment.Near, true);
+            DrawHeroBadge(g, r.X + 31f, r.Y + 104f, 78f, "基础手势");
+            DrawHeroBadge(g, r.X + 117f, r.Y + 104f, 78f, "转盘空间");
+            DrawHeroBadge(g, r.X + 203f, r.Y + 104f, 96f, "外观与插件");
+        }
+
+        private static void DrawHeroBadge(Graphics g, float x, float y, float width, string text)
+        {
+            PanelTheme.FillRound(g, new RectangleF(x, y, width, 22f), 11f, Color.FromArgb(44, 255, 255, 255));
+            PanelTheme.DrawText(g, text, PanelTheme.GetFont(10.8f), Color.White, x, y, width, 22f,
+                StringAlignment.Center, StringAlignment.Center);
+        }
+
+        private static void DrawSectionTitle(Graphics g, float x, float y, float w, string title, string hint)
+        {
+            PanelTheme.FillRound(g, new RectangleF(x + 1f, y + 6f, 4f, 15f), 2f, PanelTheme.Accent);
+            PanelTheme.DrawText(g, title, PanelTheme.GetFont(16f, FontStyle.Bold), PanelTheme.TextPrimary,
+                x + 14f, y, w * 0.45f, 26f, StringAlignment.Near, StringAlignment.Center);
+            PanelTheme.DrawText(g, hint, PanelTheme.GetFont(11.5f), PanelTheme.TextMuted,
+                x + w * 0.36f, y, w * 0.64f, 26f, StringAlignment.Far, StringAlignment.Center);
+        }
+
+        private static void DrawStep(Graphics g, RectangleF r, string number, string title, string text,
+            GlyphKind glyph, Color accent, Color soft)
+        {
+            PanelTheme.FillRound(g, r, 16f, PanelTheme.Card);
+            PanelTheme.DrawRound(g, r, 16f, PanelTheme.Border, 1f);
+            RectangleF tile = new RectangleF(r.X + 16f, r.Y + 14f, 38f, 30f);
+            PanelTheme.FillRound(g, tile, 9f, soft);
+            PanelTheme.DrawText(g, number, PanelTheme.GetFont(12f, FontStyle.Bold), accent,
+                tile.X, tile.Y, tile.Width, tile.Height, StringAlignment.Center, StringAlignment.Center);
+            PanelTheme.DrawText(g, title, PanelTheme.GetFont(16f, FontStyle.Bold), PanelTheme.TextPrimary,
+                r.X + 64f, r.Y + 13f, r.Width - 96f, 32f, StringAlignment.Near, StringAlignment.Center);
+            UiGlyphs.Draw(g, glyph, new RectangleF(r.Right - 40f, r.Y + 19f, 22f, 22f), accent);
+            PanelTheme.DrawText(g, text, PanelTheme.GetFont(12.2f), PanelTheme.TextSecondary,
+                r.X + 16f, r.Y + 48f, r.Width - 32f, r.Height - 55f, StringAlignment.Near, StringAlignment.Near, true);
+        }
+
+        private static void DrawTopic(Graphics g, RectangleF r, Topic topic)
+        {
+            PanelTheme.FillRound(g, r, 16f, PanelTheme.Card);
+            PanelTheme.DrawRound(g, r, 16f, PanelTheme.Border, 1f);
+            RectangleF tile = new RectangleF(r.X + 16f, r.Y + 16f, 40f, 40f);
+            PanelTheme.FillRound(g, tile, 12f, topic.Soft);
+            UiGlyphs.Draw(g, topic.Glyph, new RectangleF(tile.X + 10f, tile.Y + 10f, 20f, 20f), topic.Accent);
+            PanelTheme.DrawText(g, topic.Title, PanelTheme.GetFont(15f, FontStyle.Bold), PanelTheme.TextPrimary,
+                r.X + 68f, r.Y + 12f, r.Width - 82f, 24f, StringAlignment.Near, StringAlignment.Center);
+            PanelTheme.DrawText(g, topic.Text, PanelTheme.GetFont(12.2f), PanelTheme.TextSecondary,
+                r.X + 68f, r.Y + 39f, r.Width - 86f, r.Height - 49f, StringAlignment.Near, StringAlignment.Near, true);
+        }
+
+        private void DrawQuickLink(Graphics g, RectangleF r, int index)
+        {
+            bool hover = _hoverLink == index;
+            Color accent = LinkAccents[index];
+            Color soft = LinkSoft[index];
+            Color fill = hover ? PanelTheme.Mix(Color.White, soft, 0.72f) : PanelTheme.Card;
+            PanelTheme.FillRound(g, r, 16f, fill);
+            PanelTheme.DrawRound(g, r, 16f, hover ? accent : PanelTheme.Border, hover ? 1.4f : 1f);
+            RectangleF tile = new RectangleF(r.X + 14f, r.Y + 13f, 36f, 36f);
+            PanelTheme.FillRound(g, tile, 11f, soft);
+            UiGlyphs.Draw(g, index == 0 ? GlyphKind.Overview : (index == 1 ? GlyphKind.Wheel : (index == 2 ? GlyphKind.Backdrop : GlyphKind.Sparkle)),
+                new RectangleF(tile.X + 9f, tile.Y + 9f, 18f, 18f), accent);
+            PanelTheme.DrawText(g, LinkTitles[index], PanelTheme.GetFont(13.8f, FontStyle.Bold), PanelTheme.TextPrimary,
+                r.X + 57f, r.Y + 10f, r.Width - 65f, 22f, StringAlignment.Near, StringAlignment.Center);
+            PanelTheme.DrawText(g, LinkSubtitles[index], PanelTheme.GetFont(10.3f), PanelTheme.TextSecondary,
+                r.X + 57f, r.Y + 31f, r.Width - 65f, 18f, StringAlignment.Near, StringAlignment.Center);
+            PanelTheme.DrawText(g, "点击前往  →", PanelTheme.GetFont(11.2f, FontStyle.Bold), accent,
+                r.X + 14f, r.Y + 60f, r.Width - 28f, 20f, StringAlignment.Near, StringAlignment.Center);
+        }
+
+        private static void DrawTips(Graphics g, RectangleF r)
+        {
+            PanelTheme.FillRound(g, r, 16f, PanelTheme.Card);
+            PanelTheme.DrawRound(g, r, 16f, PanelTheme.Border, 1f);
+            float padX = 20f;
+            float colGap = 28f;
+            float colW = (r.Width - padX * 2f - colGap) / 2f;
+            float rowH = 64f;
+            float padY = 17f;
+            for (int i = 0; i < TipTitles.Length; i++)
+            {
+                int col = i % 2;
+                int row = i / 2;
+                float x = r.X + padX + col * (colW + colGap);
+                float y = r.Y + padY + row * rowH;
+                Color accent = TipAccents[i];
+                PanelTheme.FillRound(g, new RectangleF(x, y + 6f, 4f, 13f), 2f, accent);
+                PanelTheme.DrawText(g, TipTitles[i], PanelTheme.GetFont(12.8f, FontStyle.Bold), PanelTheme.TextPrimary,
+                    x + 12f, y, colW - 12f, 24f, StringAlignment.Near, StringAlignment.Center);
+                PanelTheme.DrawText(g, TipTexts[i], PanelTheme.GetFont(11.4f), PanelTheme.TextSecondary,
+                    x + 12f, y + 25f, colW - 12f, 36f, StringAlignment.Near, StringAlignment.Near, true);
+                if (col == 0 && row < 2)
+                    PanelTheme.FillRound(g, new RectangleF(r.X + padX + colW + colGap / 2f - 0.5f, y + 4f, 1f, rowH - 18f), 0.5f, PanelTheme.Border);
+            }
+        }
+
+        private int HitTest(Point pixelPoint)
+        {
+            float s = PanelTheme.UiScale;
+            if (s <= 0.01f) return -1;
+            PointF p = new PointF(pixelPoint.X / s, pixelPoint.Y / s);
+            for (int i = 0; i < _links.Count; i++)
+                if (_links[i].Rect.Contains(p)) return i;
+            return -1;
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            int hit = HitTest(e.Location);
+            if (hit != _hoverLink)
+            {
+                _hoverLink = hit;
+                Cursor = hit >= 0 ? Cursors.Hand : Cursors.Default;
+                Invalidate();
+            }
+            base.OnMouseMove(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            if (_hoverLink != -1)
+            {
+                _hoverLink = -1;
+                Cursor = Cursors.Default;
+                Invalidate();
+            }
+            base.OnMouseLeave(e);
+        }
+
+        protected override void OnMouseClick(MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left)
+            {
+                int hit = HitTest(e.Location);
+                if (hit >= 0 && hit < _links.Count && _navigate != null)
+                {
+                    _navigate(_links[hit].Key);
+                    return;
+                }
+            }
+            base.OnMouseClick(e);
+        }
+    }
+}

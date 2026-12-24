@@ -9,6 +9,11 @@ namespace DesktopTurntable
         [STAThread]
         private static void Main(string[] args)
         {
+            // 宿主的终端/IDE/工具可能为自身运行设置了 ELECTRON_RUN_AS_NODE=1（例如把 Electron 可执行文件当 Node 用）。
+            // 这个变量会被子进程原样继承，让 Electron 应用（作家助手、Typora 等）以纯 Node 模式启动后立刻静默退出。
+            // 转盘本身是 WinForms 程序，用不到它；启动时清掉，保证从这里拉起的软件和从资源管理器打开的行为一致。
+            Environment.SetEnvironmentVariable("ELECTRON_RUN_AS_NODE", null);
+
             if (args != null && args.Length >= 2 && string.Equals(args[0], "--pin-space", StringComparison.OrdinalIgnoreCase))
             {
                 SpacePinCommand.PinToSpace(args[1]);
@@ -45,6 +50,10 @@ namespace DesktopTurntable
                 {
                     AppLog.Error("Unhandled exception", e.ExceptionObject as Exception);
                 };
+
+                // Keep the wheel's icon extractor in sync with the user's shortcut-arrow preference.
+                try { ShortcutArrowState.Hidden = AppSettings.IsShortcutArrowsHidden(); }
+                catch (Exception ex) { AppLog.Error("Init ShortcutArrowState failed", ex); }
 
                 bool enabled = AppSettings.IsEnabled();
                 WheelController controller = new WheelController(TrayContext.ReportError);

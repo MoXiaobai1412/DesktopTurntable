@@ -103,7 +103,7 @@ namespace DesktopTurntable
                 }
                 if (list.Count >= MaxPins)
                 {
-                    message = "最多只能固定 " + MaxPins + " 个常用项，请先在托盘“转盘空间常用项…”中移除一个。";
+                    message = "最多只能固定 " + MaxPins + " 个常用项，请先在桌面转盘控制面板的「转盘空间」页移除一个。";
                     return false;
                 }
                 list.Add(full);
@@ -206,6 +206,7 @@ namespace DesktopTurntable
         public IntPtr Hwnd;
         public string Title;
         public string ProcessPath;
+        public int ProcessId;
     }
 
     /// <summary>Builds the wheel-space page: pinned favourites first, then currently open windows.</summary>
@@ -302,7 +303,18 @@ namespace DesktopTurntable
                 WheelItem item = new WheelItem(entry, icon);
                 item.SpaceKind = WheelItem.KindSpaceWindow;
                 item.WindowHandle = w.Hwnd;
-                item.ExpandsTabs = BrowserTabs.IsSupportedBrowser(w.ProcessPath);
+                // Ask the expansion registry (built-in browser tabs + plugin DLLs) whether
+                // hovering this window should open a second-layer expansion.
+                WheelExpansionContext context = new WheelExpansionContext();
+                context.WindowHandle = w.Hwnd;
+                context.ProcessId = w.ProcessId;
+                context.ProcessPath = w.ProcessPath ?? "";
+                try { context.ProcessName = Path.GetFileName(context.ProcessPath) ?? ""; }
+                catch { context.ProcessName = ""; }
+                context.WindowTitle = title;
+                context.DpiScale = dpi;
+                context.IconPx = iconPx;
+                item.Expansion = WheelExpansionRegistry.Resolve(context);
                 items.Add(item);
             }
             windowCount = items.Count - pinCount;
@@ -350,6 +362,7 @@ namespace DesktopTurntable
                         info.Hwnd = hwnd;
                         info.Title = title;
                         info.ProcessPath = exe;
+                        info.ProcessId = (int)pid;
                         result.Add(info);
                     }
                     catch { }

@@ -15,8 +15,10 @@ namespace DesktopTurntable
         public string DisplayName;
         public string FullPath;
         public bool IsDirectory;
-        public int TabIndex = -1;
-        public IntPtr TabWindow;
+        // Set when this entry belongs to a wheel expansion level (see WheelExpansions.cs).
+        public WheelExpansionItem ExpansionItem;
+        // Optional icon path overriding FullPath (for expansion items).
+        public string IconPath;
     }
 
     public sealed class FolderCatalog
@@ -94,7 +96,11 @@ namespace DesktopTurntable
         public Bitmap Icon;
         public int SpaceKind;
         public IntPtr WindowHandle;
-        public bool ExpandsTabs;
+        // Set when hovering this window opens a second-layer expansion (built-in browser
+        // tabs or a plugin-provided WheelExpansion); null when the window has no expansion.
+        public WheelExpansionTarget Expansion;
+
+        public bool HasExpansion { get { return Expansion != null; } }
 
         public WheelItem(FolderEntry entry, Bitmap icon)
         {
@@ -146,6 +152,23 @@ namespace DesktopTurntable
         }
     }
 
+    /// <summary>
+    /// Process-wide switch mirrored from <see cref="AppSettings.IsShortcutArrowsHidden"/>. It lives
+    /// next to the icon extractor so standalone icon tests do not need the settings class.
+    /// When enabled, wheel icons of .lnk files are taken from the shortcut's target/icon location
+    /// (which is not overlaid with the small arrow) instead of from the .lnk's shell icon.
+    /// </summary>
+    public static class ShortcutArrowState
+    {
+        private static volatile bool _hidden;
+
+        public static bool Hidden
+        {
+            get { return _hidden; }
+            set { _hidden = value; }
+        }
+    }
+
     /// <summary>Extracts shell icons (jumbo when available) and resizes them once to their display size.</summary>
     public static class IconExtractor
     {
@@ -182,12 +205,48 @@ namespace DesktopTurntable
                 IImageList list = AcquireImageList();
                 try
                 {
-                    for (int i = 0; i < count; i++)
+            for (int i = 0; i < count; i++)
                     {
                         FolderEntry entry = catalog.Entries[start + i];
                         Bitmap icon = null;
-                        try { icon = Extract(list, entry.FullPath, sourceSize); }
+                        if (entry.ExpansionItem != null && !string.IsNullOrEmpty(entry.ExpansionItem.IconSvg))
+                        {
+                            try
+                            {
+                                string svgError;
+                                icon = SvgRenderer.Render(entry.ExpansionItem.IconSvg, sourceSize, out svgError);
+                            }
+                            catch { icon = null; }
+                        }
+                        if (icon == null && entry.ExpansionItem != null && entry.ExpansionItem.IconPng != null && entry.ExpansionItem.IconPng.Length > 0)
+                        {
+                            try
+                            {
+                                using (MemoryStream ms = new MemoryStream(entry.ExpansionItem.IconPng))
+                                using (Image img = Image.FromStream(ms))
+                                {
+                                    Bitmap bmp = new Bitmap(sourceSize, sourceSize, PixelFormat.Format32bppArgb);
+                                    using (Graphics g = Graphics.FromImage(bmp))
+                                    {
+                                        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                                        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                                        g.SmoothingMode = SmoothingMode.AntiAlias;
+                                        g.Clear(Color.Transparent);
+                                        g.DrawImage(img, 0, 0, sourceSize, sourceSize);
+                                    }
+                                    icon = bmp;
+                                }
+                            }
+                            catch { icon = null; }
+                        }
+                        string iconSource = string.IsNullOrEmpty(entry.IconPath) ? entry.FullPath : entry.IconPath;
+                        try { if (icon == null) icon = Extract(list, iconSource, sourceSize); }
                         catch { icon = null; }
+                        if (icon == null && !string.IsNullOrEmpty(entry.IconPath))
+                        {
+                            try { icon = Extract(list, entry.FullPath, sourceSize); }
+                            catch { icon = null; }
+                        }
                         page.Items.Add(new WheelItem(entry, icon));
                     }
                     if (includeFolderIcon)
@@ -355,6 +414,11 @@ namespace DesktopTurntable
 
         private static Bitmap Extract(IImageList list, string path, int size)
         {
+            return Extract(list, path, size, 0);
+        }
+
+        private static Bitmap Extract(IImageList list, string path, int size, int linkDepth)
+        {
             // A user-chosen SVG icon always wins over the shell icon.
             try
             {
@@ -365,6 +429,22 @@ namespace DesktopTurntable
                 }
             }
             catch { }
+
+            // When the user chooses to hide shortcut arrows, the shell's .lnk icon still has
+            // the arrow baked into it. Resolve the shortcut and use its target/icon location
+            // instead, so both the desktop and the wheel show a clean icon.
+            if (linkDepth < 8 && ShortcutArrowState.Hidden && !string.IsNullOrEmpty(path))
+            {
+                try
+                {
+                    if (string.Equals(Path.GetExtension(path), ".lnk", StringComparison.OrdinalIgnoreCase))
+                    {
+                        Bitmap clean = ExtractLinkTargetIcon(list, path, size, linkDepth);
+                        if (clean != null) return clean;
+                    }
+                }
+                catch { }
+            }
 
             // .url files: the shell often returns a generic icon; honour [InternetShortcut] IconFile/IconIndex.
             try
@@ -410,6 +490,104 @@ namespace DesktopTurntable
                 finally { Native.DestroyIcon(info.hIcon); }
             }
             return null;
+        }
+
+        /// <summary>
+        /// Extracts the icon a .lnk would show without its shortcut-arrow overlay: first its
+        /// explicit icon location, then the (possibly chained) target's own shell icon.
+        /// Returns null when the shortcut cannot be resolved; the caller then falls back to
+        /// the regular shell icon.
+        /// </summary>
+        private static Bitmap ExtractLinkTargetIcon(IImageList list, string linkPath, int size, int linkDepth)
+        {
+            string location;
+            int iconIndex;
+            if (ShortcutResolver.TryGetIconLocation(linkPath, out location, out iconIndex))
+            {
+                string iconFile = location;
+                if (!string.IsNullOrEmpty(iconFile))
+                {
+                    try { iconFile = Environment.ExpandEnvironmentVariables(iconFile.Trim().Trim('"')); }
+                    catch { iconFile = null; }
+                }
+                if (!string.IsNullOrEmpty(iconFile) && File.Exists(iconFile) && !IsSameFile(iconFile, linkPath))
+                {
+                    Bitmap fromLocation = ExtractFromIconLocation(list, iconFile, iconIndex, size, linkDepth);
+                    if (fromLocation != null) return fromLocation;
+                }
+            }
+
+            string current = linkPath;
+            for (int depth = 0; depth < 8; depth++)
+            {
+                string target = ShortcutResolver.ResolveLinkTarget(current);
+                if (string.IsNullOrEmpty(target) || IsSameFile(target, current)) return null;
+                try { target = Environment.ExpandEnvironmentVariables(target); } catch { }
+                if (File.Exists(target) && string.Equals(Path.GetExtension(target), ".lnk", StringComparison.OrdinalIgnoreCase))
+                {
+                    current = target;
+                    continue;
+                }
+                if (File.Exists(target) || Directory.Exists(target))
+                    return Extract(list, target, size, linkDepth + depth + 1);
+                return null;
+            }
+            return null;
+        }
+
+        private static Bitmap ExtractFromIconLocation(IImageList list, string iconFile, int iconIndex, int size, int linkDepth)
+        {
+            if (iconIndex == 0)
+            {
+                Bitmap shellIcon = Extract(list, iconFile, size, linkDepth + 1);
+                if (shellIcon != null) return shellIcon;
+            }
+
+            // Indexed icon resource (app.exe,3 / shell32.dll,42 ...). Ask for a large HICON and
+            // let the regular scalable path bring it down to the wheel's display size.
+            int request = Math.Max(size, 256);
+            IntPtr[] icons = new IntPtr[1];
+            int[] ids = new int[1];
+            try
+            {
+                uint count = Native.PrivateExtractIcons(iconFile, iconIndex, request, request, icons, ids, 1, 0);
+                if (count > 0 && icons[0] != IntPtr.Zero)
+                {
+                    try
+                    {
+                        Bitmap bmp = FromHandle(icons[0], size);
+                        if (bmp != null) return bmp;
+                    }
+                    finally { Native.DestroyIcon(icons[0]); }
+                }
+            }
+            catch { }
+
+            IntPtr[] large = new IntPtr[1];
+            try
+            {
+                uint count = Native.ExtractIconEx(iconFile, iconIndex, large, null, 1);
+                if (count > 0 && large[0] != IntPtr.Zero)
+                {
+                    try
+                    {
+                        Bitmap bmp = FromHandle(large[0], size);
+                        if (bmp != null) return bmp;
+                    }
+                    finally { Native.DestroyIcon(large[0]); }
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        private static bool IsSameFile(string a, string b)
+        {
+            try
+            {
+                return string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
+            }
+            catch { return false; }
         }
 
         /// <summary>Reads IconFile / IconIndex from a .url (InternetShortcut) file and extracts that icon.</summary>

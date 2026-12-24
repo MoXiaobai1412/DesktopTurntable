@@ -310,6 +310,9 @@ namespace DesktopTurntable
         [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
         public static extern uint ExtractIconEx(string lpszFile, int nIconIndex, IntPtr[] phiconLarge, IntPtr[] phiconSmall, uint nIcons);
 
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        public static extern uint PrivateExtractIcons(string lpszFile, int nIconIndex, int cxIcon, int cyIcon, IntPtr[] phicon, int[] piconid, uint nIcons, uint flags);
+
         [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
         public static extern int StrCmpLogicalW(string psz1, string psz2);
 

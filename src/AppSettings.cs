@@ -10,6 +10,8 @@ namespace DesktopTurntable
         private const string SettingsKey = @"Software\DesktopTurntable";
         private const string EnabledValue = "Enabled";
         private const string EffectValue = "BackdropEffect";
+        private const string SpaceEnabledValue = "WheelSpaceEnabled";
+        private const string ShortcutArrowsValue = "HideShortcutArrows";
         private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string RunValue = "DesktopTurntable";
 
@@ -67,6 +69,62 @@ namespace DesktopTurntable
                 }
             }
             catch (Exception ex) { AppLog.Error("Save backdrop effect failed", ex); }
+        }
+
+        /// <summary>Whether long-pressing blank desktop enters the wheel space (default on).</summary>
+        public static bool IsSpaceEnabled()
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(SettingsKey))
+                {
+                    if (key == null) return true;
+                    object value = key.GetValue(SpaceEnabledValue);
+                    if (value is int) return (int)value != 0;
+                }
+            }
+            catch { }
+            return true;
+        }
+
+        public static void SetSpaceEnabled(bool enabled)
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(SettingsKey))
+                {
+                    if (key != null) key.SetValue(SpaceEnabledValue, enabled ? 1 : 0, RegistryValueKind.DWord);
+                }
+            }
+            catch (Exception ex) { AppLog.Error("Save wheel space setting failed", ex); }
+        }
+
+        /// <summary>Whether shortcut overlay arrows should be hidden (default off).</summary>
+        public static bool IsShortcutArrowsHidden()
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(SettingsKey))
+                {
+                    if (key == null) return false;
+                    object value = key.GetValue(ShortcutArrowsValue);
+                    if (value is int) return (int)value != 0;
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        public static void SetShortcutArrowsHidden(bool hidden)
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(SettingsKey))
+                {
+                    if (key != null) key.SetValue(ShortcutArrowsValue, hidden ? 1 : 0, RegistryValueKind.DWord);
+                }
+            }
+            catch (Exception ex) { AppLog.Error("Save shortcut arrow setting failed", ex); }
         }
 
         public static bool IsAutoStart()

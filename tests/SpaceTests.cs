@@ -56,6 +56,7 @@ internal static class SpaceTests
             Scenario_HoverAnimation();
             Scenario_HubReleaseOpensFolder();
             Scenario_CloseButtonAndTabs();
+            Scenario_WindowExpansion();
         }
         catch (Exception ex)
         {
@@ -120,6 +121,8 @@ internal static class SpaceTests
         bool inBounds = true;
         bool hitOk = true;
         double rmax = Math.Min(2560, 1600) * 0.44;
+        float r0 = WheelLayout.GetSpaceRadius(0, 1.5f, l.IconPx);
+        float r1 = WheelLayout.GetSpaceRadius(1, 1.5f, l.IconPx);
         int pinItems = 0, windowItems = 0;
         for (int i = 0; i < l.Items.Count; i++)
         {
@@ -127,7 +130,7 @@ internal static class SpaceTests
             if (it.Ring == 0) { pinItems++; if (it.ItemIndex < 0 || it.ItemIndex >= 6) ringsOk = false; }
             else { windowItems++; if (it.ItemIndex < 6 || it.ItemIndex >= 24) ringsOk = false; }
             double dist = Math.Sqrt((it.X - 1280.0) * (it.X - 1280.0) + (it.Y - 800.0) * (it.Y - 800.0));
-            double expected = it.Ring == 0 ? rmax * 0.40 : rmax * 0.58;
+            double expected = it.Ring == 0 ? r0 : r1;
             if (Math.Abs(dist - expected) > 1.0) ringsOk = false;
             RectangleF fp = WheelLayout.GetItemFootprint(it.X, it.Y, l.IconPx, l.DpiScale);
             if (fp.Left < 0 || fp.Right > bounds.Width || fp.Top < 58 * 1.5 || fp.Bottom > bounds.Height - 90 * 1.5) inBounds = false;
@@ -139,8 +142,44 @@ internal static class SpaceTests
         Check(hitOk, "HitTest finds every space item");
         Check(l.PageCount == 1 && l.PageIndex == 0, "center space fits on one page");
         Check(l.HubRadius > 20f && l.HubRadius < 200f, "space hub stays reasonable (" + l.HubRadius + ")");
-        double gap = rmax * (0.58 - 0.40);
-        Check(gap < rmax * 0.22, "the two space rings are close together (gap " + gap.ToString("0") + "px)");
+        float footprintW = Math.Max(WheelLayout.TileRadius(l.IconPx) * 2f, WheelLayout.LabelMaxWidth(l.IconPx, 1.5f));
+        // Six slots sit 60° apart on the pin ring, so the chord between neighbours is exactly r0.
+        Check(Math.Abs(r0 - footprintW) < 0.01f, "the pin ring radius equals one item footprint width (chord " + r0.ToString("0.0") + "px, footprint " + footprintW.ToString("0.0") + "px)");
+        // 18 window slots sit 20° apart on the outer ring: chord = 2 * r1 * sin(10°).
+        // Sizing that chord to one footprint keeps the window ring large enough for its own items
+        // and well away from the compact pin ring.
+        float outerChord = 2f * r1 * (float)Math.Sin(Math.PI / WheelLayout.SpaceWindowCap);
+        Check(Math.Abs(outerChord - footprintW) < 0.05f, "the window ring fits 18 items without touching (chord " + outerChord.ToString("0.0") + "px)");
+        Check(r1 - r0 > footprintW * 1.5f, "the window ring sits well clear of the pin ring (gap " + (r1 - r0).ToString("0") + "px)");
+        bool crossRingOverlap = false;
+        for (int i = 0; i < l.Items.Count; i++)
+        {
+            if (l.Items[i].Ring != 0) continue;
+            RectangleF fa = WheelLayout.GetItemFootprint(l.Items[i].X, l.Items[i].Y, l.IconPx, l.DpiScale);
+            for (int j = 0; j < l.Items.Count; j++)
+            {
+                if (l.Items[j].Ring != 1) continue;
+                RectangleF fb = WheelLayout.GetItemFootprint(l.Items[j].X, l.Items[j].Y, l.IconPx, l.DpiScale);
+                if (fa.IntersectsWith(fb)) crossRingOverlap = true;
+            }
+        }
+        Check(!crossRingOverlap, "pin and window footprints do not intersect");
+        float minPinCenterDistance = float.MaxValue;
+        for (int i = 0; i < l.Items.Count; i++)
+        {
+            if (l.Items[i].Ring != 0) continue;
+            for (int j = i + 1; j < l.Items.Count; j++)
+            {
+                if (l.Items[j].Ring != 0) continue;
+                float dx = l.Items[i].X - l.Items[j].X;
+                float dy = l.Items[i].Y - l.Items[j].Y;
+                float d = (float)Math.Sqrt(dx * dx + dy * dy);
+                if (d < minPinCenterDistance) minPinCenterDistance = d;
+            }
+        }
+        Check(minPinCenterDistance >= footprintW - 0.5f, "six pin items just fit around the ring without touching (closest centres " + minPinCenterDistance.ToString("0.0") + "px)");
+        Check(r0 < rmax * 0.40 * 0.6, "the pin ring is much closer to the centre than the old 0.40 x rmax radius (" + r0.ToString("0.0") + "px)");
+        Check(r1 > rmax * 0.5 && r1 < rmax * 0.65, "the window ring is big enough for its items (" + r1.ToString("0.0") + "px)");
 
         WheelLayout empty = WheelLayout.BuildSpace(bounds, 1.5f, 1280f, 800f, 0, 0, 0);
         Check(empty.RingCount == 0 && empty.Items.Count == 0, "empty space has no rings or items");
@@ -189,7 +228,7 @@ internal static class SpaceTests
 
         // First ring at a corner: instead of dropping pins whose evenly-spread slot is off-screen,
         // the fixed slots that remain visible take the first pins so a partial ring is still shown.
-        WheelLayout cornerPins = WheelLayout.BuildSpace(bounds, 1.5f, 2510f, 1510f, 6, 0, 0);
+        WheelLayout cornerPins = WheelLayout.BuildSpace(bounds, 1.5f, 2510f, 200f, 6, 0, 0);
         int cpCount = 0;
         bool cpOrder = true;
         for (int i = 0; i < cornerPins.Items.Count; i++)
@@ -200,7 +239,7 @@ internal static class SpaceTests
         }
         Check(cpCount > 0 && cpCount < 6, "corner space shows a partial first ring (" + cpCount + " of 6 pins)");
         Check(cpOrder, "partial corner pins keep the first pin order (0..n-1)");
-        WheelLayout twoAtCorner = WheelLayout.BuildSpace(bounds, 1.5f, 2510f, 1510f, 2, 0, 0);
+        WheelLayout twoAtCorner = WheelLayout.BuildSpace(bounds, 1.5f, 2510f, 130f, 2, 0, 0);
         Check(twoAtCorner.Items.Count == 1, "a corner with one visible slot still shows one of two pins (got " + twoAtCorner.Items.Count + ")");
         bool twoVisible = true;
         for (int i = 0; i < twoAtCorner.Items.Count; i++)
@@ -620,6 +659,16 @@ internal static class SpaceTests
             string[] titles = new string[] { "第一个标签", "第二个标签", "第三个标签" };
             for (int i = 0; i < titles.Length; i++) { BrowserTabInfo t = new BrowserTabInfo(); t.Index = i; t.Title = titles[i]; BrowserTabs.TestTabs.Add(t); }
             BrowserTabs.LastSelectedHwnd = IntPtr.Zero; BrowserTabs.LastSelectedTab = -1; BrowserTabs.TestSelectCount = 0;
+            // Browser tabs are a plugin now: register a test plugin that exposes BrowserTabs.GetTabs
+            // as expansion items and selects the tab on Activate.
+            TestWheelExpansion.TargetProcessName = Path.GetFileName(browserExe);
+            TestWheelExpansion.TabMode = true;
+            TestWheelExpansion.ExpandCount = 0;
+            TestWheelExpansion.ActivateCount = 0;
+            TestWheelExpansion.ReturnEmpty = false;
+            WheelExpansionRegistry.TestExpansions.Clear();
+            WheelExpansionRegistry.TestExpansions.Add(new TestWheelExpansion());
+            WheelExpansionRegistry.Reload();
             SpacePins.Save(new List<string> { _folderPin });
             int launches2 = 0, switches2 = 0;
             OnWheel(delegate { launches2 = _c.TestLaunchCountValue; switches2 = _c.TestSwitchCount; });
@@ -630,7 +679,7 @@ internal static class SpaceTests
                 return OnWheel(delegate
                 {
                     WheelForm f = _c.TestForm;
-                    return _c.TestActive && _c.TestTabsMode && _c.TestDepth == 1 && f.State == OverlayState.Ready
+                    return _c.TestActive && _c.TestExpansionMode && _c.TestDepth == 1 && f.State == OverlayState.Ready
                         && f.Page != null && f.Page.Items.Count == 3 && f.CurrentLayout != null && f.CurrentLayout.Items.Count == 3;
                 });
             }, 6000);
@@ -665,16 +714,16 @@ internal static class SpaceTests
             ReleaseAtHover();
             WaitFor(delegate { return OnWheel(delegate { return !_c.TestActive; }); }, 1500);
             Check(BrowserTabs.TestSelectCount == 1 && BrowserTabs.LastSelectedHwnd == new IntPtr(0x7201) && BrowserTabs.LastSelectedTab == 1, "releasing on a tab selects that tab of the browser window");
-            Check(OnWheel(delegate { return _c.TestLaunchCountValue == launches2 && _c.TestSwitchCount == switches2 && !_c.TestTabsMode; }), "selecting a tab does not launch or switch windows");
+            Check(OnWheel(delegate { return _c.TestLaunchCountValue == launches2 && _c.TestSwitchCount == switches2 && !_c.TestExpansionMode; }), "selecting a tab does not launch or switch windows");
 
             // ---- 3. Blank dwell from the tab ring returns to the wheel space ----
             Check(StartSpaceAndWaitLoaded(), "space opens again for tab pop test");
             Check(HoverKind(WheelItem.KindSpaceWindow), "hover browser window again");
-            bool expandedAgain = WaitFor(delegate { return OnWheel(delegate { return _c.TestActive && _c.TestTabsMode && _c.TestForm.State == OverlayState.Ready && _c.TestForm.Page != null; }); }, 6000);
+            bool expandedAgain = WaitFor(delegate { return OnWheel(delegate { return _c.TestActive && _c.TestExpansionMode && _c.TestForm.State == OverlayState.Ready && _c.TestForm.Page != null; }); }, 6000);
             Check(expandedAgain, "tabs expand again");
             MoveTo(60, 800);
             WaitFor(delegate { return OnWheel(delegate { return _c.TestHover < 0; }); }, 500);
-            bool popped = WaitFor(delegate { return OnWheel(delegate { return _c.TestActive && _c.TestDepth == 0 && _c.TestSpaceMode && !_c.TestTabsMode; }); }, 4500);
+            bool popped = WaitFor(delegate { return OnWheel(delegate { return _c.TestActive && _c.TestDepth == 0 && _c.TestSpaceMode && !_c.TestExpansionMode; }); }, 4500);
             Check(popped, "1s blank dwell returns from the tab ring to the wheel space");
             OnWheel(delegate { _c.TestSetButton(false); _c.TestMouse(Native.WM_LBUTTONUP, 60, 800, 0); });
             WaitFor(delegate { return OnWheel(delegate { return !_c.TestActive; }); }, 1500);
@@ -691,6 +740,191 @@ internal static class SpaceTests
             BrowserTabs.TestTabs = null;
             BrowserTabs.LastSelectedHwnd = IntPtr.Zero;
             BrowserTabs.LastSelectedTab = -1;
+            TestWheelExpansion.TabMode = false;
+            TestWheelExpansion.TargetProcessName = null;
+            WheelExpansionRegistry.TestExpansions.Clear();
+            WheelExpansionRegistry.Reload();
+            SpacePins.Save(new List<string> { _folderPin, _appPin });
+            _c.TestBlank = true;
+            WaitFor(delegate { return OnWheel(delegate { return !_c.TestActive; }); }, 1000);
+        }
+    }
+
+    /// <summary>Test double for a wheel expansion plugin: expands windows of one process.</summary>
+    private sealed class TestWheelExpansion : WheelExpansion
+    {
+        public static string TargetProcessName;
+        public static int ExpandCount;
+        public static int ActivateCount;
+        public static string LastActivatedData;
+        public static bool ReturnEmpty;
+        public static bool TabMode;
+        public override string Id { get { return "test-expansion"; } }
+        public override string DisplayName { get { return "测试拓展"; } }
+        public override int Priority { get { return 5; } }
+        public override bool Matches(WheelExpansionContext context)
+        {
+            return context != null && string.Equals(context.ProcessName, TargetProcessName, StringComparison.OrdinalIgnoreCase);
+        }
+        public override IList<WheelExpansionItem> Expand(WheelExpansionContext context)
+        {
+            ExpandCount++;
+            List<WheelExpansionItem> list = new List<WheelExpansionItem>();
+            if (ReturnEmpty) return list;
+            if (TabMode)
+            {
+                List<BrowserTabInfo> tabs = BrowserTabs.GetTabs(context.WindowHandle);
+                for (int t = 0; t < tabs.Count; t++)
+                {
+                    WheelExpansionItem tab = new WheelExpansionItem();
+                    tab.Title = tabs[t].Title;
+                    tab.Data = tabs[t].Index;
+                    list.Add(tab);
+                }
+                return list;
+            }
+            for (int i = 0; i < 3; i++)
+            {
+                WheelExpansionItem item = new WheelExpansionItem();
+                item.Title = "拓展项" + i;
+                item.Data = "payload-" + i;
+                if (i == 1) item.IconPath = @"C:\Windows\System32\shell32.dll";
+                list.Add(item);
+            }
+            return list;
+        }
+        public override void Activate(WheelExpansionContext context, WheelExpansionItem item)
+        {
+            ActivateCount++;
+            LastActivatedData = item == null ? null : item.Data as string;
+            if (TabMode && item != null && item.Data is int)
+            {
+                BrowserTabs.SelectTab(context.WindowHandle, (int)item.Data);
+            }
+        }
+    }
+
+    private static void Scenario_WindowExpansion()
+    {
+        Console.WriteLine("Window expansion plugins");
+        if (_c == null) return;
+        List<OpenWindowInfo> saved = WheelSpaceBuilder.TestWindows;
+        try
+        {
+            TestWheelExpansion.TargetProcessName = Path.GetFileName(_appPin);
+            TestWheelExpansion.ExpandCount = 0;
+            TestWheelExpansion.ActivateCount = 0;
+            TestWheelExpansion.LastActivatedData = null;
+            TestWheelExpansion.ReturnEmpty = false;
+            WheelExpansionRegistry.TestExpansions.Clear();
+            WheelExpansionRegistry.TestExpansions.Add(new TestWheelExpansion());
+            WheelExpansionRegistry.Reload();
+            _c.TestBlank = true;
+
+            WheelExpansionContext ctx = new WheelExpansionContext();
+            ctx.WindowHandle = new IntPtr(0x7301);
+            ctx.ProcessPath = @"C:\Apps\notepad.exe";
+            ctx.ProcessName = "notepad.exe";
+            ctx.WindowTitle = "记事本";
+            WheelExpansionTarget target = WheelExpansionRegistry.Resolve(ctx);
+            Check(target != null && target.Expansion is TestWheelExpansion, "registry resolves a plugin expansion by process name");
+            ctx.ProcessPath = @"C:\Apps\other.exe";
+            ctx.ProcessName = "other.exe";
+            Check(WheelExpansionRegistry.Resolve(ctx) == null, "a window no expansion matches stays a plain window slot");
+            Check(WheelExpansionRegistry.Find("test-expansion") != null, "registry Find returns the plugin entry by id");
+            Check(WheelExpansionRegistry.Find("TEST-EXPANSION") != null, "registry Find ignores case");
+            Check(WheelExpansionRegistry.Find("browser-tabs") == null, "no built-in browser-tabs expansion: browser tabs come from plugins");
+
+            List<OpenWindowInfo> windows = new List<OpenWindowInfo>();
+            windows.Add(new OpenWindowInfo { Hwnd = new IntPtr(0x7301), Title = "记事本测试窗口", ProcessPath = _appPin });
+            WheelSpaceBuilder.TestWindows = windows;
+            BrowserTabs.TestTabs = null;
+            SpacePins.Save(new List<string> { _folderPin });
+            int launches = 0, switches = 0;
+            OnWheel(delegate { launches = _c.TestLaunchCountValue; switches = _c.TestSwitchCount; });
+            Check(StartSpaceAndWaitLoaded(), "space opens for the plugin expansion test");
+            Check(HoverKind(WheelItem.KindSpaceWindow), "hover a window whose process has a plugin expansion");
+            bool expanded = WaitFor(delegate
+            {
+                return OnWheel(delegate
+                {
+                    WheelForm f = _c.TestForm;
+                    return _c.TestActive && _c.TestExpansionMode && _c.TestDepth == 1 && f.State == OverlayState.Ready
+                        && f.Page != null && f.Page.Items.Count == 3 && f.CurrentLayout != null && f.CurrentLayout.Items.Count == 3;
+                });
+            }, 6000);
+            Check(expanded, "plugin expansion fills the second layer after 0.5s");
+            Check(TestWheelExpansion.ExpandCount == 1, "plugin Expand is called once");
+            bool namesOk = OnWheel(delegate
+            {
+                LoadedPage pg = _c.TestForm.Page;
+                return pg != null && pg.Items.Count == 3 && pg.Items[0].Name == "拓展项0" && pg.Items[1].Name == "拓展项1" && pg.Items[2].Name == "拓展项2";
+            });
+            Check(namesOk, "expanded level shows the item titles returned by the plugin");
+            Check(OnWheel(delegate
+            {
+                LoadedPage pg = _c.TestForm.Page;
+                return pg != null && pg.Items[1].Entry != null && pg.Items[1].Entry.IconPath == @"C:\Windows\System32\shell32.dll"
+                    && string.IsNullOrEmpty(pg.Items[0].Entry.IconPath);
+            }), "an expansion item's IconPath is forwarded to the icon extractor");
+            bool hoverSecond = OnWheel(delegate
+            {
+                WheelForm f = _c.TestForm;
+                WheelLayout l = f.CurrentLayout;
+                LoadedPage pg = f.Page;
+                if (l == null || pg == null) return false;
+                for (int i = 0; i < l.Items.Count; i++)
+                {
+                    int idx = l.Items[i].ItemIndex;
+                    if (idx < 0 || idx >= pg.Items.Count) continue;
+                    if (pg.Items[idx].Name != "拓展项1") continue;
+                    _hoverX = (int)Math.Round(l.Items[i].X);
+                    _hoverY = (int)Math.Round(l.Items[i].Y);
+                    _c.TestSetCursor(_hoverX, _hoverY);
+                    _c.TestMouse(Native.WM_MOUSEMOVE, _hoverX, _hoverY, 0);
+                    return _c.TestHover == i;
+                }
+                return false;
+            });
+            Check(hoverSecond, "can hover an item of the expanded level");
+            ReleaseAtHover();
+            WaitFor(delegate { return OnWheel(delegate { return !_c.TestActive; }); }, 1500);
+            Check(TestWheelExpansion.ActivateCount == 1 && TestWheelExpansion.LastActivatedData == "payload-1", "releasing an expansion item hands its payload back to the plugin");
+            Check(OnWheel(delegate { return _c.TestLaunchCountValue == launches && _c.TestSwitchCount == switches && !_c.TestExpansionMode; }), "activating an expansion item does not launch or switch windows");
+
+            // An expansion that returns nothing falls back to the wheel space and is not retried for the same window.
+            TestWheelExpansion.ReturnEmpty = true;
+            Check(StartSpaceAndWaitLoaded(), "space opens again for the empty expansion test");
+            Check(HoverKind(WheelItem.KindSpaceWindow), "hover the window with an empty expansion");
+            bool triedEmpty = WaitFor(delegate
+            {
+                return OnWheel(delegate
+                {
+                    return TestWheelExpansion.ExpandCount == 2 && _c.TestActive && _c.TestSpaceMode && !_c.TestExpansionMode && _c.TestDepth == 0;
+                });
+            }, 6000);
+            Check(triedEmpty, "an empty expansion returns to the wheel space instead of showing an empty ring");
+            Thread.Sleep(1200);
+            Check(TestWheelExpansion.ExpandCount == 2, "a window whose expansion was empty is not expanded again in the same session");
+            OnWheel(delegate
+            {
+                _c.TestSetButton(false);
+                _c.TestMouse(Native.WM_LBUTTONUP, _hoverX, _hoverY, 0);
+            });
+            WaitFor(delegate { return OnWheel(delegate { return !_c.TestActive; }); }, 1500);
+        }
+        catch (Exception ex)
+        {
+            _fail++;
+            Console.WriteLine("EXPANSION EXCEPTION: " + ex);
+            try { OnWheel(delegate { _c.TestSetButton(false); if (_c.TestActive) _c.TestKey(Native.WM_KEYDOWN, Native.VK_ESCAPE); }); } catch { }
+        }
+        finally
+        {
+            TestWheelExpansion.ReturnEmpty = false;
+            WheelExpansionRegistry.TestExpansions.Clear();
+            WheelExpansionRegistry.Reload();
+            WheelSpaceBuilder.TestWindows = saved;
             SpacePins.Save(new List<string> { _folderPin, _appPin });
             _c.TestBlank = true;
             WaitFor(delegate { return OnWheel(delegate { return !_c.TestActive; }); }, 1000);

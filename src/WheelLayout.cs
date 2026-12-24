@@ -66,7 +66,6 @@ namespace DesktopTurntable
 
         public const int SpacePinCap = 6;
         public const int SpaceWindowCap = 18;
-        private static readonly double[] SpaceRadiiFractions = { 0.40, 0.58 };
         private static readonly int[] RingCaps = { 8, 16, 24 };
         private static readonly double[][] RadiiFractions =
         {
@@ -400,7 +399,7 @@ namespace DesktopTurntable
                 if (c <= 0 || k <= 0) continue;
                 for (int j = 0; j < k; j++)
                 {
-                    int pos = k >= c ? j : (int)Math.Floor((j + 0.5) * c / k);
+                    int pos = SlotPositionFor(j, k, c);
                     if (pos >= c) pos = c - 1;
                     Slot s = ringSlots[pos];
                     PlacedItem pi = new PlacedItem();
@@ -415,10 +414,49 @@ namespace DesktopTurntable
             return layout;
         }
 
+        /// <summary>
+        /// Maps the j-th of k items on a ring with c visible slots to a slot index.
+        /// The generic midpoint formula leaves the left slot of an eight-slot ring empty for
+        /// five items (0/2/4/5/7). Five items instead take the four cardinal points plus the
+        /// top-left slot (0/2/4/6/7), so directional items such as next/previous stay on the
+        /// left/right axis and play/pause sits at the bottom.
+        /// </summary>
+        private static int SlotPositionFor(int j, int k, int c)
+        {
+            if (k >= c) return j;
+            if (k == 5 && c == 8)
+            {
+                switch (j)
+                {
+                    case 0: return 0;
+                    case 1: return 2;
+                    case 2: return 4;
+                    case 3: return 6;
+                    default: return 7;
+                }
+            }
+            return (int)Math.Floor((j + 0.5) * c / k);
+        }
+
         /// <summary>Icon size used by the wheel space (two rings: pinned favourites inside, open windows outside).</summary>
         public static int SpaceIconPx(float dpiScale)
         {
             return GetIconPx(2, dpiScale);
+        }
+
+        /// <summary>
+        /// Radius of a wheel-space ring, in pixels. The inner ring holds at most six pins, 60° apart,
+        /// so the chord between neighbouring slots equals the ring radius. Sizing that radius to the
+        /// widest item footprint (tile or label) makes six items just fit around it without touching.
+        /// The window ring uses the same rule with its own 20° slot spacing: its chord is
+        /// 2 * r * sin(10°), so r1 = r0 / (2 * sin(π / 18)) ≈ 2.88 * r0. That keeps the 18 window
+        /// slots from touching each other and leaves the outer ring well clear of the inner ring.
+        /// </summary>
+        public static float GetSpaceRadius(int ring, float dpiScale, int iconPx)
+        {
+            float inner = Math.Max(TileRadius(iconPx) * 2f, LabelMaxWidth(iconPx, dpiScale));
+            if (ring <= 0) return inner;
+            return inner / (2f * (float)Math.Sin(Math.PI / SpaceWindowCap));
         }
 
         /// <summary>True when the whole footprint (tile + label) is inside the screen and clear of the title/hint bars.</summary>
@@ -467,6 +505,8 @@ namespace DesktopTurntable
             float h = bounds.Height;
             float rmax = ComputeRmax(bounds.Width, bounds.Height);
             int iconPx = SpaceIconPx(dpi);
+            float r0 = GetSpaceRadius(0, dpi, iconPx);
+            float r1 = GetSpaceRadius(1, dpi, iconPx);
             layout.Rmax = rmax;
             layout.IconPx = iconPx;
 
@@ -477,7 +517,6 @@ namespace DesktopTurntable
             List<Slot> pinSlots = new List<Slot>();
             if (pinCount > 0)
             {
-                float r0 = (float)(rmax * SpaceRadiiFractions[0]);
                 List<Slot> evenSlots = new List<Slot>();
                 for (int i = 0; i < pinCount; i++)
                 {
@@ -527,7 +566,6 @@ namespace DesktopTurntable
             List<Slot> windowSlots = new List<Slot>();
             if (windowCount > 0)
             {
-                float r1 = (float)(rmax * SpaceRadiiFractions[1]);
                 for (int i = 0; i < SpaceWindowCap; i++)
                 {
                     double angle = (-90.0 + 360.0 * i / SpaceWindowCap) * Math.PI / 180.0;
@@ -593,7 +631,7 @@ namespace DesktopTurntable
                 }
             }
 
-            float innerR = (float)(rmax * (pinCount > 0 ? SpaceRadiiFractions[0] : SpaceRadiiFractions[1]));
+            float innerR = pinCount > 0 ? r0 : r1;
             float tileR = TileRadius(iconPx);
             float hub = innerR - tileR - 14f * dpi;
             float minHub = 30f * dpi;
@@ -621,9 +659,17 @@ namespace DesktopTurntable
             get
             {
                 if (RingCount <= 0) return 0f;
-                double[] fracs = GetRadiiFractions(RingCount);
-                return (float)(Rmax * fracs[RingCount - 1]) + TileRadius(IconPx);
+                return RingRadius(RingCount - 1) + TileRadius(IconPx);
             }
+        }
+
+        /// <summary>Radius in pixels of the given ring of this layout (0 when the ring does not exist).</summary>
+        public float RingRadius(int ring)
+        {
+            if (ring < 0 || ring >= RingCount) return 0f;
+            if (IsSpace) return GetSpaceRadius(ring, DpiScale, IconPx);
+            double[] fracs = GetRadiiFractions(RingCount);
+            return (float)(Rmax * fracs[ring]);
         }
 
         public RectangleF GetItemHitRect(PlacedItem item)

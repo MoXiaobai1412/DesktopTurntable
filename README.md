@@ -7,7 +7,7 @@
 [![Windows 11](https://img.shields.io/badge/Windows-11-0078D4?logo=windows11&logoColor=white)](#)
 [![.NET Framework 4.8](https://img.shields.io/badge/.NET%20Framework-4.8-512BD4?logo=dotnet&logoColor=white)](#)
 [![C# 5.0](https://img.shields.io/badge/C%23-5.0-239120?logo=csharp&logoColor=white)](#)
-[![EXE 218 KB](https://img.shields.io/badge/EXE-218%20KB-22c55e)](#)
+[![EXE 228 KB](https://img.shields.io/badge/EXE-228%20KB-22c55e)](#)
 [![License MIT](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 
 ![桌面转盘预览](docs/screenshots/preview.png)
@@ -17,7 +17,7 @@
 > 一个常驻系统托盘的 Windows 11 桌面小工具。
 > 在桌面**文件夹图标**（或指向文件夹的**快捷方式**）上按住鼠标左键 **0.5 秒**，全屏灰幕淡入，文件夹内容围绕该图标向外展开成 1–3 层环形转盘；**按住拖到某个项目上松开**即可启动，在空白处 / 原地松开，或按 Esc / 点右键即退出。
 > 转盘展开期间，把鼠标停在任意**子文件夹 / 文件夹快捷方式**上 0.5 秒，就会在鼠标所在位置展开下一层；在空白处停 1 秒则退回上一层，层数不限。
-> 在桌面**空白处**长按 0.5 秒则进入**转盘空间**：第一层是最多 6 个常用文件夹/应用，可继续展开文件夹；第二层是当前已打开的应用窗口，拖上去松开即可切换。灰幕背景可在托盘的「灰幕背景特效」里切换静态/动态效果，并支持用 DLL 插件扩展。
+> 在桌面**空白处**长按 0.5 秒则进入**转盘空间**：第一层是最多 6 个常用文件夹/应用，可继续展开文件夹；第二层是当前已打开的应用窗口，拖上去松开即可切换；鼠标停在某个窗口上 0.5 秒会按软件展开**转盘拓展**的第二层（随程序发布的 Chrome / Edge 标签页与收藏夹、资源管理器文件夹窗口、QQ 音乐插件，其它软件可用 DLL 插件定制，见 [docs/expansions.md](docs/expansions.md)）。灰幕背景、转盘空间、开机自启动、快捷方式小箭头与插件管理全部集中在托盘右键「打开控制面板…」里，背景与拓展都支持 DLL 插件扩展。
 
 ## ✨ 特性
 
@@ -28,17 +28,19 @@
 - **图标 + 名称**：每个图标下方显示名称（自动去掉 `.lnk`、`.url`、`.docx` 等扩展名，过长自动省略），悬停项带约 0.17 秒的丝滑渐变（圆框与图标平滑放大、描边与名称渐变为金色），底部显示完整名称。
 - **.url 快捷方式图标**：自动读取 `.url` 里的 `IconFile` / `IconIndex` 并显示对应程序图标，取不到时回退系统图标。
 - **自定义文件夹图标（SVG）**：右键桌面文件夹或文件夹快捷方式 →「更改图标」，粘贴一段 SVG 代码或选择 `.svg` 文件；保存后**桌面上的实际图标和转盘里的图标会一起替换**，随时可「恢复默认图标」。窗口会在任务栏显示独立按钮。
-- **转盘空间（桌面空白长按）**：在桌面空白处按住 0.5 秒，**以鼠标按下位置为圆心**展开“转盘空间”（靠近屏幕边缘时只保留放得下的槽位；第一层空间不足时只显示能放下的前几个常用项，而不会整环消失）：**第一层（内环）**是最多 6 个常用文件夹（含文件夹快捷方式）或应用（托盘右键「转盘空间常用项…」设置，支持把文件/文件夹/快捷方式拖进列表，也可以在桌面图标上右键「固定到转盘」一键加入）；停在文件夹上 0.5 秒可继续多层展开，拖到应用上松开即启动。**第二层（外环）**展示当前已打开的应用窗口（按应用去重，每页最多 18 个、共最多保留 48 个），拖到图标上松开即可切换到该窗口（最小化窗口会还原），相当于把任务栏换成圆环。鼠标停到某个窗口图标上时，图标左上角会弹出一个小 **×**，移到 × 上松开即可关闭该窗口/应用；对 **Edge / Chrome 等浏览器窗口**，在图标上停留 0.5 秒会进一步展开该窗口的所有**标签页**，拖到某个标签上松开即直接切换到对应页面。窗口多时用**滚轮 / PageUp / PageDown 翻页，翻页只切换第二层，第一层的常用项保持不变**；中心不显示圆形图标，两层间距更紧凑。
-- **灰幕背景特效（可扩展）**：默认「深空渐变」，内置 8 种静态/动态特效——经典灰幕、深空渐变、极光流彩、星尘夜空、水波涟漪、透视网格、静谧夜雨、流光光斑；托盘右键「灰幕背景特效」随时切换。想要自己的特效：实现 `DesktopTurntable.BackdropEffect` 编译成 DLL 放进 `%LOCALAPPDATA%\DesktopTurntable\effects`，点「重新加载特效插件」即可（示例见 `examples\MyBackdropEffect.cs`）。
-- **丝滑简约**：灰幕约 0.15 秒淡入，项目从文件夹图标中心由内环到外环依次扩散到位（约 0.32 秒缓出）；背景静态层只绘制缓存一次并通过 GDI 快速贴图，动态特效使用 GDI 合成（实测静态背景重绘约 8ms/帧、动态特效约 15–30ms/帧），仅在转盘展开时约 30 fps 播放；灰幕与转盘始终保持最顶层并每 0.4 秒重申一次置顶。
-- **极轻量**：单文件 exe 约 **218 KB**，只依赖系统自带的 .NET Framework 4.8；空闲常驻内存约 **34 MB**，转盘只在按住期间显示，退出或退回上一层即释放相应图标位图与背景缓存。
+- **转盘空间（桌面空白长按）**：在桌面空白处按住 0.5 秒，**以鼠标按下位置为圆心**展开“转盘空间”（靠近屏幕边缘时只保留放得下的槽位；第一层空间不足时只显示能放得下的前几个常用项，而不会整环消失）：**第一层（内环）**是最多 6 个常用文件夹（含文件夹快捷方式）或应用（在托盘右键「打开控制面板…」→「转盘空间」页设置，支持把文件/文件夹/快捷方式拖进列表，也可以在桌面图标上右键「固定到转盘」一键加入）；停在文件夹上 0.5 秒可继续多层展开，拖到应用上松开即启动。**第二层（外环）**展示当前已打开的应用窗口（按应用去重，每页最多 18 个、共最多保留 48 个），拖到图标上松开即可切换到该窗口（最小化窗口会还原），相当于把任务栏换成圆环。鼠标停到某个窗口图标上时，图标左上角会弹出一个小 **×**，移到 × 上松开即可关闭该窗口/应用。在窗口图标上停留 0.5 秒会查找**转盘拓展**：Chrome / Edge 窗口展开该浏览器的所有**标签页**（图标优先用网页 favicon，没有则浏览器默认图标）和一个可多层展开的「收藏夹」书签树；资源管理器窗口展开所有已打开的文件资源管理器窗口及任意多层子文件夹；QQ 音乐窗口展开播放控制。拖到某一项上松开即执行。窗口多时用**滚轮 / PageUp / PageDown 翻页，翻页只切换第二层，第一层的常用项保持不变**；中心不显示圆形图标，两层间距更紧凑。
+- **灰幕背景特效（可扩展）**：默认「深空渐变」，内置 8 种静态/动态特效——经典灰幕、深空渐变、极光流彩、星尘夜空、水波涟漪、透视网格、静谧夜雨、流光光斑；在托盘右键「打开控制面板…」→「外观与灰幕」页随时切换。想要自己的特效：实现 `DesktopTurntable.BackdropEffect` 编译成 DLL 放进 `%LOCALAPPDATA%\DesktopTurntable\effects`，在「外观与灰幕」页点「重新加载特效」即可（示例见 `examples\MyBackdropEffect.cs`）。
+- **控制面板**：托盘右键「打开控制面板…」（或双击托盘图标）。独立的现代风窗口，左侧导航分为**概览 / 转盘空间 / 外观与灰幕 / 插件管理 / 使用说明**：概览集中开关长按转盘、开机自启动、隐藏快捷方式小箭头并一键切换灰幕特效；转盘空间页可添加/拖入文件夹或应用、调整常用项顺序；外观与灰幕页可预览并切换全部背景特效与查看特效插件；插件管理页按插件文件分组展示已识别的转盘拓展和灰幕特效插件，每张卡片都可通过开关启用/停用，并可点「删除」移除插件文件，页面同时提供重新加载和打开插件文件夹；使用说明页以图文卡片讲解三步上手、多层文件夹、翻页、转盘空间、外观与插件等玩法，底部四个「快速设置」卡片可点击直达对应页面。控制面板是全部设置的统一入口，修改立即生效。
+- **隐藏快捷方式小箭头**：在控制面板「概览」或「外观与灰幕」开启后，桌面、开始菜单和转盘内的快捷方式左下角小箭头都会隐藏；关闭即恢复系统原来的样式。切换时会短暂重启资源管理器以刷新图标（已打开的文件窗口会被关闭）；隐藏期间若自动重启失败，面板会提示手动重启资源管理器或注销后生效。
+- **丝滑简约**：灰幕约 0.26 秒淡入（逐渐变暗），退出时整个覆盖层约 0.26 秒淡出（逐渐变亮回桌面）；项目从文件夹图标中心由内环到外环依次扩散到位（约 0.32 秒缓出）；背景静态层只绘制缓存一次并通过 GDI 快速贴图，动态特效使用 GDI 合成（实测静态背景重绘约 8ms/帧、动态特效约 15–30ms/帧），仅在转盘展开时约 30 fps 播放；灰幕与转盘始终保持最顶层并每 0.4 秒重申一次置顶。
+- **极轻量**：单文件 exe 约 **300 KB**，只依赖系统自带的 .NET Framework 4.8；空闲常驻内存约 **34 MB**，转盘只在按住期间显示，退出或退回上一层即释放相应图标位图与背景缓存。
 - **安全克制**：不安装驱动、不需要管理员权限、不联网、不上传数据；读取或启动失败只写本地日志并气泡提示，不崩溃。
 
 ## 📥 下载与运行
 
 1. 下载 [`dist/DesktopTurntable.exe`](dist/DesktopTurntable.exe)（或从 [Releases](../../releases) 下载）。
 2. 双击运行，托盘出现转盘图标即已就绪（首次启动会有气泡提示；同时自动注册右键菜单「更改图标」与「固定到转盘」）。
-3. 右键托盘图标可勾选 **开机自动启动**。
+3. 右键托盘图标选择「打开控制面板…」（或直接双击托盘图标），即可集中管理全部设置。
 
 > 系统要求：Windows 11（自带 .NET Framework 4.8，无需安装 .NET SDK / 运行时）。
 
@@ -56,12 +58,12 @@
 6. 按下 0.5 秒之前移动鼠标（超过约 4 像素）或松开左键不会触发转盘，正常桌面操作不受影响。
 7. **更改图标**：右键桌面上的文件夹或文件夹快捷方式 → **更改图标**（Windows 11 默认右键菜单里在「显示更多选项」下）→ 在弹出的窗口里粘贴 SVG 代码或点「选择 SVG 文件…」→「保存」。保存后桌面上显示的图标和转盘里的图标都会换成新图标；窗口会在任务栏显示单独按钮并自动切到前台。文件夹的桌面图标会被资源管理器缓存，保存/恢复后程序会询问是否立即重启资源管理器刷新（会关闭已打开的文件夹窗口）；快捷方式图标会立刻更新。再次打开可修改或「恢复默认图标」（同时还原桌面图标）。
 8. **转盘空间**：在桌面**空白处**（不是图标上）按住左键约 0.5 秒，**以鼠标所在位置为圆心**展开转盘空间（贴边/角落时自动裁掉放不下的槽位）：
-   - **第一层**是最多 6 个常用文件夹（含文件夹快捷方式）或应用，在托盘右键「转盘空间常用项…」里设置（可点按钮选择，也可把文件夹/程序/快捷方式直接拖进列表，支持上移/下移/移除），或者直接在桌面图标上右键 → **固定到转盘** 一键加入；
+   - **第一层**是最多 6 个常用文件夹（含文件夹快捷方式）或应用，在托盘右键「打开控制面板…」→「转盘空间」页设置（可点按钮选择，也可把文件夹/程序/快捷方式直接拖进列表，支持上移/下移/移除），或者直接在桌面图标上右键 → **固定到转盘** 一键加入；
    - 停在某个常用文件夹上 0.5 秒 → 展开该文件夹的转盘，可继续多层展开；在空白处停 1 秒退回转盘空间；拖到常用文件夹上松开则打开该文件夹，拖到应用上松开则启动；
    - **第二层**（外环）列出当前已打开的应用窗口（例如浏览器、编辑器、文件夹等有标题的窗口，按应用去重，每页最多 18 个、总共最多 48 个），拖到窗口图标上松开即切换到该窗口（最小化的会还原）；窗口多时用**滚轮 / PageUp / PageDown 翻页，翻页只切换第二层窗口，第一层常用项保持不变**；中心不再显示圆形图标，两层间距更紧凑；悬停与取消方式和普通转盘一致。
    - **关闭窗口**：鼠标停在某个窗口图标上时，图标左上角会出现一个小 ×（悬停高亮为红色）；把鼠标移到 × 上松开左键即可关闭该应用窗口（发送 WM_CLOSE，应用可能弹出保存确认）。
-   - **浏览器标签页**：对 Edge、Chrome、Brave、Opera、Vivaldi、Chromium、Firefox 等浏览器窗口，鼠标在其图标上停留 0.5 秒，会展开该浏览器的全部标签页（**汇总同一浏览器所有已打开窗口的标签**；标签标题取自 UI Automation 并自动去掉“内存使用量 - xx MB”等后缀；最多 60 个，超过一页时可用滚轮 / PageUp / PageDown 翻页）；拖到某个标签上松开即选中该标签所在窗口并切换到该页面（最小化的窗口会临时在灰幕下恢复以读取标签，选择时会恢复并切到前台，随后仍是最小化）；在标签环的圆心处松开会切回浏览器窗口，空白处停 1 秒退回转盘空间。
-9. **灰幕背景特效**：托盘右键「灰幕背景特效」选择喜欢的背景（静态或动态）。动态特效只在转盘/转盘空间展开期间播放，不影响平时桌面。想自己写特效见下方「灰幕背景特效与插件扩展」。
+   - **转盘拓展（第二层，按软件定制）**：把鼠标停在任意窗口图标上 **0.5 秒**，程序会询问所有拓展“是否负责这个窗口”（按进程名/路径/窗口标题等）并选用优先级最高的一个，在鼠标位置展开它的**第二层项目**；拖到某一项上松开即执行该拓展的选中动作，在圆心处松开会切回原来的窗口，空白处停 1 秒退回转盘空间。如果某个软件的拓展返回了空列表，会直接退回转盘空间而不显示空环。**Chrome / Edge 插件**（`chrome-tabs-bookmarks` / `edge-tabs-bookmarks`）：展开该浏览器的全部**标签页**（汇总同一浏览器所有已打开窗口的标签，标题取自 UI Automation）以及一个可继续展开的「**收藏夹**」——收藏夹栏、其他收藏夹、同步的收藏以及每个书签文件夹都能逐层下钻（鼠标停在上面 0.5 秒），文件夹与网页都按真实书签树显示，超过一页用滚轮 / PageUp / PageDown 翻页；标签页与书签项优先显示网页 favicon（取自浏览器 Favicons 缓存），取不到时回退到 Edge / Chrome 的默认图标。**资源管理器插件**（`explorer-folders`）：第二层列出本机所有已打开的文件资源管理器窗口，之后每层是该文件夹的子目录，可无限多层展开与翻页；松开文件夹项会切回对应窗口或在资源管理器中打开该路径。**QQ 音乐插件**（`qqmusic-control`）提供歌词开关、上一首、播放/暂停、下一首等控制。想加自己的软件：把 DLL 放进 `%LOCALAPPDATA%\DesktopTurntable\expansions`，再在控制面板「插件管理」页点「重新加载拓展」即可，详见 [docs/expansions.md](docs/expansions.md) 与示例 `examples\MyExpansion.cs`。
+9. **灰幕背景特效**：托盘右键「打开控制面板…」→「外观与灰幕」页选择喜欢的背景（静态或动态）。动态特效只在转盘/转盘空间展开期间播放，不影响平时桌面。想自己写特效见下方「灰幕背景特效与插件扩展」。
 
 | 操作 | 效果 |
 | --- | --- |
@@ -79,11 +81,11 @@
 | 转盘空间：停在常用文件夹上 0.5 秒 | 展开该文件夹的转盘（可多层） |
 | 转盘空间：拖到已打开窗口图标上松开 | 切换到该窗口 |
 | 转盘空间：窗口图标左上角 × 上松开 | 关闭该应用窗口（WM_CLOSE） |
-| 转盘空间：浏览器窗口图标上停留 0.5 秒 | 展开该浏览器的全部标签页 |
-| 转盘空间：拖到某个标签上松开 | 切换到该标签页 |
+| 转盘空间：窗口图标上停留 0.5 秒 | 若该软件有匹配的转盘拓展（Chrome / Edge 标签页与收藏夹、资源管理器文件夹窗口、QQ 音乐或其它 DLL 插件），展开它的第二层项目；没有匹配则无动作 |
+| 转盘空间：拓展层里停在可展开的项（收藏夹文件夹、书签文件夹、资源管理器子目录）上 0.5 秒 | 在鼠标位置展开下一层（再多层亦可）；返回空或停在空白处 1 秒退回上一层 |
+| 转盘空间：第二层（拓展）项目上松开 | 执行该拓展的选中动作（如切换到某个浏览器标签页、打开某个文件夹…） |
 | 转盘空间：拖到常用应用上松开 | 启动该应用 |
-| 托盘右键 → 灰幕背景特效 | 选择静态/动态背景，或重新加载插件 |
-| 托盘右键 → 转盘空间常用项… | 编辑最多 6 个常用文件夹/应用 |
+| 托盘右键 → 打开控制面板… | 统一管理长按转盘、开机自启动、转盘空间常用项、快捷方式小箭头、灰幕背景与插件 |
 | 右键文件夹 / 文件夹快捷方式 → 更改图标 | 用 SVG 代码或 SVG 文件自定义桌面图标与转盘图标 |
 
 ### 展开动效
@@ -113,7 +115,7 @@
 
 ## 🖼 自定义图标（SVG）
 
-- **固定到转盘**：右键桌面文件夹或快捷方式（.lnk，含应用快捷方式）→「固定到转盘」（注册在 `HKCU\Software\Classes\Directory` 与 `lnkfile` 的 `shell\DesktopTurntablePinSpace`，不写入自定义 Icon，避免资源管理器加载菜单图标时卡顿；旧版本注册在 `*`、`InternetShortcut` 的动词会在启动时自动清理），命令行 `--pin-space "%1"`；主程序未运行时直接写入 `space.txt`，运行中由主程序更新并弹气泡提示。普通文件可通过托盘「转盘空间常用项…」或拖拽加入。
+- **固定到转盘**：右键桌面文件夹或快捷方式（.lnk，含应用快捷方式）→「固定到转盘」（注册在 `HKCU\Software\Classes\Directory` 与 `lnkfile` 的 `shell\DesktopTurntablePinSpace`，不写入自定义 Icon，避免资源管理器加载菜单图标时卡顿；旧版本注册在 `*`、`InternetShortcut` 的动词会在启动时自动清理），命令行 `--pin-space "%1"`；主程序未运行时直接写入 `space.txt`，运行中由主程序更新并弹气泡提示。普通文件可在控制面板「转盘空间」页添加，或拖拽加入。
 - 入口：右键桌面文件夹或文件夹快捷方式 →「更改图标」。仅对文件夹或目标为文件夹的快捷方式显示有效结果（其他对象会提示不支持）。编辑窗口固定显示在任务栏（独立按钮）并在打开时自动切到前台。
 - 方式一：直接粘贴 SVG 代码（`<svg …>…</svg>`）；方式二：点「选择 SVG 文件…」载入 `.svg` 文件（≤ 800 KB）。窗口内实时预览。
 - 保存时会同时做三件事：① 保存 SVG 供转盘渲染；② 生成包含 16 / 20 / 24 / 32 / 40 / 48 / 64 / 128 / 256 px 九种尺寸的 `.ico`；③ 应用到真实桌面图标：
@@ -129,19 +131,58 @@
 ## 🌌 转盘空间
 
 - **入口**：在桌面空白处按住左键 0.5 秒（不移动、不按在桌面图标上）。转盘空间**以鼠标按下位置为圆心**展开；靠近屏幕边缘/角落时只保留能完整显示的槽位（第一层放不下的固定项会被裁掉，第二层按可见槽位分页）。按在图标上仍是文件夹转盘，按在普通文件图标上不会触发。
-- **第一层（内环，最多 6 个，固定不翻页）**：常用文件夹（含文件夹快捷方式）或应用。设置位置：托盘右键 →「转盘空间常用项…」，或在桌面图标上右键 →「固定到转盘」（通过命令行 `--pin-space "路径"` 交给运行中的程序处理并弹气泡提示；最多 6 个，重复/已满会提示）。
+- **第一层（内环，最多 6 个，固定不翻页）**：常用文件夹（含文件夹快捷方式）或应用。设置位置：托盘右键 →「打开控制面板…」→「转盘空间」页，或在桌面图标上右键 →「固定到转盘」（通过命令行 `--pin-space "路径"` 交给运行中的程序处理并弹气泡提示；最多 6 个，重复/已满会提示）。
   - 支持「添加文件夹…」「添加应用…」（可多选 `.exe` / `.lnk` / `.url` / `.bat` / `.cmd`）、把文件/文件夹/快捷方式直接拖进列表、移除、上移、下移；最多 6 个，保存到 `%LOCALAPPDATA%\DesktopTurntable\space.txt`（每行一个路径）。
   - 文件夹或指向文件夹的 `.lnk`：停 0.5 秒会展开它的转盘（与普通文件夹转盘一致，可继续多层展开、分页；空白 1 秒逐层退回，退到转盘空间为止）；在其上直接松开则用资源管理器打开该文件夹。
   - 应用（`.exe` / 指向程序的 `.lnk` / `.url` 等）：松开即用系统默认方式启动；指向不存在路径的项会被自动跳过。
 - **第二层（外环，每页最多 18 个，总共最多 48 个）**：当前已打开的应用窗口。枚举可见的顶层窗口（有标题、非工具窗口、非被 DWM 隐藏的窗口），跳过桌面/任务栏等外壳窗口与本程序自身；同一程序只保留最前面的一个窗口（UWP 窗口按窗口区分），按 Z 序取前 48 个、每页显示放得下的窗口。图标取程序图标（取不到时回退窗口类图标），名称取窗口标题。**滚轮 / PageUp / PageDown 翻页只切换第二层**，第一层常用项每页都相同。
   - 拖到窗口图标上松开：若窗口最小化则还原，并把它切到前台。
-- 中心不显示圆形图标（保持空心，视觉更通透）；两层半径更紧凑（间距约为屏幕短边的 8%）。鼠标移到图标上时圆框、图标与名称在约 0.17 秒内平滑渐变高亮；移开后旧项淡出而不是瞬间消失。
+  - 中心不显示圆形图标（保持空心，视觉更通透）；两层半径都按「相邻槽位弦长 = 一个完整占位宽度（图标 + 名称标签，150% 缩放下约 140px）」计算：内环 6 个常用项相隔 60°，半径就是 140px；外环 18 个窗口槽位相隔 20°，半径 = 140 / (2·sin10°) ≈ 403px（约为内环的 2.88 倍），窗口之间、外环与内环之间都不再挤在一起。鼠标移到图标上时圆框、图标与名称在约 0.17 秒内平滑渐变高亮；移开后旧项淡出而不是瞬间消失。
 - **边角时的第一层**：常用项在空间不足时改用固定的 6 个槽位，把能放下的前几个常用项摆上去（例如角落只剩 1 个可见槽时只显示第 1 个常用项），不会因为某个常用项的等分位置被裁掉就整环消失。标题胶囊在需要翻页时显示「第 p/P 页 · 常用 N 个 · 运行中 M 个」；没有常用项也没有打开窗口时显示空状态提示。
 - 转盘空间与普通转盘共用同一手势：按住不放 → 拖动 → 松开；Esc / 右键 / 原地或空白处松开均取消。
 
+## 🧩 转盘拓展（按软件定制第二层）
+
+> 完整开发文档（API 参考、线程模型、加载规则、日志与限制）见 **[docs/expansions.md](docs/expansions.md)**。
+
+- **是什么**：转盘空间外环的每个窗口槽位都可以带一个“拓展”。鼠标停在窗口上 **0.5 秒** → 在鼠标位置展开该拓展的**第二层**（和文件夹转盘的子文件夹展开是同一套层级/悬停/翻页/退回操作）→ 拖到其中一项上松开，由拓展自己处理这次选择。**每个拓展自己决定它负责哪些软件**（看窗口进程名、进程路径、窗口标题等），所以同一个入口就能为不同软件提供完全不同的内容。
+- **随程序发布的插件**：`chrome-tabs-bookmarks`（Chrome 标签页 + 收藏夹）、`edge-tabs-bookmarks`（Edge 标签页 + 收藏夹）、`explorer-folders`（所有资源管理器文件夹窗口 + 任意多层子目录）、`qqmusic-control`（QQ 音乐播放控制）。程序本身**没有内置拓展**，以上都是放在 `examples\`、编译成 DLL 后装进拓展目录的普通插件，可直接当范例。没有匹配的窗口保持原样（拖上去仍是切换窗口）；匹配但 `Expand` 返回空列表时会直接退回转盘空间，不会卡在空环。
+- **自己写一个**：编译一个 .NET Framework 4.x 类库 DLL，其中至少一个 `public` 类继承 `DesktopTurntable.WheelExpansion` 并实现：
+
+```csharp
+public abstract class WheelExpansion
+{
+    public abstract string Id { get; }              // 唯一 id，如 "my-app-recent"（不区分大小写）
+    public abstract string DisplayName { get; }     // 控制面板/文档里的名字
+    public virtual int Priority { get { return 0; } } // 多个拓展都匹配同一窗口时，优先级高者生效
+    public abstract bool Matches(WheelExpansionContext context);                 // 认领软件/窗口（后台线程，要快）
+    public abstract IList<WheelExpansionItem> Expand(WheelExpansionContext context); // 生成第二层项目（后台线程）
+    public virtual IList<WheelExpansionItem> ExpandItem(WheelExpansionContext context, WheelExpansionItem item) { return null; } // 可选：Expandable 项的下钻
+    public virtual void Activate(WheelExpansionContext context, WheelExpansionItem item) { } // 松开某项时做什么（后台线程）
+}
+// context: WindowHandle / ProcessId / ProcessPath / ProcessName / WindowTitle / DpiScale / IconPx（只读）
+// WheelExpansionItem: Title(string) / IconPath(string，可空则用窗口程序图标) / IconSvg(string，自绘 SVG) / IconPng(byte[]，PNG 字节) / HoverActivate(bool，悬停 0.5 秒即激活) / Expandable(bool，悬停 0.5 秒展开下一层) / Data(object 自定负载，Activate 原样拿回)
+```
+
+  示例插件 [`examples\MyExpansion.cs`](examples/MyExpansion.cs) 针对资源管理器窗口展开本机磁盘列表：在仓库根目录执行（编译命令与特效插件一样使用系统 csc）：
+
+```powershell
+$csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+& $csc /nologo /target:library /reference:dist\DesktopTurntable.exe /out:MyExpansion.dll examples\MyExpansion.cs
+# 把 MyExpansion.dll 复制到 %LOCALAPPDATA%\DesktopTurntable\expansions
+# 然后在控制面板「插件管理」页点「重新加载拓展」，再进入转盘空间悬停在资源管理器窗口上 0.5 秒
+```
+
+- **安装与管理**：把 DLL 放进 `%LOCALAPPDATA%\DesktopTurntable\expansions`，再在控制面板「插件管理」页点「重新加载拓展」。该页按 DLL 分组展示当前已识别的转盘拓展与灰幕特效插件，每张卡片都有启用/停用开关与删除按钮；停用后立即不再匹配/显示，随时可重新开启；删除会立刻从当前会话移除，若 DLL 正被占用则会在下次启动时自动删除文件。说明和示例源码见 [docs/expansions.md](docs/expansions.md)。
+- **QQ 音乐播放控制插件**（真实软件示例）：[`examples\QqMusicExpansion.cs`](examples\QqMusicExpansion.cs) 针对 `QQMusic.exe` 窗口展开第二层，共 5 个自绘 SVG 图标按钮：正上「桌面歌词」开关（蓝色滑块靠右=显示中，灰色靠左=已隐藏）、正右「下一首」、正下「播放／暂停」单按钮、正左「上一首」、左上「显示 QQ 音乐」。已编译为 `dist\QqMusicExpansion.dll` 并装到 `%LOCALAPPDATA%\DesktopTurntable\expansions\`。编译命令见 [docs/expansions.md](docs/expansions.md) 第 2 节；自绘图标用 `WheelExpansionItem.IconSvg`。
+- **Chrome / Edge 标签页与收藏夹插件**：[`examples\ChromeExpansion.cs`](examples/ChromeExpansion.cs)、[`examples\EdgeExpansion.cs`](examples/EdgeExpansion.cs) 与共用文件 [`examples\BrowserExpansionCommon.cs`](examples/BrowserExpansionCommon.cs)。第二层列出该浏览器所有窗口的标签页（favicon 优先，没有则浏览器默认图标），外加可展开的「收藏夹」；收藏夹根下是收藏夹栏 / 其他收藏夹 / 同步的收藏等文件夹，可逐层展开，书签文件夹（`Expandable=true`）继续下钻、网页显示 favicon 拖到即打开。可创建空文件 `%LOCALAPPDATA%\DesktopTurntable\browser-bookmarks.off` 只保留标签页（删除恢复）。产物：`dist\ChromeExpansion.dll`、`dist\EdgeExpansion.dll`。
+- **资源管理器文件夹窗口插件**：[`examples\ExplorerFoldersExpansion.cs`](examples/ExplorerFoldersExpansion.cs)（`explorer-folders`，`Priority=10`）。对 `explorer.exe` 的文件夹窗口展开「所有已打开的文件资源管理器窗口」，之后每层是该文件夹的子目录（可无限多层展开、自动翻页）；松开文件夹项会切到对应窗口，否则用资源管理器打开该路径。产物：`dist\ExplorerFoldersExpansion.dll`。
+- **加载规则**：扫描目录里的 `*.dll`（按文件名排序），每个程序集里所有非抽象、带公开无参构造的 `WheelExpansion` 子类都会被注册；坏 DLL / 构造失败的类只写日志并跳过，不影响其它插件。Id 不许重复（先加载者优先）；`Reload` 只发现新 DLL，不重读已加载的文件（替换同名 DLL 请重启托盘程序）；所有插件与程序同进程、同权限运行，只安装可信 DLL；`Expand`/`ExpandItem`/`Activate` 都在后台线程，不要直接操作 UI 控件。
+- **测试**：`tests\ExpansionTests.cs`（35 条：发现、坏 DLL、优先级、重名 Id、Expand/Activate、Expandable / IconPng / ExpandItem）与 `tests\SpaceTests.cs` 的 `Scenario_WindowExpansion`（完整手势：悬停窗口 → 第二层 → 松开激活、空结果退回）。运行方式见下方「测试」。
+
 ## 🎨 灰幕背景特效与插件扩展
 
-- 托盘右键 →「灰幕背景特效」子菜单：
+- 托盘右键 →「打开控制面板…」→「外观与灰幕」页：
 
 | Id | 名称 | 类型 | 说明 |
 | --- | --- | --- | --- |
@@ -173,22 +214,20 @@ public abstract class BackdropEffect
 
 ```powershell
 C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /target:library /reference:dist\DesktopTurntable.exe /out:MyEffect.dll examples\MyBackdropEffect.cs
-# 把 MyEffect.dll 复制到 %LOCALAPPDATA%\DesktopTurntable\effects，然后在托盘右键「灰幕背景特效」→「重新加载特效插件」
+# 把 MyEffect.dll 复制到 %LOCALAPPDATA%\DesktopTurntable\effects，然后在控制面板「外观与灰幕」页点「重新加载特效」
 ```
 
-- 插件在程序进程内运行：只放入你信任的 DLL；加载失败的 DLL 会写入 `log.txt` 并被忽略，不影响其他特效。已加载的 DLL 不会热替换（重新编译同名插件请重启程序）；新加入的 DLL 可用「重新加载特效插件」发现。
-- 菜单里的「打开特效文件夹…」会创建并打开 `%LOCALAPPDATA%\DesktopTurntable\effects`。
+- 插件在程序进程内运行：只放入你信任的 DLL；加载失败的 DLL 会写入 `log.txt` 并被忽略，不影响其他特效。已加载的 DLL 不会热替换（重新编译同名插件请重启程序）；新加入的 DLL 可用控制面板「外观与灰幕」页的「重新加载特效」发现。也可以在控制面板「插件管理」页按插件文件启用/停用或删除灰幕特效插件；停用当前正在使用的特效时会自动切换到可用的背景。
+- 控制面板里的「打开特效文件夹」会创建并打开 `%LOCALAPPDATA%\DesktopTurntable\effects`。
 
 ## 🧰 托盘菜单与右键菜单
 
-右键托盘图标：
+右键托盘图标（精简为 2 项，不再重复面板里的设置）：
 
-- **启用长按转盘**：临时开关长按触发（保存在 `HKCU\Software\DesktopTurntable\Enabled`）。
-- **开机自动启动**：写入/移除 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 的 `DesktopTurntable` 值。
-- **灰幕背景特效**：选择背景特效（单选勾选）；子菜单里还有「重新加载特效插件」「打开特效文件夹…」。动态特效只在转盘展开时播放；灰幕与转盘始终位于最顶层（每 0.4 秒重申置顶），盖住其他普通窗口。
-- **转盘空间常用项…**：打开窗口编辑最多 6 个常用文件夹/应用。
-- **使用说明**：弹出简要操作说明（双击托盘图标同效）。
+- **打开控制面板…**：打开可视化控制面板（概览 / 转盘空间 / 外观与灰幕 / 插件管理 / 使用说明）。双击托盘图标同效；使用说明已从托盘移入控制面板左侧导航。
 - **退出**：结束程序并释放鼠标 / 键盘钩子。
+
+此前散落在托盘菜单里的长按转盘开关、开机自启动、灰幕背景特效、转盘空间常用项、转盘拓展已全部收进控制面板。设置位置不变：启用状态保存在 `HKCU\Software\DesktopTurntable\Enabled`；开机自启动写入/移除 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 的 `DesktopTurntable` 值；背景特效保存在 `HKCU\Software\DesktopTurntable\BackdropEffect`，动态特效只在转盘展开时播放。
 
 右键桌面文件夹 / 文件夹快捷方式：
 
@@ -210,9 +249,12 @@ C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /target:library /referen
 - 转盘空间的“已打开窗口”只包含当前桌面上可见的顶层窗口（有标题）；部分全屏/被 DWM 隐藏的窗口、UAC 提权窗口可能取不到图标（以首字母占位）或无法切换；切换窗口依赖系统 `SwitchToThisWindow` / `SetForegroundWindow`，个别程序可能拒绝被切到前台。
 - 常用项最多 6 个；打开窗口总共最多保留 48 个，每页最多 18 个（按可见槽位分页）；靠近屏幕边缘时第一层放不下的常用项会被裁掉。
 - 关闭窗口发送的是 WM_CLOSE，应用可能弹出“是否保存”等确认；被 UAC 提权或拒绝消息的窗口可能无法被关闭。
-- 浏览器标签页依赖 Windows UI Automation：仅对可识别的浏览器进程（chrome.exe、msedge.exe、brave.exe、opera.exe、vivaldi.exe、chromium.exe、firefox.exe）尝试展开；会汇总同一浏览器可执行文件的所有可见窗口标签；最小化窗口会在查询期间短暂恢复（不抢前台、位于灰幕之后）并在查询后重新最小化；若浏览器未暴露标签页（例如某些版本禁用了辅助功能）则不会展开，标签环最多列出 60 个标签。
+- 转盘拓展只作用于转盘空间外环的窗口槽位；每个窗口同时只采用一个拓展（`Priority` 最高者）。`Expand` 的结果是本次手势的快照，最多显示 60 项；返回空列表时进入该层的尝试会被取消并退回转盘空间，同一手势内不会对同一窗口反复重试。拓展插件与程序同进程、同权限运行，不联网、不自动下载，请只安装可信来源的 DLL；更新/删除已加载的 DLL 前需要先退出托盘程序。
+- Chrome / Edge 插件依赖 Windows UI Automation 读取标签页标题（仅匹配 `chrome.exe` / `msedge.exe`），会汇总同一浏览器可执行文件的所有可见窗口标签，若浏览器未暴露标签页则只显示可获得的项目；标签页与书签的 favicon 来自浏览器本地 Favicons/History 数据库的临时只读副本（不锁浏览器文件，找不到则回退浏览器默认图标）；收藏夹读取各 profile 的 `Bookmarks` JSON 并合并显示。资源管理器插件只列出有路径的文件夹窗口，子目录超过 60 项自动分页，隐藏/系统目录可能不出现。拓展层里每个项目最多 60 项/层，可无限多层。
 - 独占全屏（DirectX 全屏）游戏可能覆盖置顶窗口，这是系统限制。
 - 特效插件在程序进程内以当前用户权限运行，不联网、不自动下载；请只安装可信来源的 DLL。
+- 隐藏快捷方式小箭头通过当前用户的 `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Icons` 的 `29` 值指向一张本地生成的透明 `.ico` 实现，并在 `HKCU\Software\DesktopTurntable\ShortcutArrowBackup` 备份原值；关闭时还原原值并清理备份，不会改动其它图标设置。它只影响当前用户，部分系统更新、系统优化工具或主题软件可能重写该键值；需要重启资源管理器（或注销/重启）才会刷新已显示的图标。该开关默认关闭。
+- 从终端 / IDE 启动本程序时，父进程可能带有 `ELECTRON_RUN_AS_NODE=1` 等环境变量；程序启动时会清除 `ELECTRON_RUN_AS_NODE`，避免由转盘拉起的 Electron 应用（如作家助手、Typora）被当成 Node 运行而静默退出。
 
 ## 🔨 从源码构建
 
@@ -236,9 +278,10 @@ DesktopTurntable/
 ├─ assets/app.ico               应用图标
 ├─ tools/make-icon.ps1          图标生成脚本
 ├─ docs/screenshots/            README 截图
+├─ docs/expansions.md          转盘拓展（Wheel Expansion）开发文档
 ├─ src/
 │  ├─ Program.cs                入口（含 --change-icon 模式）、单实例互斥、异常兜底、右键菜单注册
-│  ├─ TrayContext.cs            托盘图标与菜单、气泡提示、使用说明
+│  ├─ TrayContext.cs            托盘图标与精简菜单（打开控制面板 / 退出）、气泡提示
 │  ├─ WheelController.cs        独立转盘线程：低级钩子、长按判定、多层悬停展开/空白退回、翻页、后台加载、启动
 │  ├─ DesktopListView.cs        定位桌面 SysListView32、跨进程读取命中项文本与图标中心、解析桌面文件夹/快捷方式/源路径
 │  ├─ ShortcutResolver.cs       解析 .lnk 目标：仅目标本身是文件夹（含链式）时返回该文件夹
@@ -248,16 +291,27 @@ DesktopTurntable/
 │  ├─ BackdropEffects.cs        灰幕背景特效基类/注册表/插件加载 + 8 个内置静态/动态特效
 │  ├─ WheelSpace.cs             转盘空间：常用项存储、已打开窗口枚举、页面构建、窗口切换
 │  ├─ BrowserTabs.cs            浏览器标签页枚举与切换（Windows UI Automation）
-│  ├─ SpaceDialog.cs            「转盘空间常用项…」编辑窗口
+│  ├─ WheelExpansions.cs        转盘拓展：基类/上下文/项目（含 ExpandItem/Expandable/IconPng）、注册表与插件发现（无内置拓展）
+│  ├─ ControlPanelForm.cs       控制面板窗口：五个页面、交互逻辑、即时生效设置
+│  ├─ PanelUi.cs                控制面板自绘控件：开关、卡片、侧栏、特效/插件/常用项列表等
+│  ├─ HelpPage.cs               控制面板「使用说明」页：上手步骤、核心玩法、快速设置入口与细节提示
+│  ├─ SpaceDialog.cs            旧版「转盘空间常用项…」编辑窗口（当前未使用，控制面板已取代其界面）
 │  ├─ SvgRenderer.cs            纯 C# 轻量 SVG 光栅化器
 │  ├─ CustomIcons.cs            自定义 SVG 图标的存取（%LOCALAPPDATA%\DesktopTurntable\icons）
 │  ├─ DesktopIconApplier.cs     生成多尺寸 .ico 并应用到真实桌面图标（desktop.ini / .lnk），支持备份与恢复
+│  ├─ ShortcutArrowManager.cs   隐藏/恢复快捷方式小箭头：透明 ICO、注册表设置与备份、刷新资源管理器
 │  ├─ IconDialog.cs             「更改图标」窗口：SVG 代码粘贴/文件选择/预览/保存/恢复默认，任务栏可见
 │  ├─ ShellIntegration.cs       写入 HKCU 文件夹与 .lnk 的「更改图标」上下文菜单
 │  ├─ Native.cs                 Win32 P/Invoke、ExtractIconEx、COM 图像列表接口、结构体
 │  ├─ AppLog.cs / AppSettings.cs 日志与注册表设置
 │  └─ app.manifest              PerMonitorV2 DPI 感知、Win10/11 兼容标记
 ├─ examples/MyBackdropEffect.cs 特效插件示例（不参与构建）
+├─ examples/MyExpansion.cs      转盘拓展插件示例（资源管理器窗口 → 磁盘列表，不参与构建）
+├─ examples/QqMusicExpansion.cs  QQ 音乐窗口 → 播放控制（5 个 SVG 按钮 + 歌词开关）
+├─ examples/BrowserExpansionCommon.cs  浏览器插件共用：书签解析、favicon、ExpandItem 子层
+├─ examples/ChromeExpansion.cs  Chrome 标签页 + 收藏夹插件（chrome-tabs-bookmarks）
+├─ examples/EdgeExpansion.cs    Edge 标签页 + 收藏夹插件（edge-tabs-bookmarks）
+├─ examples/ExplorerFoldersExpansion.cs  资源管理器所有文件夹窗口 + 子目录插件（explorer-folders）
 └─ tests/                       单元测试、手势测试、功能测试、视觉离屏渲染与夹具
 ```
 
@@ -267,14 +321,16 @@ DesktopTurntable/
 
 | 测试 | 断言 | 覆盖内容 |
 | --- | --- | --- |
-| `tests\LayoutTests.cs` | 798 | 环数阈值、槽位分配、中心/四角/四边可见容量、不越界、命中测试、标题/提示避让、精灵尺寸 |
+| `tests\LayoutTests.cs` | 804 | 环数阈值、槽位分配（含 5 项取四个正方向 + 左上槽位）、中心/四角/四边可见容量、不越界、命中测试、标题/提示避让、精灵尺寸 |
 | `tests\GestureTests.cs`（`/define:TESTHOOKS`） | 102 | 0.5 秒阈值、中心/角落容量、悬停高亮、鼠标移动/抬起放行与按键状态、拖到图标启动、原地/空白/右键/Esc 取消、滚轮/PgUp/PgDn 翻页、提前移动/释放取消、禁用开关、空文件夹、跨页启动、多层：悬停子文件夹/文件夹快捷方式 0.5 秒在鼠标位置展开、空白 1 秒退回、层内翻页、深层启动、层级栈清理 |
 | `tests\FeatureTests.cs` | 31 | SVG 渲染（矩形/圆/透明底/非法 XML/文件）、自定义图标存取与覆盖系统图标、名称去扩展名、.url 图标解析与回退 |
 | `tests\EffectTests.cs` | 13 | 8+ 个内置背景特效唯一 id/名称、最少数量的动态特效、默认/未知 id 回退、每个 PaintStatic 全屏不透明、动态帧随时间变化、异常/超大时间安全、损坏插件 DLL 不影响发现 |
-| `tests\SpaceTests.cs`（`/define:TESTHOOKS`） | 96 | 常用项存取/去重/上限 6/TryAdd、BuildSpace 两环（6 + 18）新半径与间距/避让/命中/空状态、边缘与角落可见槽位裁剪、第二层分页只切换窗口环而固定环不变、页面构建分类与精灵、空白长按以鼠标位置为圆心进入转盘空间、悬停常用文件夹展开、空白 1 秒退回、拖到窗口切换（测试记录句柄）、20 窗口情形下滚轮/PageUp/PageDown 翻页并在第 2 页切换窗口、拖到常用应用启动、角落第一层只显示部分前序常用项、悬停渐变动画进度与淡出、在展开后的新层级圆心处松开会直接打开该文件夹、离圆心远处松开仍取消、窗口图标左上角 × 命中与关闭、模拟浏览器标签页展开/选中/空白退回、原地取消、空转盘空间 |
+| `tests\SpaceTests.cs`（`/define:TESTHOOKS`） | 120 | 常用项存取/去重/上限 6/TryAdd、BuildSpace 两环（6 + 18）新半径与间距/避让/命中/空状态、边缘与角落可见槽位裁剪、第二层分页只切换窗口环而固定环不变、页面构建分类与精灵、空白长按以鼠标位置为圆心进入转盘空间、悬停常用文件夹展开、空白 1 秒退回、拖到窗口切换（测试记录句柄）、20 窗口情形下滚轮/PageUp/PageDown 翻页并在第 2 页切换窗口、拖到常用应用启动、角落第一层只显示部分前序常用项、悬停渐变动画进度与淡出、在展开后的新层级圆心处松开会直接打开该文件夹、离圆心远处松开仍取消、窗口图标左上角 × 命中与关闭、模拟浏览器标签页展开/选中/空白退回（TestWheelExpansion.TabMode，替掉已移除的内置 browser-tabs）、原地取消、空转盘空间、**转盘拓展全流程**（注册表解析/优先级去重、悬停窗口 0.5 秒展开第二层、IconPath 透传、拖到拓展项松开交给拓展 Activate 且不切窗不启动、空拓展退回空间且本手势不重试） |
+| `tests\ExpansionTests.cs` | 35 | 转盘拓展注册表：无内置项（初始为空）、按进程名匹配、Find 大小写不敏感、Resolve(null)、插件 DLL 发现（Source/名称/优先级/同 DLL 多类）、损坏 DLL 不影响发现、同 Id 只留第一个、优先级高者胜出、Expand 返回 Title/IconPath/Data、Activate 收到负载、Reload 不重复、Expandable/IconPng/ExpandItem 默认与子层展开 |
 | `tests\SvgTests.cs` | 27 | 根元素 fill/style 继承、currentColor 与 `color`、默认浅色填充、紧凑 arc 参数与后续子路径、CSS 优先级/后代/子选择器、带引号的渐变 url、symbol/use viewBox、clip-path、evenodd、嵌套 svg、data URI 图片、渐变缺失回退 |
 | `tests\ShortcutTests.cs` | 6 | 文件夹快捷方式解析、文件快捷方式返回 null、失效/链式快捷方式 |
 | `tests\DesktopIconTests.cs` | 60 | 多尺寸 ICO 结构、文件夹 desktop.ini 写入/替换/保留其余条目、只读属性、文件夹触碰刷新、原文件备份还原、快捷方式图标位置写入/恢复、重复应用只保留一份 IconResource、非法目标拒绝 |
+| `tests\ShortcutArrowTests.cs`（`/define:TESTHOOKS`） | 31 | 透明多尺寸 ICO 结构、隐藏/恢复快捷方式箭头注册表与备份（含缺失值、无关值、重复开启幂等）、失败重启提示，以及转盘在隐藏模式下解析 `.lnk` 并去除箭头叠加层（使用临时测试注册表键，不会改动真实系统设置） |
 | `tests\VisualHarness.cs` | 截图 | 离屏反射绘制 2560×1600@150%、1920×1080@100%、角落、贴边、多页、加载/错误/空状态与展开动画帧 |
 | `tests\LoadProbe.cs` / `ShortcutProbe.cs` / `TestTool.cs` | — | 加载耗时探针、桌面快捷方式解析、桌面列表视图只读诊断/截图 |
 
@@ -286,8 +342,12 @@ $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 .\tests\bin\LayoutTests.exe
 
 # 功能测试（SVG / 自定义图标 / 去后缀 / .url 图标）
-& $csc /nologo /target:exe /optimize+ /debug- /out:tests\bin\FeatureTests.exe /reference:System.dll /reference:System.Drawing.dll /reference:System.Xml.dll src\Native.cs src\AppLog.cs src\WheelLayout.cs src\FolderLoader.cs src\CustomIcons.cs src\SvgRenderer.cs tests\FeatureTests.cs
+& $csc /nologo /target:exe /optimize+ /debug- /out:tests\bin\FeatureTests.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Xml.dll /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationClient.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationTypes.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\WindowsBase.dll" src\Native.cs src\AppLog.cs src\WheelLayout.cs src\FolderLoader.cs src\BrowserTabs.cs src\WheelSpace.cs src\WheelExpansions.cs src\ShortcutResolver.cs src\CustomIcons.cs src\SvgRenderer.cs tests\FeatureTests.cs
 .\tests\bin\FeatureTests.exe
+
+# 转盘拓展插件加载测试（会临时用系统 csc 编译几个小插件 DLL 到系统临时目录）
+& $csc /nologo /target:exe /optimize+ /debug- /out:tests\bin\ExpansionTests.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Xml.dll /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationClient.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationTypes.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\WindowsBase.dll" src\Native.cs src\AppLog.cs src\WheelLayout.cs src\FolderLoader.cs src\BrowserTabs.cs src\WheelSpace.cs src\WheelExpansions.cs src\ShortcutResolver.cs src\CustomIcons.cs src\SvgRenderer.cs tests\ExpansionTests.cs
+.\tests\bin\ExpansionTests.exe
 
 # SVG 渲染器测试
 & $csc /nologo /target:exe /optimize+ /out:tests\bin\SvgTests.exe /reference:System.Drawing.dll /reference:System.Xml.dll src\SvgRenderer.cs tests\SvgTests.cs
@@ -305,12 +365,16 @@ $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 & $csc /nologo /target:exe /optimize+ /debug- /out:tests\bin\DesktopIconTests.exe /reference:System.dll /reference:System.Drawing.dll /reference:System.Xml.dll src\Native.cs src\AppLog.cs src\CustomIcons.cs src\SvgRenderer.cs src\ShortcutResolver.cs src\DesktopIconApplier.cs tests\DesktopIconTests.cs
 .\tests\bin\DesktopIconTests.exe
 
+# 快捷方式小箭头隐藏/恢复测试（TESTHOOKS；使用隔离的临时注册表键，不会改动真实系统设置）
+& $csc /nologo /target:exe /optimize+ /debug- /win32manifest:src\app.manifest /define:TESTHOOKS /out:tests\bin\ShortcutArrowTests.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Xml.dll src\Native.cs src\AppLog.cs src\WheelLayout.cs src\FolderLoader.cs src\BrowserTabs.cs src\WheelSpace.cs src\WheelExpansions.cs src\ShortcutResolver.cs src\CustomIcons.cs src\SvgRenderer.cs src\ShortcutArrowManager.cs tests\ShortcutArrowTests.cs /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationClient.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationTypes.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\WindowsBase.dll"
+.\tests\bin\ShortcutArrowTests.exe
+
 # 手势与多层测试（会短暂在真实屏幕显示灰色覆盖层，但不安装真实钩子；建议空闲时运行）
-& $csc /nologo /target:exe /optimize+ /debug- /win32manifest:src\app.manifest /define:TESTHOOKS /out:tests\bin\GestureTests.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Xml.dll src\Native.cs src\AppLog.cs src\AppSettings.cs src\DesktopListView.cs src\ShortcutResolver.cs src\CustomIcons.cs src\SvgRenderer.cs src\BackdropEffects.cs src\WheelLayout.cs src\FolderLoader.cs src\BrowserTabs.cs src\WheelSpace.cs src\WheelForm.cs src\WheelController.cs /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationClient.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationTypes.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\WindowsBase.dll" tests\GestureTests.cs
+& $csc /nologo /target:exe /optimize+ /debug- /win32manifest:src\app.manifest /define:TESTHOOKS /out:tests\bin\GestureTests.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Xml.dll src\Native.cs src\AppLog.cs src\AppSettings.cs src\DesktopListView.cs src\ShortcutResolver.cs src\CustomIcons.cs src\SvgRenderer.cs src\BackdropEffects.cs src\WheelLayout.cs src\FolderLoader.cs src\BrowserTabs.cs src\WheelSpace.cs src\WheelExpansions.cs src\WheelForm.cs src\WheelController.cs /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationClient.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationTypes.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\WindowsBase.dll" tests\GestureTests.cs
 .\tests\bin\GestureTests.exe
 
 # 转盘空间测试（TESTHOOKS；同样会短暂显示覆盖层）
-& $csc /nologo /target:exe /optimize+ /debug- /win32manifest:src\app.manifest /define:TESTHOOKS /out:tests\bin\SpaceTests.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Xml.dll src\Native.cs src\AppLog.cs src\AppSettings.cs src\DesktopListView.cs src\ShortcutResolver.cs src\CustomIcons.cs src\SvgRenderer.cs src\BackdropEffects.cs src\WheelLayout.cs src\FolderLoader.cs src\BrowserTabs.cs src\WheelSpace.cs src\WheelForm.cs src\WheelController.cs /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationClient.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationTypes.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\WindowsBase.dll" tests\SpaceTests.cs
+& $csc /nologo /target:exe /optimize+ /debug- /win32manifest:src\app.manifest /define:TESTHOOKS /out:tests\bin\SpaceTests.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Xml.dll src\Native.cs src\AppLog.cs src\AppSettings.cs src\DesktopListView.cs src\ShortcutResolver.cs src\CustomIcons.cs src\SvgRenderer.cs src\BackdropEffects.cs src\WheelLayout.cs src\FolderLoader.cs src\BrowserTabs.cs src\WheelSpace.cs src\WheelExpansions.cs src\WheelForm.cs src\WheelController.cs /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationClient.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationTypes.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\WindowsBase.dll" tests\SpaceTests.cs
 .\tests\bin\SpaceTests.exe
 ```
 
@@ -318,7 +382,7 @@ $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 
 ## 🔒 隐私
 
-程序不联网、不上传任何数据；不读取文件内容，只枚举项目名称/图标，读取 .url 的 IconFile 指向与文件夹快捷方式目标并按需启动；转盘空间会读取已打开窗口的标题与对应进程路径（仅用于显示图标与切换窗口）；转盘空间的浏览器标签页通过 Windows UI Automation 读取打开的浏览器标签标题并在你选择时选中对应标签；仅在本机注册表保存「是否启用」「开机自启」「灰幕背景特效」三个设置，以及当前用户下的「更改图标」右键菜单；常用项保存在本地 `%LOCALAPPDATA%\DesktopTurntable\space.txt`，自定义图标保存在本地 `%LOCALAPPDATA%\DesktopTurntable\icons`；特效插件从 `%LOCALAPPDATA%\DesktopTurntable\effects` 的 DLL 加载（仅在你主动放入并重载时）；仅在你点击「保存/恢复默认图标」时会改动对应文件夹的 `desktop.ini`（及只读属性）或对应 `.lnk` 的图标位置；日志只写在 `%LOCALAPPDATA%\DesktopTurntable\log.txt`（设置环境变量 `DESKTOP_TURNTABLE_DEBUG=1` 时才会写入调试日志）。
+程序不联网、不上传任何数据；不读取文件内容；只枚举项目名称/图标，读取 .url 的 IconFile 指向与文件夹快捷方式目标并按需启动；转盘空间会读取已打开窗口的标题与对应进程路径（仅用于显示图标、切换窗口，以及给转盘拓展提供 `ProcessName/ProcessPath/WindowTitle` 等上下文）；转盘空间的浏览器标签页通过 Windows UI Automation 读取打开的浏览器标签标题并在你选择时选中对应标签；仅在本机注册表保存「是否启用」「开机自启」「灰幕背景特效」「空白处长按转盘空间」「隐藏快捷方式小箭头」等用户设置，小箭头隐藏的原值备份与临时透明图标保存在本地 `%LOCALAPPDATA%\DesktopTurntable\no-shortcut-arrow.ico`，以及当前用户下的「更改图标」右键菜单；常用项保存在本地 `%LOCALAPPDATA%\DesktopTurntable\space.txt`，自定义图标保存在本地 `%LOCALAPPDATA%\DesktopTurntable\icons`；特效插件从 `%LOCALAPPDATA%\DesktopTurntable\effects` 的 DLL 加载，转盘拓展插件从 `%LOCALAPPDATA%\DesktopTurntable\expansions` 的 DLL 加载（都仅在你主动放入并重载/下次进入转盘时）；仅在你点击「保存/恢复默认图标」时会改动对应文件夹的 `desktop.ini`（及只读属性）或对应 `.lnk` 的图标位置；日志只写在 `%LOCALAPPDATA%\DesktopTurntable\log.txt`（设置环境变量 `DESKTOP_TURNTABLE_DEBUG=1` 时才会写入调试日志）。
 
 ## 📄 License
 
