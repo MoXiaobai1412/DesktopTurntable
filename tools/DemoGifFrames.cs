@@ -188,7 +188,7 @@ namespace DesktopTurntable.Tests
         {
             string temp = Path.Combine(Path.GetTempPath(), "dt_gif_work", "space_pins");
             Directory.CreateDirectory(temp);
-            string[] pinNames = new string[] { "项目资料", "设计素材", "学习笔记", "常用工具", "图片收藏", "影音娱乐" };
+            string[] pinNames = new string[] { "项目资料", "设计素材", "学习笔记" };
             List<string> pins = new List<string>();
             for (int i = 0; i < pinNames.Length; i++)
             {
@@ -196,6 +196,10 @@ namespace DesktopTurntable.Tests
                 Directory.CreateDirectory(dir);
                 pins.Add(dir);
             }
+            // A mixed inner ring shows that website pins sit next to ordinary folders.
+            pins.Add("https://github.com/MoXiaobai1412/DesktopTurntable");
+            pins.Add("https://docs.python.org/3/");
+            pins.Add("https://www.bilibili.com/");
             string oldOverride = SpacePins.OverrideFile;
             List<OpenWindowInfo> oldWindows = WheelSpaceBuilder.TestWindows;
             try
@@ -230,13 +234,15 @@ namespace DesktopTurntable.Tests
                         SetField(form, "_animT", 1f);
                         WheelLayout layout = form.CurrentLayout;
                         int hoverPlaced = -1;
+                        int hoverUrl = -1;
                         for (int i = 0; i < layout.Items.Count; i++)
                         {
                             int ii = layout.Items[i].ItemIndex;
-                            if (ii >= pinCount && ii < page.Items.Count) { hoverPlaced = i; break; }
+                            if (hoverPlaced < 0 && ii >= pinCount && ii < page.Items.Count) hoverPlaced = i;
+                            if (hoverUrl < 0 && ii < pinCount && page.Items[ii].SpaceKind == WheelItem.KindSpaceUrl) hoverUrl = i;
                         }
                         if (hoverPlaced < 0) hoverPlaced = Math.Min(pinCount, layout.Items.Count - 1);
-                        Console.WriteLine("space layout rings=" + layout.RingCount + " shown=" + layout.Items.Count + " hover=" + hoverPlaced + " name=" + page.Items[layout.Items[hoverPlaced].ItemIndex].Name);
+                        Console.WriteLine("space layout rings=" + layout.RingCount + " shown=" + layout.Items.Count + " hoverWindow=" + hoverPlaced + " name=" + page.Items[layout.Items[hoverPlaced].ItemIndex].Name + " hoverUrl=" + hoverUrl + (hoverUrl >= 0 ? " name=" + page.Items[layout.Items[hoverUrl].ItemIndex].Name : ""));
 
                         float[] reveal = new float[] { 0.04f, 0.11f, 0.19f, 0.28f, 0.38f, 0.49f, 0.60f, 0.72f, 0.84f, 0.93f, 1.0f };
                         for (int i = 0; i < reveal.Length; i++)
@@ -251,10 +257,38 @@ namespace DesktopTurntable.Tests
                         Render(form, gif, 480);
 
                         float[] fade = new float[] { 0.12f, 0.24f, 0.36f, 0.48f, 0.62f, 0.76f, 0.90f, 1.0f };
+                        // First show the website hover (browser hint), then the window hover
+                        // with its close button, so both faces of the space wheel are covered.
+                        if (hoverUrl >= 0)
+                        {
+                            SetField(form, "_hoverOutIndex", -1);
+                            SetField(form, "_hoverOutProgress", 0f);
+                            for (int i = 0; i < fade.Length; i++)
+                            {
+                                SetField(form, "_hoverIndex", hoverUrl);
+                                SetField(form, "_hoverProgress", EaseOut(fade[i]));
+                                SetField(form, "_closeHot", false);
+                                Render(form, gif, 20);
+                            }
+                            Render(form, gif, 1550);
+                            for (int i = 0; i < fade.Length; i++)
+                            {
+                                SetField(form, "_hoverIndex", -1);
+                                SetField(form, "_hoverOutIndex", hoverUrl);
+                                SetField(form, "_hoverOutProgress", 1f - EaseOut(fade[i]));
+                                SetField(form, "_hoverProgress", 0f);
+                                Render(form, gif, 20);
+                            }
+                            SetField(form, "_hoverOutIndex", -1);
+                            SetField(form, "_hoverOutProgress", 0f);
+                            Render(form, gif, 180);
+                        }
                         for (int i = 0; i < fade.Length; i++)
                         {
                             SetField(form, "_hoverIndex", hoverPlaced);
                             SetField(form, "_hoverProgress", EaseOut(fade[i]));
+                            SetField(form, "_hoverOutIndex", -1);
+                            SetField(form, "_hoverOutProgress", 0f);
                             SetField(form, "_closeHot", false);
                             Render(form, gif, 20);
                         }
