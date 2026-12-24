@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows.Forms;
 
 namespace DesktopTurntable
@@ -272,7 +273,7 @@ namespace DesktopTurntable
                     break;
                 case "plugins":
                     _header.Title = "插件管理";
-                    _header.Subtitle = "管理转盘空间拓展与灰幕特效插件：随时启用、停用或删除插件文件。";
+                    _header.Subtitle = "在插件商店安装或更新拓展与特效；也可随时启用、停用或删除已安装的插件。";
                     _pluginsPage.RefreshState();
                     break;
                 case "icons":
@@ -282,7 +283,7 @@ namespace DesktopTurntable
                     break;
                 case "update":
                     _header.Title = "更新与下载";
-                    _header.Subtitle = "检查桌面转盘新版本，设置自动更新，并从 GitHub 商店获取新的插件和特效。";
+                    _header.Subtitle = "检查桌面转盘新版本，设置启动时检查与自动更新；插件和特效请到「插件管理 → 插件商店」获取。";
                     _updatePage.RefreshState();
                     break;
                 case "help":
@@ -853,6 +854,18 @@ namespace DesktopTurntable
         private readonly List<PluginCard> _effectCards = new List<PluginCard>();
         private string _builtEffectSignature = "";
 
+        private readonly SectionLabel _storeCaption;
+        private readonly PillButton _storeInstallButton;
+        private readonly PillButton _storeReloadButton;
+        private readonly Label _storeHint;
+        private readonly List<MarketItemCard> _storeCards = new List<MarketItemCard>();
+        private List<MarketItem> _storeItems = new List<MarketItem>();
+        private string _storeSignature = "";
+        private string _storeMessage = "连接 GitHub 读取插件商店目录…";
+        private bool _storeLoading;
+        private bool _storeInstalling;
+        private bool _storeAutoLoadQueued;
+
         public PluginsPage(WheelController controller, Action<string, bool> notify, Action refreshAll)
         {
             _controller = controller;
@@ -885,6 +898,34 @@ namespace DesktopTurntable
             _openButton.Click += OnOpenExpansionsFolder;
             _effectReloadButton.Click += OnReloadEffects;
             _effectOpenButton.Click += OnOpenEffectsFolder;
+
+            _storeCaption = new SectionLabel("插件商店", "", false);
+            _storeInstallButton = new PillButton("安装所选", PillButtonStyle.Primary);
+            _storeReloadButton = new PillButton("重新拉取", PillButtonStyle.Secondary);
+            _storeHint = new Label();
+            _storeHint.AutoSize = false;
+            _storeHint.BackColor = PanelTheme.PageBg;
+            _storeHint.ForeColor = PanelTheme.TextMuted;
+            _storeHint.Font = PanelTheme.GetFont(11.5f);
+            _storeHint.TextAlign = ContentAlignment.MiddleLeft;
+            _storeHint.Text = _storeMessage;
+            Controls.Add(_storeCaption);
+            Controls.Add(_storeInstallButton);
+            Controls.Add(_storeReloadButton);
+            Controls.Add(_storeHint);
+            _storeInstallButton.Click += delegate { InstallSelectedStore(); };
+            _storeReloadButton.Click += delegate { FetchStore(); };
+            UpdateStoreButtons();
+        }
+
+        protected override void OnVisibleChanged(EventArgs e)
+        {
+            base.OnVisibleChanged(e);
+            if (Visible && !_storeAutoLoadQueued)
+            {
+                _storeAutoLoadQueued = true;
+                try { BeginInvoke(new Action(FetchStore)); } catch { }
+            }
         }
 
         public void RefreshState()
@@ -912,7 +953,191 @@ namespace DesktopTurntable
             _effectEmpty.Visible = effectGroups.Count == 0;
             _effectCaption.Trailing = "插件 " + effectGroups.Count + " 个 · 已启用 " + enabledPlugins + " 个";
             _effectCaption.Invalidate();
+            RefreshStoreCards();
             ArrangeAll();
+        }
+
+        // ------------------------------------------------------------------ plugin store
+
+        private void PostUi(Action action)
+        {
+            try { if (IsHandleCreated && !IsDisposed) BeginInvoke(action); } catch { }
+        }
+
+        private List<MarketEvaluation> EvaluateStore()
+        {
+            return MarketService.Evaluate(_storeItems, MarketService.InstalledPlugins());
+        }
+
+        private static string StoreSignature(List<MarketEvaluation> evals)
+        {
+            System.Text.StringBuilder sb = new System.Text.StringBuilder();
+            for (int i = 0; i < evals.Count; i++)
+            {
+                MarketEvaluation ev = evals[i];
+                sb.Append(ev.Item.Id).Append('|').Append(ev.State).Append('|').Append(ev.Item.Name).Append('|')
+                  .Append(ev.Item.Version).Append('|').Append(ev.Reason).Append(';');
+            }
+            return sb.ToString();
+        }
+
+        private void RefreshStoreCards()
+        {
+            if (_storeCaption == null) return;
+            List<MarketEvaluation> evals = EvaluateStore();
+            string sig = StoreSignature(evals);
+            if (sig != _storeSignature) RebuildStoreCards(evals);
+            UpdateStoreCaption(evals);
+            UpdateStoreButtons();
+        }
+
+        private void UpdateStoreCaption(List<MarketEvaluation> evals)
+        {
+            int installed = 0, updates = 0, conflicts = 0;
+            for (int i = 0; i < evals.Count; i++)
+            {
+                if (evals[i].State == MarketItemState.Installed) installed++;
+                else if (evals[i].State == MarketItemState.UpdateAvailable) updates++;
+                else if (evals[i].State == MarketItemState.NameConflict) conflicts++;
+            }
+            string text = "共 " + evals.Count + " 个";
+            if (evals.Count > 0)
+            {
+                text += " · 已安装 " + installed + " · 可更新 " + updates;
+                if (conflicts > 0) text += " · 重名跳过 " + conflicts;
+            }
+            _storeCaption.Trailing = text;
+            _storeCaption.Invalidate();
+        }
+
+        private void UpdateStoreButtons()
+        {
+            if (_storeInstallButton == null) return;
+            bool busy = _storeLoading || _storeInstalling;
+            _storeReloadButton.Enabled = !busy;
+            _storeReloadButton.Text = _storeLoading ? "正在拉取…" : "重新拉取";
+            _storeInstallButton.Text = _storeInstalling ? "正在安装…" : "安装所选";
+            _storeInstallButton.Enabled = !busy && _storeInstallButton.EnabledCount() > 0;
+        }
+
+        private void OnStoreSelectionChanged()
+        {
+            UpdateStoreButtons();
+        }
+
+        private void RebuildStoreCards(List<MarketEvaluation> evals)
+        {
+            for (int i = 0; i < _storeCards.Count; i++)
+            {
+                MarketItemCard card = _storeCards[i];
+                card.SelectionChanged -= OnStoreSelectionChanged;
+                Controls.Remove(card);
+                card.Dispose();
+            }
+            _storeCards.Clear();
+            _storeSignature = StoreSignature(evals);
+            for (int i = 0; i < evals.Count; i++)
+            {
+                MarketItemCard card = new MarketItemCard(evals[i]);
+                card.SelectionChanged += OnStoreSelectionChanged;
+                _storeCards.Add(card);
+                Controls.Add(card);
+            }
+            ArrangeAll();
+        }
+
+        private void FetchStore()
+        {
+            if (_storeLoading || _storeInstalling) return;
+            _storeLoading = true;
+            _storeMessage = "正在从 GitHub 拉取插件商店目录…";
+            _storeHint.Text = _storeMessage;
+            UpdateStoreButtons();
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                List<MarketItem> items = null;
+                string error = null;
+                try { items = MarketService.Fetch(); }
+                catch (Exception ex) { error = ex.Message; }
+                PostUi(delegate
+                {
+                    _storeLoading = false;
+                    if (error != null)
+                    {
+                        _storeMessage = "插件商店目录拉取失败：" + error;
+                        if (_notify != null) _notify("插件商店拉取失败：" + error, false);
+                    }
+                    else
+                    {
+                        _storeItems = items ?? new List<MarketItem>();
+                        _storeMessage = _storeItems.Count == 0
+                            ? "插件商店目录暂时为空。"
+                            : "共 " + _storeItems.Count + " 个插件与特效 · 自动从 GitHub 拉取 · 只下载通过 SHA-256 校验的 DLL · 重名插件自动跳过不下载";
+                    }
+                    _storeHint.Text = _storeMessage;
+                    _storeSignature = "";
+                    RefreshStoreCards();
+                    UpdateStoreButtons();
+                });
+            });
+        }
+
+        private void InstallSelectedStore()
+        {
+            if (_storeInstalling || _storeLoading) return;
+            List<MarketItem> selected = new List<MarketItem>();
+            for (int i = 0; i < _storeCards.Count; i++)
+                if (_storeCards[i].Selected && !_storeCards[i].Conflict) selected.Add(_storeCards[i].Item);
+            if (selected.Count == 0) return;
+            _storeInstalling = true;
+            _storeMessage = "正在下载并校验 " + selected.Count + " 个插件，请稍候…";
+            _storeHint.Text = _storeMessage;
+            UpdateStoreButtons();
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                int ok = 0, skipped = 0, upToDate = 0;
+                string error = null;
+                for (int i = 0; i < selected.Count; i++)
+                {
+                    MarketItem item = selected[i];
+                    try
+                    {
+                        // Re-evaluate right before downloading: never download a duplicate-name plugin.
+                        List<MarketEvaluation> evals = MarketService.Evaluate(_storeItems, MarketService.InstalledPlugins());
+                        MarketEvaluation ev = null;
+                        for (int k = 0; k < evals.Count; k++) if (evals[k].Item == item) { ev = evals[k]; break; }
+                        if (ev != null && ev.Conflict) { skipped++; continue; }
+                        if (ev != null && ev.State == MarketItemState.Installed) { upToDate++; continue; }
+                        string last = MarketService.Install(item);
+                        if (!string.IsNullOrEmpty(last)) { error = item.Name + "：" + last; break; }
+                        ok++;
+                    }
+                    catch (Exception ex) { error = item.Name + "：" + ex.Message; break; }
+                }
+                PostUi(delegate
+                {
+                    _storeInstalling = false;
+                    try
+                    {
+                        WheelExpansionRegistry.Reload();
+                        BackdropEffectRegistry.Reload();
+                    }
+                    catch (Exception ex) { AppLog.Error("Reload after marketplace install failed", ex); }
+                    if (_refreshAll != null) _refreshAll();
+                    List<MarketEvaluation> evals = EvaluateStore();
+                    string sig = StoreSignature(evals);
+                    if (sig != _storeSignature) RebuildStoreCards(evals);
+                    UpdateStoreCaption(evals);
+                    string msg = ok > 0 ? "已安装或更新 " + ok + " 个插件。" : "未安装任何插件。";
+                    if (skipped > 0) msg += " 已跳过 " + skipped + " 个重名插件（不下载）。";
+                    if (upToDate > 0) msg += " " + upToDate + " 个已是最新，无需重复下载。";
+                    if (error != null) msg += " 失败：" + error;
+                    _storeMessage = msg;
+                    _storeHint.Text = _storeMessage;
+                    if (_notify != null) _notify(error == null ? msg : "安装未全部成功：" + msg, error == null);
+                    UpdateStoreButtons();
+                });
+            });
         }
 
         private static List<PluginInfo> BuildExpansionGroups(List<WheelExpansionEntry> all)
@@ -1270,15 +1495,30 @@ namespace DesktopTurntable
             int top = PanelTheme.P(2);
             int captionH = PanelTheme.P(20);
             int buttonH = PanelTheme.P(32);
-            int buttonY = top - PanelTheme.P(6);
-            int reloadW = PanelTheme.P(112), openW = PanelTheme.P(128);
-            _openButton.SetBounds(x + w - openW, buttonY, openW, buttonH);
-            _reloadButton.SetBounds(_openButton.Left - PanelTheme.P(8) - reloadW, buttonY, reloadW, buttonH);
-            _expCaption.SetBounds(x, top, Math.Max(PanelTheme.P(120), w - reloadW - openW - PanelTheme.P(24)), captionH);
-
             int gap = PanelTheme.P(10);
             int cardH = PanelTheme.P(92);
-            int cardTop = top + captionH + PanelTheme.P(10);
+
+            // ---- 插件商店（置顶）----
+            int storeReloadW = PanelTheme.P(104), storeInstallW = PanelTheme.P(112);
+            _storeReloadButton.SetBounds(x + w - storeReloadW, top - PanelTheme.P(6), storeReloadW, buttonH);
+            _storeInstallButton.SetBounds(_storeReloadButton.Left - PanelTheme.P(8) - storeInstallW, top - PanelTheme.P(6), storeInstallW, buttonH);
+            _storeCaption.SetBounds(x, top, Math.Max(PanelTheme.P(120), w - storeReloadW - storeInstallW - PanelTheme.P(24)), captionH);
+            int storeHintTop = top + captionH + PanelTheme.P(4);
+            int storeHintH = PanelTheme.P(20);
+            _storeHint.SetBounds(x, storeHintTop, w, storeHintH);
+            int storeCardH = PanelTheme.P(76);
+            int storeCardTop = storeHintTop + storeHintH + PanelTheme.P(8);
+            for (int i = 0; i < _storeCards.Count; i++)
+                _storeCards[i].SetBounds(x, storeCardTop + i * (storeCardH + gap), w, storeCardH);
+            int y = _storeCards.Count > 0 ? storeCardTop + _storeCards.Count * (storeCardH + gap) : storeCardTop + PanelTheme.P(4);
+            y += PanelTheme.P(16);
+
+            // ---- 转盘空间拓展 ----
+            int reloadW = PanelTheme.P(112), openW = PanelTheme.P(128);
+            _openButton.SetBounds(x + w - openW, y - PanelTheme.P(6), openW, buttonH);
+            _reloadButton.SetBounds(_openButton.Left - PanelTheme.P(8) - reloadW, y - PanelTheme.P(6), reloadW, buttonH);
+            _expCaption.SetBounds(x, y, Math.Max(PanelTheme.P(120), w - reloadW - openW - PanelTheme.P(24)), captionH);
+            int cardTop = y + captionH + PanelTheme.P(10);
             for (int i = 0; i < _expCards.Count; i++)
                 _expCards[i].SetBounds(x, cardTop + i * (cardH + gap), w, cardH);
             if (_expCards.Count > 0) _expBottom = cardTop + _expCards.Count * (cardH + gap);

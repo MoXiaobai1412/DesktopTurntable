@@ -10,12 +10,20 @@ market = root / "marketplace"
 catalog = json.loads((market / "catalog.json").read_text(encoding="utf-8"))
 assert catalog.get("schema") == 1, "schema must be 1"
 seen = set()
+names = {}
 errors = []
 for item in catalog.get("items", []):
     ident = item.get("id", "")
     if not ident or ident in seen:
         errors.append(f"duplicate or empty id: {ident!r}")
     seen.add(ident)
+    name_key = str(item.get("name", "")).strip().casefold()
+    if not name_key:
+        errors.append(f"{ident}: empty name")
+    elif name_key in names:
+        errors.append(f"{ident}: duplicate display name {item.get('name')!r} (already used by {names[name_key]})")
+    else:
+        names[name_key] = ident
     target = market / str(item.get("path", ""))
     if not target.is_file():
         errors.append(f"{ident}: missing {target}")

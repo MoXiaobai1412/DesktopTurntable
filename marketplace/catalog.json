@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "name": "DesktopTurntable 示例特效商店",
+  "name": "DesktopTurntable 官方插件商店",
   "items": [
     {
       "id": "example-fireflies",
@@ -25,7 +25,7 @@
       "size": 5632
     },
     {
-      "id": "example-ocean-tides",
+      "id": "example-tides",
       "kind": "effect",
       "name": "深海潮汐",
       "version": "1.1.0",
@@ -39,12 +39,56 @@
       "id": "example-orrery",
       "kind": "effect",
       "name": "太阳系仪",
-      "version": "1.0.0",
-      "description": "全新太阳系轨道特效：发光的太阳、五颗彩色行星、刻度星盘和扫掠轨迹。",
+      "version": "1.1.0",
+      "description": "太阳系仪：脉动日冕的太阳、八大行星沿倾斜轨道公转、土星环、小行星带与地球的月亮，背景是闪烁的星空。",
       "file": "OrreryEffect.dll",
       "path": "effects/OrreryEffect.dll",
-      "sha256": "47c15929dcd7954af74fca1b7ff730034e86dcd6ae6715f545ba22a7e4d3036d",
-      "size": 7680
+      "sha256": "aa5ea3732c6ec7c2dd14df99d632f6f7870d17b437526d7d05fef3f7f21a94b2",
+      "size": 11264
+    },
+    {
+      "id": "chrome-tabs-bookmarks",
+      "kind": "expansion",
+      "name": "Chrome · 标签页与收藏夹",
+      "version": "1.0.0",
+      "description": "转盘空间里直接列出 Chrome 已打开的标签页与收藏夹，支持多层书签目录，点选即切换或打开。",
+      "file": "ChromeExpansion.dll",
+      "path": "expansions/ChromeExpansion.dll",
+      "sha256": "ac318fdff33a5d76ff77c53ec4a9a5cd48f43798300ddbf9e88bba762fdb8482",
+      "size": 18432
+    },
+    {
+      "id": "edge-tabs-bookmarks",
+      "kind": "expansion",
+      "name": "Edge · 标签页与收藏夹",
+      "version": "1.0.0",
+      "description": "转盘空间里直接列出 Edge 已打开的标签页与收藏夹，支持多层书签目录，点选即切换或打开。",
+      "file": "EdgeExpansion.dll",
+      "path": "expansions/EdgeExpansion.dll",
+      "sha256": "db627f31c50cb30aaeacf41bec5570eea8b85079b8893b9ff42363fac12a799b",
+      "size": 18432
+    },
+    {
+      "id": "explorer-folders",
+      "kind": "expansion",
+      "name": "资源管理器 · 所有文件夹窗口",
+      "version": "1.0.0",
+      "description": "把资源管理器中所有已打开的文件夹窗口收进转盘空间，选择即可切换到对应窗口或继续展开子文件夹。",
+      "file": "ExplorerFoldersExpansion.dll",
+      "path": "expansions/ExplorerFoldersExpansion.dll",
+      "sha256": "a0f7187f945e5be22fdb3d6f5f71055737e0e5cb863c838a06a77fcbb5f197c9",
+      "size": 8704
+    },
+    {
+      "id": "qqmusic-control",
+      "kind": "expansion",
+      "name": "QQ音乐 · 播放控制",
+      "version": "1.0.0",
+      "description": "在 QQ 音乐窗口上长按转盘即可展开播放控制面板：播放/暂停、上一首、下一首、桌面歌词开关。",
+      "file": "QqMusicExpansion.dll",
+      "path": "expansions/QqMusicExpansion.dll",
+      "sha256": "76cc2c3fcd7ae75b7a12b99f773555b0269af2ad9763e8ae8d46f00f81340b8b",
+      "size": 14336
     }
   ]
 }

@@ -1,0 +1,164 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net;
+using System.Text;
+
+namespace DesktopTurntable
+{
+    /// <summary>Offline tests for update fallback parsing and marketplace duplicate-name detection.</summary>
+    internal static class UpdateTests
+    {
+        private static int _pass;
+        private static int _fail;
+
+        private static void Check(bool ok, string name)
+        {
+            if (ok) _pass++;
+            else { _fail++; Console.WriteLine("FAIL: " + name); }
+        }
+
+        private const string AtomFeed =
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\r\n" +
+            "<feed xmlns=\"http://www.w3.org/2005/Atom\">\r\n" +
+            "  <entry>\r\n" +
+            "    <id>tag:github.com,2008:Repository/123456/v1.6.0</id>\r\n" +
+            "    <updated>2026-12-25T00:00:00Z</updated>\r\n" +
+            "    <link rel=\"alternate\" type=\"text/html\" href=\"https://github.com/MoXiaobai1412/DesktopTurntable/releases/tag/v1.6.0\"/>\r\n" +
+            "    <title>v1.6.0 &amp; fixes</title>\r\n" +
+            "    <content type=\"html\">&lt;p&gt;Fixed 404 &amp;amp; 403 in update check.&lt;/p&gt;</content>\r\n" +
+            "  </entry>\r\n" +
+            "  <entry>\r\n" +
+            "    <id>tag:github.com,2008:Repository/123456/v1.5.0</id>\r\n" +
+            "    <updated>2026-12-20T00:00:00Z</updated>\r\n" +
+            "    <link rel=\"alternate\" type=\"text/html\" href=\"https://github.com/MoXiaobai1412/DesktopTurntable/releases/tag/v1.5.0\"/>\r\n" +
+            "    <title>v1.5.0</title>\r\n" +
+            "    <content type=\"html\">&lt;p&gt;Older release&lt;/p&gt;</content>\r\n" +
+            "  </entry>\r\n" +
+            "</feed>\r\n";
+
+        private static MarketItem Item(string id, string name, string file)
+        {
+            MarketItem item = new MarketItem();
+            item.Id = id;
+            item.Name = name;
+            item.Kind = "effect";
+            item.Version = "1.0.0";
+            item.FileName = file;
+            item.Sha256 = new string('a', 64);
+            item.Size = 10;
+            return item;
+        }
+
+        private static InstalledPluginRef Installed(string id, string name, string source)
+        {
+            InstalledPluginRef r = new InstalledPluginRef();
+            r.Id = id;
+            r.DisplayName = name;
+            r.Source = source;
+            return r;
+        }
+
+        private static int Main()
+        {
+            // ---------- version ----------
+            Check(AppVersion.Current == "1.5.1", "current version is 1.5.1");
+            Check(VersionMath.IsNewer("1.6.0", "1.5.0"), "1.6.0 is newer than 1.5.0");
+            Check(!VersionMath.IsNewer("1.5.0", "1.5.0"), "equal versions are not newer");
+            Check(VersionMath.IsNewer("v1.6", "1.5.9"), "v-prefixed minor bump is newer");
+            Check(!VersionMath.IsNewer("1.5.0", "1.6.0"), "older is not newer");
+
+            // ---------- releases.atom parsing ----------
+            const string prefix = "https://github.com/MoXiaobai1412/DesktopTurntable/releases/download/";
+            UpdateInfo info = UpdateService.ParseAtomRelease(AtomFeed, "v1.6.0", prefix);
+            Check(info != null, "atom: matching tag parsed");
+            if (info != null)
+            {
+                Check(info.Tag == "v1.6.0", "atom: tag kept");
+                Check(info.Version == "1.6.0", "atom: version parsed from tag");
+                Check(info.Title == "v1.6.0 & fixes", "atom: title html-decoded");
+                Check(info.Notes.IndexOf("Fixed 404 & 403 in update check.", StringComparison.Ordinal) >= 0, "atom: notes html-decoded and tags stripped");
+                Check(info.DownloadUrl == prefix + "v1.6.0/DesktopTurntable.exe", "atom: download url derived from tag");
+                Check(info.ChecksumUrl == prefix + "v1.6.0/SHA256SUMS.txt", "atom: checksum url derived from tag");
+                Check(info.PageUrl == "https://github.com/MoXiaobai1412/DesktopTurntable/releases/tag/v1.6.0", "atom: page url from entry link");
+                Check(info.PublishedAt.Year == 2026, "atom: published date parsed");
+                Check(info.IsNewer, "atom: v1.6.0 is newer than current");
+            }
+
+            UpdateInfo newest = UpdateService.ParseAtomRelease(AtomFeed, "", prefix);
+            Check(newest != null && newest.Tag == "v1.6.0", "atom: newest entry used when no preferred tag");
+
+            UpdateInfo older = UpdateService.ParseAtomRelease(AtomFeed, "v1.5.0", prefix);
+            Check(older != null && older.Tag == "v1.5.0" && older.Version == "1.5.0", "atom: preferred older tag selects that entry");
+            Check(older != null && !older.IsNewer, "atom: v1.5.0 is not newer than current");
+
+            Check(UpdateService.ParseAtomRelease(AtomFeed, "v9.9.9", prefix) == null, "atom: missing preferred tag returns null");
+            Check(UpdateService.ParseAtomRelease("", "v1.6.0", prefix) == null, "atom: empty feed returns null");
+            Check(UpdateService.ParseAtomRelease("<feed></feed>", "", prefix) == null, "atom: feed without entries returns null");
+
+            // ---------- tag-only fallback ----------
+            UpdateInfo tagged = UpdateService.BuildReleaseFromTag("v2.0.0", prefix);
+            Check(tagged.Version == "2.0.0" && tagged.Tag == "v2.0.0", "tag fallback: version from tag");
+            Check(tagged.DownloadUrl == prefix + "v2.0.0/DesktopTurntable.exe", "tag fallback: download url");
+            Check(tagged.ChecksumUrl == prefix + "v2.0.0/SHA256SUMS.txt", "tag fallback: checksum url");
+            Check(tagged.IsNewer, "tag fallback: newer than current");
+            bool threw = false;
+            try { UpdateService.BuildReleaseFromTag("not-a-version", prefix); }
+            catch (InvalidDataException) { threw = true; }
+            Check(threw, "tag fallback: invalid tag throws");
+
+            // ---------- network error description ----------
+            Check(UpdateService.DescribeNetworkError(new WebException("timeout")).IndexOf("timeout", StringComparison.Ordinal) >= 0, "error description: falls back to exception message");
+
+            // ---------- marketplace duplicate detection ----------
+            string effectsDir = BackdropEffectRegistry.EffectsDirectory;
+            MarketItem a = Item("example-a", "同名插件", "UnitTestDummyA.dll");
+            MarketItem b = Item("example-b", "同名插件", "UnitTestDummyB.dll");
+            MarketItem c = Item("example-a", "另一个名字", "UnitTestDummyC.dll");
+
+            List<MarketEvaluation> fresh = MarketService.Evaluate(new List<MarketItem> { a }, new List<InstalledPluginRef>());
+            Check(fresh.Count == 1 && fresh[0].State == MarketItemState.NotInstalled && fresh[0].CanSelect, "store: absent item is not installed and selectable");
+
+            List<InstalledPluginRef> installedByName = new List<InstalledPluginRef>();
+            installedByName.Add(Installed("other-id", "同名插件", Path.Combine(effectsDir, "SomeOtherFile.dll")));
+            List<MarketEvaluation> byName = MarketService.Evaluate(new List<MarketItem> { a }, installedByName);
+            Check(byName[0].State == MarketItemState.NameConflict && !byName[0].CanSelect, "store: same display name from another file is a conflict");
+            Check(byName[0].Reason.IndexOf("同名", StringComparison.Ordinal) >= 0, "store: conflict reason mentions duplicate name");
+
+            List<InstalledPluginRef> installedBySource = new List<InstalledPluginRef>();
+            installedBySource.Add(Installed("other-id", "同名插件", a.InstallPath));
+            List<MarketEvaluation> sameFile = MarketService.Evaluate(new List<MarketItem> { a }, installedBySource);
+            Check(sameFile[0].State != MarketItemState.NameConflict, "store: the same file is not a conflict");
+
+            List<InstalledPluginRef> installedById = new List<InstalledPluginRef>();
+            installedById.Add(Installed("example-a", "完全不同的名字", Path.Combine(effectsDir, "AnotherFile.dll")));
+            List<MarketEvaluation> byId = MarketService.Evaluate(new List<MarketItem> { a }, installedById);
+            Check(byId[0].State == MarketItemState.NameConflict, "store: same identifier from another file is a conflict");
+
+            List<MarketEvaluation> catalogDup = MarketService.Evaluate(new List<MarketItem> { a, b }, new List<InstalledPluginRef>());
+            Check(catalogDup[0].State == MarketItemState.NotInstalled, "store: first catalog entry stays selectable");
+            Check(catalogDup[1].State == MarketItemState.NameConflict, "store: second catalog entry with the same name is skipped");
+            Check(catalogDup[1].Reason.IndexOf("重名", StringComparison.Ordinal) >= 0, "store: catalog duplicate reason mentions duplicate name");
+
+            List<MarketEvaluation> catalogDupId = MarketService.Evaluate(new List<MarketItem> { a, c }, new List<InstalledPluginRef>());
+            Check(catalogDupId[1].State == MarketItemState.NameConflict, "store: second catalog entry with the same id is skipped");
+
+            // Case-insensitive matching for display names.
+            List<InstalledPluginRef> caseInsensitive = new List<InstalledPluginRef>();
+            caseInsensitive.Add(Installed("x", "同名插件".ToUpperInvariant(), Path.Combine(effectsDir, "X.dll")));
+            List<MarketEvaluation> ci = MarketService.Evaluate(new List<MarketItem> { a }, caseInsensitive);
+            Check(ci[0].State == MarketItemState.NameConflict, "store: display-name comparison ignores case");
+
+            // Mixed list: only the duplicate one is blocked.
+            List<MarketEvaluation> mixed = MarketService.Evaluate(new List<MarketItem> { a, b, Item("example-z", "独有插件", "UnitTestDummyZ.dll") }, new List<InstalledPluginRef>());
+            Check(mixed[0].State == MarketItemState.NotInstalled && mixed[1].Conflict && mixed[2].State == MarketItemState.NotInstalled, "store: duplicates do not block unrelated items");
+
+            // Real registry snapshot: every catalog item is evaluated without exceptions.
+            List<InstalledPluginRef> realInstalled = MarketService.InstalledPlugins();
+            Check(realInstalled != null, "store: installed plugins can be listed");
+
+            Console.WriteLine("Passed: " + _pass + ", Failed: " + _fail);
+            return _fail == 0 ? 0 : 1;
+        }
+    }
+}

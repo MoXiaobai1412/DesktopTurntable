@@ -4,7 +4,7 @@
 
 > 适用版本：桌面转盘 **1.5 及以上**，.NET Framework 4.8（Windows 10/11 自带，不需要安装 .NET SDK 或 Visual Studio）。
 >
-> 📚 这是特效插件的完整制作指南。只想安装现成特效：打开控制面板 →「更新与下载」→「GitHub 插件与特效商店」，勾选「仲夏流萤」「星云幻境」「深海潮汐」「太阳系仪」即可；想自己写：从[第 1 节](#1-原理特效插件是什么)读起，复制[最小模板](#41-最小可运行模板)就能编译出第一个 DLL。
+> 📚 这是特效插件的完整制作指南。只想安装现成特效：打开控制面板 →「插件管理」→ 顶部插件商店，勾选「仲夏流萤」「星云幻境」「深海潮汐」「太阳系仪」即可；想自己写：从[第 1 节](#1-原理特效插件是什么)读起，复制[最小模板](#41-最小可运行模板)就能编译出第一个 DLL。
 
 ## 0. 先看效果和源码
 
@@ -13,7 +13,7 @@
 | `NebulaDriftEffect.cs` | `example-nebula` | 星云幻境 | 深紫夜色中缓慢漂移的紫 / 玫红 / 蓝 / 暖色星云，细碎星尘呼吸闪烁 |
 | `FirefliesEffect.cs` | `example-fireflies` | 仲夏流萤 | 深绿夏夜，34 只暖绿与青金色流萤起伏飘动，远处芦苇剪影与花粉微光 |
 | `OceanTidesEffect.cs` | `example-tides` | 深海潮汐 | 月下海面，四层前后起伏的蓝紫潮浪、碎月光、波峰亮线与上升气泡 |
-| `OrreryEffect.cs` | `example-orrery` | 太阳系仪 | 精细刻度星盘缓慢旋转，三层扫掠校准弧与五颗带发光尾迹的渐变行星 |
+| `OrreryEffect.cs` | `example-orrery` | 太阳系仪 | 脉动日冕的太阳、八大行星沿倾斜轨道公转、土星环、小行星带、地球的月亮与闪烁星空，带发光尾迹与渐隐轨道 |
 
 ![四种示例特效的静态合并预览](screenshots/example-effects.png)
 
@@ -24,7 +24,7 @@
 | `NebulaDriftEffect.cs` | 多色 `PathGradientBrush` 星云漂移与呼吸，170 颗细星闪烁 |
 | `FirefliesEffect.cs` | 确定性分布的 34 只带多层暖光晕的流萤，静态层含芦苇剪影 |
 | `OceanTidesEffect.cs` | 四层 `GraphicsPath` 渐变海浪、月光碎线与气泡 |
-| `OrreryEffect.cs` | 旋转刻度星盘、扫掠校准弧、五颗行星与尾迹 |
+| `OrreryEffect.cs` | 太阳与八大行星、倾斜轨道、土星环、小行星带、月亮与闪烁星空 |
 | `build.ps1` | 一条命令编译全部示例并安装到当前用户的特效目录 |
 
 ---
@@ -330,8 +330,8 @@ class EffectPreview
 - [ ] 在 1280×720、1920×1080、2560×1440 与 150% DPI 下分别看过静态帧；测试 `seconds` 很大时无异常。
 - [ ] 关闭再打开转盘、点其他特效再切回，动画能重新运行且无 GDI 句柄持续增长。
 - [ ] 仅引用 `DesktopTurntable.exe` 与 .NET Framework 自带程序集，目标为 .NET Framework 4.8、C# 5 可编译。
-- [ ] 如果上架本仓库的 GitHub 特效目录：把 DLL 与说明/截图放进 `marketplace/effects/`，在 `marketplace/catalog.json` 里登记 `kind: "effect"`、Id、名称、版本、下载文件名、SHA-256 与大小；在控制面板「更新与下载」中可自动拉取或选择下载列表。
-- [ ] 运行仓库根目录的 `python tools/verify_marketplace.py`，确认登记的 DLL 存在、大小和 SHA-256 一致；再提交 PR，等待合并后所有用户就能在「更新与下载 → GitHub 插件与特效商店」看到并安装你的特效。
+- [ ] 如果上架本仓库的 GitHub 特效目录：把 DLL 与说明/截图放进 `marketplace/effects/`，在 `marketplace/catalog.json` 里登记 `kind: "effect"`、Id、名称、版本、下载文件名、SHA-256 与大小；在控制面板「插件管理」页顶部的插件商店中会自动拉取并显示；名称或 Id 不得与已有插件重名。
+- [ ] 运行仓库根目录的 `python tools/verify_marketplace.py`，确认登记的 DLL 存在、大小和 SHA-256 一致；再提交 PR，等待合并后所有用户就能在「插件管理 → 插件商店」看到并安装你的特效。
 
 安装给普通用户时，把 DLL 放进 `%LOCALAPPDATA%\DesktopTurntable\effects` 后点「重新加载特效」。卸载时在「插件管理」删除该 DLL（被占用时会在下次启动删除），或退出程序后手动删文件。停用不会删除文件，只是不显示该 DLL 里的特效。
 
@@ -372,4 +372,4 @@ class EffectPreview
 依次确认：目标框架 `.NET Framework 4.8`、编译参数 `/target:library`、引用的是仓库的 `dist\DesktopTurntable.exe` 和 `System.Drawing.dll`、类为 `public` 且有无参构造、`Id` 未被占用、DLL 所在目录确实是 `%LOCALAPPDATA%\DesktopTurntable\effects`。然后看 `log.txt` 的 `Load effect plugin failed` 记录。
 
 **Q：怎么进 GitHub 商店？**
-参照 `docs\marketplace.md` 准备 `marketplace/effects/<Name>.dll` 并在 `marketplace/catalog.json` 增加条目，运行 `python tools/verify_marketplace.py`，提交 PR。合并后用户下次打开「更新与下载」即可看到；每个 DLL 的 SHA-256 和文件大小都会校验。
+参照 `docs\marketplace.md` 准备 `marketplace/effects/<Name>.dll` 并在 `marketplace/catalog.json` 增加条目，运行 `python tools/verify_marketplace.py`，提交 PR。合并后用户下次打开「插件管理」的插件商店即可看到；每个 DLL 的 SHA-256 和文件大小都会校验。

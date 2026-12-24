@@ -16,7 +16,7 @@ namespace DesktopTurntable
     /// <summary>Version of the desktop application itself (plugins and effects have their own versions).</summary>
     internal static class AppVersion
     {
-        public const string Current = "1.5.0";
+        public const string Current = "1.5.1";
         public static readonly string GitHubOwner = "MoXiaobai1412";
         public static readonly string GitHubRepo = "DesktopTurntable";
         public static string ReleasesPage { get { return "https://github.com/" + GitHubOwner + "/" + GitHubRepo + "/releases"; } }
@@ -80,11 +80,43 @@ namespace DesktopTurntable
         }
     }
 
+    internal enum MarketItemState
+    {
+        NotInstalled = 0,
+        Installed = 1,
+        UpdateAvailable = 2,
+        NameConflict = 3
+    }
+
+    /// <summary>A plugin that is currently discovered on this machine (used for duplicate-name detection).</summary>
+    internal sealed class InstalledPluginRef
+    {
+        public string Id = "";
+        public string DisplayName = "";
+        public string Source = "";
+    }
+
+    /// <summary>Evaluation of one marketplace item against the locally installed plugins.</summary>
+    internal sealed class MarketEvaluation
+    {
+        public MarketItem Item;
+        public MarketItemState State = MarketItemState.NotInstalled;
+        public string ExistingSource = "";
+        public string Reason = "";
+
+        public bool Installed { get { return State == MarketItemState.Installed || State == MarketItemState.UpdateAvailable; } }
+        public bool UpdateAvailable { get { return State == MarketItemState.UpdateAvailable; } }
+        public bool Conflict { get { return State == MarketItemState.NameConflict; } }
+        public bool CanSelect { get { return State != MarketItemState.NameConflict; } }
+    }
+
     internal static class UpdateService
     {
         public static string ReleaseApiUrl = "https://api.github.com/repos/" + AppVersion.GitHubOwner + "/" + AppVersion.GitHubRepo + "/releases/latest";
         public static string GitHubReleasesBase = "https://github.com/" + AppVersion.GitHubOwner + "/" + AppVersion.GitHubRepo + "/releases/download/";
         public static string CatalogUrl = "https://raw.githubusercontent.com/" + AppVersion.GitHubOwner + "/" + AppVersion.GitHubRepo + "/main/marketplace/catalog.json";
+        public static string ReleasesLatestUrl = "https://github.com/" + AppVersion.GitHubOwner + "/" + AppVersion.GitHubRepo + "/releases/latest";
+        public static string ReleasesAtomUrl = "https://github.com/" + AppVersion.GitHubOwner + "/" + AppVersion.GitHubRepo + "/releases.atom";
 
         public static string UpdatesDirectory
         {
@@ -101,9 +133,28 @@ namespace DesktopTurntable
             catch { }
         }
 
+        /// <summary>WebClient with bounded timeouts so a blocked network can never freeze the update check.</summary>
+        private sealed class TimeoutWebClient : WebClient
+        {
+            private readonly int _timeoutMs;
+            public TimeoutWebClient(int timeoutMs) { _timeoutMs = timeoutMs; }
+
+            protected override WebRequest GetWebRequest(Uri address)
+            {
+                WebRequest request = base.GetWebRequest(address);
+                HttpWebRequest http = request as HttpWebRequest;
+                if (http != null && _timeoutMs > 0)
+                {
+                    http.Timeout = _timeoutMs;
+                    http.ReadWriteTimeout = _timeoutMs;
+                }
+                return request;
+            }
+        }
+
         public static string DownloadString(string url)
         {
-            using (WebClient wc = new WebClient())
+            using (TimeoutWebClient wc = new TimeoutWebClient(15000))
             {
                 wc.Encoding = Encoding.UTF8;
                 wc.Headers[HttpRequestHeader.UserAgent] = "DesktopTurntable/" + AppVersion.Current;
@@ -114,7 +165,7 @@ namespace DesktopTurntable
 
         public static void DownloadToFile(string url, string path)
         {
-            using (WebClient wc = new WebClient())
+            using (TimeoutWebClient wc = new TimeoutWebClient(30000))
             {
                 wc.Headers[HttpRequestHeader.UserAgent] = "DesktopTurntable/" + AppVersion.Current;
                 wc.DownloadFile(url, path);
@@ -178,10 +229,213 @@ namespace DesktopTurntable
             return "";
         }
 
+        /// <summary>
+        /// Asks github.com/releases/latest where the newest published release lives. This is a plain web
+        /// redirect and is not subject to the 60 requests/hour unauthenticated GitHub API rate limit.
+        /// Returns "" when the repository has no published release yet.
+        /// </summary>
+        public static string ResolveLatestReleaseTag()
+        {
+            HttpWebRequest request = (HttpWebRequest)WebRequest.Create(ReleasesLatestUrl);
+            request.UserAgent = "DesktopTurntable/" + AppVersion.Current;
+            request.Accept = "text/html,application/xhtml+xml";
+            request.AllowAutoRedirect = true;
+            request.Timeout = 15000;
+            request.ReadWriteTimeout = 15000;
+            request.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
+            using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
+            {
+                Uri finalUri = response.ResponseUri;
+                string path = finalUri == null ? "" : finalUri.AbsolutePath;
+                const string marker = "/releases/tag/";
+                int idx = path.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+                if (idx < 0) return "";
+                return Uri.UnescapeDataString(path.Substring(idx + marker.Length).Trim('/'));
+            }
+        }
+
+        private static string AtomEntryTag(string entry, string link)
+        {
+            string tag = "";
+            if (!string.IsNullOrEmpty(link))
+            {
+                int idx = link.IndexOf("/releases/tag/", StringComparison.OrdinalIgnoreCase);
+                if (idx >= 0) tag = Uri.UnescapeDataString(link.Substring(idx + "/releases/tag/".Length).Trim('/'));
+            }
+            if (tag.Length == 0)
+            {
+                Match idMatch = Regex.Match(entry, @"<id>\s*([^<]+?)\s*</id>", RegexOptions.IgnoreCase);
+                if (idMatch.Success)
+                {
+                    string id = idMatch.Groups[1].Value;
+                    int idx = id.LastIndexOf("/releases/tag/", StringComparison.OrdinalIgnoreCase);
+                    if (idx >= 0) tag = Uri.UnescapeDataString(id.Substring(idx + "/releases/tag/".Length).Trim('/'));
+                }
+            }
+            return tag;
+        }
+
+        /// <summary>
+        /// Parses the public releases.atom feed (not rate limited like the REST API) into an UpdateInfo.
+        /// When preferredTag is given, only the entry for that tag is used; otherwise the newest entry is used.
+        /// Returns null when no usable entry exists. Exposed for offline tests.
+        /// </summary>
+        public static UpdateInfo ParseAtomRelease(string atom, string preferredTag, string expectedDownloadUrlPrefix)
+        {
+            if (string.IsNullOrEmpty(atom)) return null;
+            MatchCollection entries = Regex.Matches(atom, @"<entry\b[\s\S]*?</entry>", RegexOptions.IgnoreCase);
+            if (entries.Count == 0) return null;
+            string wanted = (preferredTag ?? "").Trim().Trim('/');
+            string entry = null;
+            string tag = "";
+            for (int i = 0; i < entries.Count; i++)
+            {
+                string candidate = entries[i].Value;
+                string link = Regex.Match(candidate, @"<link\b[^>]*href=""([^""]+)""", RegexOptions.IgnoreCase).Groups[1].Value;
+                link = WebUtility.HtmlDecode(link);
+                string candidateTag = AtomEntryTag(candidate, link);
+                if (wanted.Length > 0)
+                {
+                    if (string.Equals(candidateTag, wanted, StringComparison.OrdinalIgnoreCase))
+                    {
+                        entry = candidate;
+                        tag = candidateTag;
+                        break;
+                    }
+                }
+                else if (i == 0)
+                {
+                    entry = candidate;
+                    tag = candidateTag;
+                    break;
+                }
+            }
+            if (entry == null) return null;
+            Version parsed;
+            if (!VersionMath.TryParse(tag, out parsed)) return null;
+
+            string title = Regex.Match(entry, @"<title\b[^>]*>([\s\S]*?)</title>", RegexOptions.IgnoreCase).Groups[1].Value;
+            title = WebUtility.HtmlDecode(title).Trim();
+            string content = Regex.Match(entry, @"<content\b[^>]*>([\s\S]*?)</content>", RegexOptions.IgnoreCase).Groups[1].Value;
+            string notes = WebUtility.HtmlDecode(content);
+            notes = Regex.Replace(notes, @"<[^>]+>", " ");
+            notes = WebUtility.HtmlDecode(notes);
+            notes = Regex.Replace(notes, @"\s+", " ").Trim();
+            string updated = Regex.Match(entry, @"<updated>\s*([^<]+?)\s*</updated>", RegexOptions.IgnoreCase).Groups[1].Value;
+            string linkHref = WebUtility.HtmlDecode(Regex.Match(entry, @"<link\b[^>]*href=""([^""]+)""", RegexOptions.IgnoreCase).Groups[1].Value);
+
+            UpdateInfo info = new UpdateInfo();
+            info.Tag = tag;
+            info.Version = parsed.ToString();
+            info.Title = title.Length > 0 ? title : "v" + parsed;
+            info.Notes = notes.Length > 4000 ? notes.Substring(0, 4000) : notes;
+            info.PageUrl = linkHref.Length > 0 ? linkHref : AppVersion.ReleasesPage + "/tag/" + Uri.EscapeDataString(tag);
+            DateTime dt;
+            if (!string.IsNullOrEmpty(updated) && DateTime.TryParse(updated, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out dt)) info.PublishedAt = dt;
+            string prefix = (expectedDownloadUrlPrefix ?? "").TrimEnd('/');
+            info.DownloadUrl = prefix + "/" + Uri.EscapeDataString(tag) + "/DesktopTurntable.exe";
+            info.ChecksumUrl = prefix + "/" + Uri.EscapeDataString(tag) + "/SHA256SUMS.txt";
+            return info;
+        }
+
+        /// <summary>Minimal UpdateInfo derived from a tag alone (used when only the latest-release redirect is reachable).</summary>
+        public static UpdateInfo BuildReleaseFromTag(string tag, string expectedDownloadUrlPrefix)
+        {
+            UpdateInfo info = new UpdateInfo();
+            info.Tag = (tag ?? "").Trim();
+            Version parsed;
+            if (!VersionMath.TryParse(info.Tag, out parsed)) throw new InvalidDataException("发行版本号无法识别：" + info.Tag);
+            info.Version = parsed.ToString();
+            info.Title = "v" + parsed;
+            info.Notes = "";
+            info.PageUrl = AppVersion.ReleasesPage + "/tag/" + Uri.EscapeDataString(info.Tag);
+            string prefix = (expectedDownloadUrlPrefix ?? "").TrimEnd('/');
+            info.DownloadUrl = prefix + "/" + Uri.EscapeDataString(info.Tag) + "/DesktopTurntable.exe";
+            info.ChecksumUrl = prefix + "/" + Uri.EscapeDataString(info.Tag) + "/SHA256SUMS.txt";
+            return info;
+        }
+
+        /// <summary>Turns GitHub HTTP failures into short Chinese explanations for the update page.</summary>
+        public static string DescribeNetworkError(Exception ex)
+        {
+            if (ex == null) return "未知错误";
+            WebException we = ex as WebException;
+            if (we != null && we.Response != null)
+            {
+                HttpWebResponse response = we.Response as HttpWebResponse;
+                if (response != null)
+                {
+                    if (response.StatusCode == HttpStatusCode.Forbidden) return "GitHub 返回 403（访问受限或触发限流）";
+                    if (response.StatusCode == HttpStatusCode.NotFound) return "GitHub 返回 404（尚未发布正式版本或资源不存在）";
+                    return "GitHub 返回 HTTP " + (int)response.StatusCode + "（" + response.StatusDescription + "）";
+                }
+            }
+            return ex.Message;
+        }
+
+        private static void DisposeResponse(Exception ex)
+        {
+            WebException we = ex as WebException;
+            if (we != null && we.Response != null)
+            {
+                try { we.Response.Close(); } catch { }
+            }
+        }
+
+        /// <summary>
+        /// Reads the newest release without the GitHub REST API: releases/latest (redirect) and releases.atom.
+        /// Returns null when both channels work but the repository has not published any release yet.
+        /// </summary>
+        public static UpdateInfo CheckForUpdateFallback()
+        {
+            string tag = "";
+            Exception tagError = null;
+            try { tag = ResolveLatestReleaseTag(); }
+            catch (Exception ex) { tagError = ex; AppLog.Debug("Resolve latest release tag failed: " + ex.Message); DisposeResponse(ex); }
+
+            string atom = null;
+            Exception atomError = null;
+            try { atom = DownloadString(ReleasesAtomUrl); }
+            catch (Exception ex) { atomError = ex; AppLog.Debug("Read releases.atom failed: " + ex.Message); DisposeResponse(ex); }
+
+            if (!string.IsNullOrEmpty(atom))
+            {
+                UpdateInfo parsed = ParseAtomRelease(atom, tag, GitHubReleasesBase);
+                if (parsed != null) return parsed;
+            }
+            if (!string.IsNullOrEmpty(tag)) return BuildReleaseFromTag(tag, GitHubReleasesBase);
+            if (atomError != null && tagError != null)
+                throw new InvalidOperationException(DescribeNetworkError(atomError), atomError);
+            return null;
+        }
+
         public static UpdateInfo CheckForUpdate()
         {
-            UpdateInfo info = ParseRelease(DownloadString(ReleaseApiUrl), GitHubReleasesBase);
-            if (info.IsNewer && !string.IsNullOrEmpty(info.ChecksumUrl))
+            UpdateInfo info = null;
+            Exception apiError = null;
+            try { info = ParseRelease(DownloadString(ReleaseApiUrl), GitHubReleasesBase); }
+            catch (Exception ex)
+            {
+                apiError = ex;
+                AppLog.Debug("GitHub API update check failed, trying fallback channels: " + ex.Message);
+                DisposeResponse(ex);
+            }
+            if (info == null)
+            {
+                Exception fallbackError = null;
+                try { info = CheckForUpdateFallback(); }
+                catch (Exception ex)
+                {
+                    fallbackError = ex;
+                    AppLog.Debug("GitHub fallback update check failed: " + ex.Message);
+                    DisposeResponse(ex);
+                }
+                if (info == null && fallbackError != null)
+                {
+                    throw new InvalidOperationException(DescribeNetworkError(apiError) + "；备用通道也失败：" + DescribeNetworkError(fallbackError), fallbackError);
+                }
+            }
+            if (info != null && info.IsNewer && !string.IsNullOrEmpty(info.ChecksumUrl))
             {
                 try
                 {
@@ -345,12 +599,166 @@ namespace DesktopTurntable
             catch { return false; }
         }
 
+        /// <summary>
+        /// Lists the non-built-in plugins currently discovered on this machine. Used to detect
+        /// duplicate names/identifiers before downloading anything from the store.
+        /// </summary>
+        public static List<InstalledPluginRef> InstalledPlugins()
+        {
+            List<InstalledPluginRef> list = new List<InstalledPluginRef>();
+            try
+            {
+                List<WheelExpansionEntry> expansions = WheelExpansionRegistry.All();
+                for (int i = 0; i < expansions.Count; i++)
+                {
+                    WheelExpansionEntry e = expansions[i];
+                    if (e == null || e.BuiltIn) continue;
+                    InstalledPluginRef r = new InstalledPluginRef();
+                    r.Id = e.Id ?? "";
+                    r.DisplayName = string.IsNullOrEmpty(e.DisplayName) ? r.Id : e.DisplayName;
+                    r.Source = e.Source ?? "";
+                    list.Add(r);
+                }
+            }
+            catch (Exception ex) { AppLog.Debug("Read expansion registry for marketplace failed: " + ex.Message); }
+            try
+            {
+                List<BackdropEffectEntry> effects = BackdropEffectRegistry.All();
+                for (int i = 0; i < effects.Count; i++)
+                {
+                    BackdropEffectEntry e = effects[i];
+                    if (e == null || e.BuiltIn) continue;
+                    InstalledPluginRef r = new InstalledPluginRef();
+                    r.Id = e.Id ?? "";
+                    r.DisplayName = string.IsNullOrEmpty(e.DisplayName) ? r.Id : e.DisplayName;
+                    r.Source = e.Source ?? "";
+                    list.Add(r);
+                }
+            }
+            catch (Exception ex) { AppLog.Debug("Read effect registry for marketplace failed: " + ex.Message); }
+            return list;
+        }
+
+        private static string NormalizeName(string name)
+        {
+            return (name ?? "").Trim();
+        }
+
+        /// <summary>True when source is the item's own installed file (or a side-by-side copy created when the DLL was locked).</summary>
+        private static bool IsSameStoreFile(string source, MarketItem item)
+        {
+            if (string.IsNullOrEmpty(source)) return false;
+            try
+            {
+                string fullSource = Path.GetFullPath(source);
+                string fullInstall = Path.GetFullPath(item.InstallPath);
+                if (string.Equals(fullSource, fullInstall, StringComparison.OrdinalIgnoreCase)) return true;
+                string dir = Path.GetDirectoryName(fullInstall);
+                if (!string.Equals(Path.GetDirectoryName(fullSource), dir, StringComparison.OrdinalIgnoreCase)) return false;
+                string stem = Path.GetFileNameWithoutExtension(item.FileName);
+                string sourceStem = Path.GetFileNameWithoutExtension(fullSource);
+                return sourceStem.StartsWith(stem + "-", StringComparison.OrdinalIgnoreCase);
+            }
+            catch { return false; }
+        }
+
+        /// <summary>
+        /// Evaluates marketplace items against the installed plugins and against each other.
+        /// An item is a NameConflict (and must never be downloaded) when another plugin with the same
+        /// display name or identifier is already installed from a different file, or when an earlier
+        /// catalog entry already uses the same name/identifier.
+        /// </summary>
+        public static List<MarketEvaluation> Evaluate(List<MarketItem> items, List<InstalledPluginRef> installed)
+        {
+            List<MarketEvaluation> result = new List<MarketEvaluation>();
+            if (items == null) return result;
+            if (installed == null) installed = new List<InstalledPluginRef>();
+            HashSet<string> seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            HashSet<string> seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < items.Count; i++)
+            {
+                MarketItem item = items[i];
+                MarketEvaluation ev = new MarketEvaluation();
+                ev.Item = item;
+                string name = NormalizeName(item.Name);
+                string id = (item.Id ?? "").Trim();
+                string nameKey = name.Length > 0 ? name : id;
+                string idKey = id.Length > 0 ? id : name;
+
+                if (seenNames.Contains(nameKey) || seenIds.Contains(idKey))
+                {
+                    ev.State = MarketItemState.NameConflict;
+                    ev.Reason = "商店目录中存在重名插件，已跳过下载";
+                    result.Add(ev);
+                    continue;
+                }
+                seenNames.Add(nameKey);
+                seenIds.Add(idKey);
+
+                bool conflict = false;
+                string otherSource = "";
+                for (int k = 0; k < installed.Count; k++)
+                {
+                    InstalledPluginRef r = installed[k];
+                    if (r == null) continue;
+                    string rName = NormalizeName(r.DisplayName);
+                    bool sameName = rName.Length > 0 && string.Equals(rName, nameKey, StringComparison.OrdinalIgnoreCase);
+                    bool sameId = !string.IsNullOrEmpty(r.Id) && string.Equals(r.Id.Trim(), idKey, StringComparison.OrdinalIgnoreCase);
+                    if (!sameName && !sameId) continue;
+                    if (IsSameStoreFile(r.Source, item)) continue;
+                    conflict = true;
+                    otherSource = r.Source ?? "";
+                    break;
+                }
+                if (conflict)
+                {
+                    ev.State = MarketItemState.NameConflict;
+                    ev.ExistingSource = otherSource;
+                    ev.Reason = "本机已有同名插件，已跳过下载";
+                    result.Add(ev);
+                    continue;
+                }
+
+                bool fileInstalled = false;
+                bool differs = false;
+                try
+                {
+                    if (File.Exists(item.InstallPath))
+                    {
+                        fileInstalled = true;
+                        differs = !string.Equals(UpdateService.ComputeSha256(item.InstallPath), item.Sha256, StringComparison.OrdinalIgnoreCase);
+                    }
+                }
+                catch { }
+                if (fileInstalled)
+                {
+                    ev.State = differs ? MarketItemState.UpdateAvailable : MarketItemState.Installed;
+                    ev.ExistingSource = item.InstallPath;
+                }
+                else ev.State = MarketItemState.NotInstalled;
+                result.Add(ev);
+            }
+            return result;
+        }
+
+        /// <summary>True when the item's name or identifier already exists locally from a different file.</summary>
+        public static bool HasConflict(MarketItem item)
+        {
+            if (item == null) return false;
+            List<MarketItem> single = new List<MarketItem>();
+            single.Add(item);
+            List<MarketEvaluation> list = Evaluate(single, InstalledPlugins());
+            return list.Count > 0 && list[0].Conflict;
+        }
+
         /// <summary>Downloads into the matching plugin directory after checking size and SHA-256. Never executes the DLL.</summary>
         public static string Install(MarketItem item)
         {
             string temp = item.InstallPath + ".download";
             try
             {
+                if (HasConflict(item))
+                    return "本机已有同名插件，已跳过下载";
                 Directory.CreateDirectory(Path.GetDirectoryName(item.InstallPath));
                 if (File.Exists(temp)) File.Delete(temp);
                 UpdateService.DownloadToFile(item.Url, temp);
