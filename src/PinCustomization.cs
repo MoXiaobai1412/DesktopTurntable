@@ -427,10 +427,12 @@ namespace DesktopTurntable
         public string SvgPath;
         public bool Removable;
         public int UsedCount;
+        // Set for a desktop customization that is still mapped to a folder or shortcut.
+        public string SourcePath;
     }
 
     /// <summary>Aggregates uploaded library SVGs and the existing desktop-folder custom icons.</summary>
-    public static class IconRepository
+    public static partial class IconRepository
     {
         /// <summary>Official Alibaba vector icon library recommended for finding SVGs.</summary>
         public const string IconfontUrl = "https://www.iconfont.cn/";
@@ -492,6 +494,7 @@ namespace DesktopTurntable
             }
 
             Dictionary<string, string> desktopNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, string> desktopSources = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             string[] desktopDirs = new string[] { Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory) };
             for (int d = 0; d < desktopDirs.Length; d++)
             {
@@ -508,7 +511,11 @@ namespace DesktopTurntable
                             if (svg == null || !File.Exists(svg)) continue;
                             string label = Directory.Exists(entries[i]) ? Path.GetFileName(entries[i].TrimEnd('\\', '/')) : Path.GetFileNameWithoutExtension(entries[i]);
                             string fullSvg = Path.GetFullPath(svg);
-                            if (!desktopNames.ContainsKey(fullSvg)) desktopNames[fullSvg] = label;
+                            if (!desktopNames.ContainsKey(fullSvg))
+                            {
+                                desktopNames[fullSvg] = label;
+                                desktopSources[fullSvg] = entries[i];
+                            }
                         }
                         catch { }
                     }
@@ -531,9 +538,13 @@ namespace DesktopTurntable
                         item.Kind = "desktop";
                         item.Id = id;
                         item.Name = mapped ? label : "桌面自定义图标 " + id.Substring(0, Math.Min(6, id.Length));
-                        item.Subtitle = mapped ? "桌面文件夹 / 快捷方式图标 · 已应用" : "桌面自定义图标 · 原始 SVG";
+                        item.Subtitle = mapped ? "桌面图标 · 已应用 · 可绑定或删除" : "桌面自定义图标 · 原始 SVG · 可绑定或删除";
                         item.SvgPath = files[i];
-                        item.Removable = false;
+                        string source;
+                        if (mapped && desktopSources.TryGetValue(Path.GetFullPath(files[i]), out source)) item.SourcePath = source;
+                        // Desktop SVGs are actionable too: bind imports a reusable library copy;
+                        // delete restores the original desktop icon and removes the customization.
+                        item.Removable = true;
                         items.Add(item);
                     }
                 }
@@ -541,5 +552,46 @@ namespace DesktopTurntable
             catch (Exception ex) { AppLog.Error("List desktop custom icons failed", ex); }
             return items;
         }
+
+        /// <summary>
+        /// Returns the library id that a gallery card can be bound through. Library entries
+        /// already have one; a desktop customization is imported by content so it can be
+        /// reused by a pin without duplicating the upload on every bind.
+        /// </summary>
+        public static string EnsureLibraryIcon(IconRepositoryItem item, out string error)
+        {
+            error = null;
+            if (item == null) { error = "找不到要绑定的图标。"; return null; }
+            if (string.Equals(item.Kind, "library", StringComparison.OrdinalIgnoreCase))
+            {
+                string libraryFile = CustomIconLibrary.FileForId(item.Id);
+                if (libraryFile != null && File.Exists(libraryFile)) return item.Id.ToLowerInvariant();
+                error = "这个 SVG 图标已不存在，请刷新后重试。";
+                return null;
+            }
+            if (!string.Equals(item.Kind, "desktop", StringComparison.OrdinalIgnoreCase))
+            {
+                error = "无法识别这个图标的类型。";
+                return null;
+            }
+            try
+            {
+                if (string.IsNullOrEmpty(item.SvgPath) || !File.Exists(item.SvgPath))
+                {
+                    error = "这个桌面图标对应的 SVG 文件已不存在。";
+                    return null;
+                }
+                string text = File.ReadAllText(item.SvgPath, Encoding.UTF8);
+                string libraryId = CustomIconLibrary.ImportSvg(text, item.Name, out error);
+                if (string.IsNullOrEmpty(libraryId) && string.IsNullOrEmpty(error)) error = "无法保存到 SVG 图标库。";
+                return libraryId;
+            }
+            catch (Exception ex)
+            {
+                error = "读取桌面图标失败：" + ex.Message;
+                return null;
+            }
+        }
+
     }
 }

@@ -506,4 +506,44 @@ namespace DesktopTurntable
             catch { }
         }
     }
+
+    public static partial class IconRepository
+    {
+        /// <summary>
+        /// Deletes one of the per-desktop-icon SVG files. A mapped desktop icon is restored
+        /// (desktop.ini / shortcut icon location and attributes) before its SVG is removed;
+        /// an orphaned SVG is simply removed together with its generated files.
+        /// </summary>
+        public static bool DeleteDesktopIcon(IconRepositoryItem item, out string error)
+        {
+            error = null;
+            if (item == null || !string.Equals(item.Kind, "desktop", StringComparison.OrdinalIgnoreCase))
+            {
+                error = "找不到要删除的桌面图标。";
+                return false;
+            }
+            if (!string.IsNullOrEmpty(item.SourcePath)) return DesktopIconApplier.Restore(item.SourcePath, out error);
+            try
+            {
+                string svg = string.IsNullOrEmpty(item.SvgPath) ? null : Path.GetFullPath(item.SvgPath);
+                string root = Path.GetFullPath(CustomIcons.IconsDirectory).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
+                if (string.IsNullOrEmpty(svg) || !svg.StartsWith(root, StringComparison.OrdinalIgnoreCase) || !svg.EndsWith(".svg", StringComparison.OrdinalIgnoreCase))
+                {
+                    error = "无效的图标文件路径。";
+                    return false;
+                }
+                string ico = Path.ChangeExtension(svg, ".ico");
+                string restore = Path.ChangeExtension(svg, ".restore");
+                if (File.Exists(ico)) File.Delete(ico);
+                if (File.Exists(restore)) File.Delete(restore);
+                if (File.Exists(svg)) File.Delete(svg);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = "删除桌面图标失败：" + ex.Message;
+                return false;
+            }
+        }
+    }
 }

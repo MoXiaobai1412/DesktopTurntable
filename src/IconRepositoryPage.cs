@@ -61,8 +61,8 @@ namespace DesktopTurntable
 
     internal sealed class IconGalleryBoard : Control
     {
-        public event Action<string> RemoveRequested;
-        public event Action<string> BindRequested;
+        public event Action<IconRepositoryItem> RemoveRequested;
+        public event Action<IconRepositoryItem> BindRequested;
         private List<IconRepositoryItem> _items = new List<IconRepositoryItem>();
         private List<Bitmap> _previews = new List<Bitmap>();
         private int _hoverIndex = -1;
@@ -180,7 +180,7 @@ namespace DesktopTurntable
                 float textW = Math.Max(40f, card.Right - reserve - textX);
                 PanelTheme.DrawText(g, item.Name, PanelTheme.GetFont(14f, FontStyle.Bold), PanelTheme.TextPrimary, textX, card.Y + 18f, textW, 22f, StringAlignment.Near, StringAlignment.Center, false, true);
                 PanelTheme.DrawText(g, item.Subtitle, PanelTheme.GetFont(11f), PanelTheme.TextSecondary, textX, card.Y + 44f, textW, 18f, StringAlignment.Near, StringAlignment.Center, false, true);
-                string idText = item.Kind == "library" ? "SVG 图标库 · " + item.Id.Substring(0, Math.Min(10, item.Id.Length)) + "…" : "已应用到桌面";
+                string idText = item.Kind == "library" ? "SVG 图标库 · " + item.Id.Substring(0, Math.Min(10, item.Id.Length)) + "…" : (string.IsNullOrEmpty(item.SourcePath) ? "未关联桌面路径" : "已应用到桌面 · 可还原");
                 PanelTheme.DrawText(g, idText, PanelTheme.GetFont(10.5f), PanelTheme.TextMuted, textX, card.Y + 64f, textW, 16f, StringAlignment.Near, StringAlignment.Center, false, true);
                 if (item.Removable)
                 {
@@ -230,12 +230,12 @@ namespace DesktopTurntable
             int idx = HitIndex(e.X, e.Y);
             if (idx >= 0 && _items[idx].Removable && DeleteRect(idx, PanelTheme.UiScale).Contains(new PointF(e.X / PanelTheme.UiScale, e.Y / PanelTheme.UiScale)))
             {
-                if (RemoveRequested != null) RemoveRequested(_items[idx].Id);
+                if (RemoveRequested != null) RemoveRequested(_items[idx]);
                 return;
             }
             if (idx >= 0 && _items[idx].Removable && BindRect(idx, PanelTheme.UiScale).Contains(new PointF(e.X / PanelTheme.UiScale, e.Y / PanelTheme.UiScale)))
             {
-                if (BindRequested != null) BindRequested(_items[idx].Id);
+                if (BindRequested != null) BindRequested(_items[idx]);
             }
         }
     }
@@ -575,14 +575,10 @@ namespace DesktopTurntable
             }
         }
 
-        private void OnBindRequested(string id)
+        private void OnBindRequested(IconRepositoryItem item)
         {
-            string iconName = "选中的图标";
-            List<IconRepositoryItem> all = IconRepository.ListItems();
-            for (int i = 0; i < all.Count; i++)
-            {
-                if (all[i].Kind == "library" && string.Equals(all[i].Id, id, StringComparison.OrdinalIgnoreCase)) { iconName = all[i].Name; break; }
-            }
+            if (item == null) return;
+            string iconName = string.IsNullOrEmpty(item.Name) ? "选中的图标" : item.Name;
             List<string> pins = SpacePins.Load();
             if (pins.Count == 0)
             {
@@ -596,8 +592,18 @@ namespace DesktopTurntable
                 targetPin = picker.SelectedPin;
             }
             if (string.IsNullOrEmpty(targetPin)) return;
+            // Library cards already carry their content id. A desktop customization is
+            // imported into the reusable library first, then the pin points at that copy.
+            string error;
+            string libraryId = IconRepository.EnsureLibraryIcon(item, out error);
+            if (string.IsNullOrEmpty(libraryId))
+            {
+                if (_notify != null) _notify("绑定失败：" + (error ?? "无法读取这个图标。"), false);
+                RefreshState();
+                return;
+            }
             SpacePinProfile oldProfile = SpacePinStore.Get(targetPin);
-            if (!SpacePinStore.Set(targetPin, oldProfile.DisplayName, id))
+            if (!SpacePinStore.Set(targetPin, oldProfile.DisplayName, libraryId))
             {
                 if (_notify != null) _notify("绑定失败：无法写入 " + SpacePinStore.MetadataFile + "，请检查权限。", false);
                 RefreshState();
@@ -608,14 +614,27 @@ namespace DesktopTurntable
             if (_notify != null) _notify("已将图标「" + iconName + "」绑定到常用项「" + targetName + "」。", true);
         }
 
-        private void OnRemoveRequested(string id)
+        private void OnRemoveRequested(IconRepositoryItem item)
         {
-            string iconName = "这个 SVG 图标";
-            List<IconRepositoryItem> all = IconRepository.ListItems();
-            for (int i = 0; i < all.Count; i++)
+            if (item == null) return;
+            string iconName = "「" + (string.IsNullOrEmpty(item.Name) ? "这个图标" : item.Name) + "」";
+            if (string.Equals(item.Kind, "desktop", StringComparison.OrdinalIgnoreCase))
             {
-                if (all[i].Kind == "library" && string.Equals(all[i].Id, id, StringComparison.OrdinalIgnoreCase)) { iconName = "「" + all[i].Name + "」"; break; }
+                bool mapped = !string.IsNullOrEmpty(item.SourcePath);
+                string desktopMessage = mapped
+                    ? "要删除桌面自定义图标 " + iconName + " 吗？\r\n\r\n对应的桌面文件夹或快捷方式会恢复成原来的系统图标，并移除已保存的 SVG 图标。\r\n如果曾把该图标绑定到常用项，图标库中的副本会保留，绑定不受影响。\r\n\r\n确定删除吗？"
+                    : "要从图标仓库删除桌面自定义图标 " + iconName + " 吗？\r\n\r\n这会移除残留的 SVG 文件。\r\n\r\n确定删除吗？";
+                if (MessageBox.Show(FindForm(), desktopMessage, "删除自定义图标", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+                string removeError;
+                bool removed = IconRepository.DeleteDesktopIcon(item, out removeError);
+                if (PinsChanged != null) PinsChanged(); else RefreshState();
+                string removeResult = removed
+                    ? (mapped ? "已删除桌面自定义图标 " + iconName + "，桌面图标已恢复默认。" : "已删除桌面自定义图标 " + iconName + "。")
+                    : (removeError ?? "删除失败。");
+                if (_notify != null) _notify(removeResult, removed);
+                return;
             }
+            string id = item.Id;
             List<string> usedBy = IconRepository.PinsUsing(id);
             string message;
             if (usedBy.Count > 0)

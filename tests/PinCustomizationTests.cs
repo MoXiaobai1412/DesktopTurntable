@@ -75,9 +75,42 @@ internal static class PinCustomizationTests
             string fakeDesktopFolder = Path.Combine(tempRoot, "桌面文件夹");
             Check(CustomIcons.SaveSvg(fakeDesktopFolder, svg2, out error), "legacy desktop icon SVG can be saved in the same icons root");
             repo = IconRepository.ListItems();
-            bool desktopItem = false;
-            for (int i = 0; i < repo.Count; i++) if (repo[i].Kind == "desktop" && repo[i].SvgPath.EndsWith(".svg", StringComparison.OrdinalIgnoreCase)) desktopItem = true;
-            Check(desktopItem && repo.Count == 2, "repository also lists desktop custom icon SVGs");
+            IconRepositoryItem desktopItem = null;
+            for (int i = 0; i < repo.Count; i++) if (repo[i].Kind == "desktop" && repo[i].SvgPath.EndsWith(".svg", StringComparison.OrdinalIgnoreCase)) desktopItem = repo[i];
+            Check(desktopItem != null && repo.Count == 2, "repository also lists desktop custom icon SVGs");
+            Check(desktopItem != null && desktopItem.Removable, "desktop custom icon card exposes bind and delete actions");
+            string desktopLibraryId = IconRepository.EnsureLibraryIcon(desktopItem, out error);
+            Check(CustomIconLibrary.IsValidId(desktopLibraryId) && File.Exists(CustomIconLibrary.FileForId(desktopLibraryId)) && desktopLibraryId != id1,
+                "binding a desktop custom icon imports a reusable library copy");
+            Check(IconRepository.EnsureLibraryIcon(desktopItem, out error) == desktopLibraryId,
+                "importing the same desktop icon for binding is de-duplicated");
+            Check(SpacePinStore.Set(github, "GitHub 仓库", desktopLibraryId), "imported desktop icon can be bound to a pin");
+            Check(IconRepository.PinsUsing(desktopLibraryId).Contains(github) && SpacePinStore.Get(github).IconId == desktopLibraryId,
+                "reverse lookup finds the pin bound to the imported desktop icon");
+            string desktopSvgPath = Path.GetFullPath(desktopItem.SvgPath);
+            string desktopIcoPath = Path.ChangeExtension(desktopSvgPath, ".ico");
+            string desktopRestorePath = Path.ChangeExtension(desktopSvgPath, ".restore");
+            File.WriteAllText(desktopIcoPath, "ico");
+            File.WriteAllText(desktopRestorePath, "restore");
+            Check(IconRepository.DeleteDesktopIcon(desktopItem, out error) && !File.Exists(desktopSvgPath) && !File.Exists(desktopIcoPath) && !File.Exists(desktopRestorePath),
+                "deleting an orphan desktop icon removes its SVG, ico and restore files");
+            Check(File.Exists(CustomIconLibrary.FileForId(desktopLibraryId)) && SpacePinStore.Get(github).IconId == desktopLibraryId && IconRepository.PinsUsing(desktopLibraryId).Contains(github),
+                "deleting the desktop customization keeps the library copy and pin binding");
+            string mappedFolder = Path.Combine(tempRoot, "映射到桌面的文件夹");
+            Directory.CreateDirectory(mappedFolder);
+            string mappedSvg = CustomIcons.GetSvgFile(mappedFolder);
+            Check(CustomIcons.SaveSvg(mappedFolder, svg1, out error), "mapped desktop icon can be stored for delete test");
+            IconRepositoryItem mappedItem = new IconRepositoryItem();
+            mappedItem.Kind = "desktop";
+            mappedItem.SourcePath = mappedFolder;
+            mappedItem.SvgPath = mappedSvg;
+            mappedItem.Removable = true;
+            Check(IconRepository.DeleteDesktopIcon(mappedItem, out error) && !File.Exists(mappedSvg),
+                "deleting a mapped desktop icon restores its source and removes the SVG");
+            int importedUnbound;
+            Check(CustomIconLibrary.RemoveAndUnbind(desktopLibraryId, out error, out importedUnbound) && importedUnbound == 1 &&
+                SpacePinStore.Get(github).IconId == "" && SpacePinStore.Get(github).DisplayName == "GitHub 仓库" && !File.Exists(CustomIconLibrary.FileForId(desktopLibraryId)),
+                "removing the imported library copy unbinds only its icon and preserves the display name");
             int unbound;
             Check(CustomIconLibrary.RemoveAndUnbind(id1, out error, out unbound) && !File.Exists(CustomIconLibrary.FileForId(id1)) && unbound == 1,
                 "deleting a used library icon also removes the file and unbinds its pin");
