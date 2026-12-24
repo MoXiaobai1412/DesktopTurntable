@@ -164,7 +164,7 @@ namespace DesktopTurntable
 
     internal enum GlyphKind
     {
-        Wheel, Overview, Power, Startup, ShortcutArrow, Backdrop, Sparkle, Folder, Clock, Check, Help
+        Wheel, Overview, Power, Startup, ShortcutArrow, Backdrop, Sparkle, Folder, Clock, Check, Help, Update, Download
     }
 
     internal static class UiGlyphs
@@ -303,6 +303,23 @@ namespace DesktopTurntable
                             g.DrawEllipse(pen, cx - radius, cy - radius, radius * 2f, radius * 2f);
                             PanelTheme.DrawText(g, "?", PanelTheme.GetFont(w * 0.56f, FontStyle.Bold), color,
                                 x, y - h * 0.04f, w, h, StringAlignment.Center, StringAlignment.Center);
+                            break;
+                        }
+                    case GlyphKind.Update:
+                        {
+                            float rad = w * 0.33f;
+                            g.DrawArc(pen, cx - rad, cy - rad, rad * 2f, rad * 2f, -55f, 275f);
+                            PointF tip = new PointF(cx + rad * 0.72f, cy - rad * 0.70f);
+                            g.DrawLine(pen, tip.X, tip.Y, tip.X - w * 0.02f, tip.Y + h * 0.30f);
+                            g.DrawLine(pen, tip.X, tip.Y, tip.X - w * 0.30f, tip.Y + h * 0.07f);
+                            break;
+                        }
+                    case GlyphKind.Download:
+                        {
+                            g.DrawLine(pen, cx, y + h * 0.10f, cx, y + h * 0.64f);
+                            g.DrawLine(pen, cx, y + h * 0.64f, cx - w * 0.20f, y + h * 0.44f);
+                            g.DrawLine(pen, cx, y + h * 0.64f, cx + w * 0.20f, y + h * 0.44f);
+                            g.DrawLine(pen, x + w * 0.14f, y + h * 0.88f, x + w * 0.86f, y + h * 0.88f);
                             break;
                         }
                 }
@@ -826,7 +843,7 @@ namespace DesktopTurntable
             PanelTheme.DrawText(g, _wheelEnabled ? "长按转盘运行中" : "长按转盘已暂停", PanelTheme.GetFont(13f, FontStyle.Bold), Color.White, 52f, h - 98f, w - 76f, 20f, StringAlignment.Near, StringAlignment.Center);
             PanelTheme.DrawText(g, _autoStart ? "已开启开机自动启动" : "开机自动启动未开启", PanelTheme.GetFont(11.5f), PanelTheme.SidebarMuted, 52f, h - 78f, w - 76f, 18f, StringAlignment.Near, StringAlignment.Center);
 
-            PanelTheme.DrawText(g, "设置即时生效 · 数据仅保存在本机", PanelTheme.GetFont(10.5f), Color.FromArgb(106, 125, 158), 0f, h - 34f, w, 18f, StringAlignment.Center, StringAlignment.Center);
+            PanelTheme.DrawText(g, "设置即时保存 · 数据仅在本机 · v" + AppVersion.Current, PanelTheme.GetFont(10.5f), Color.FromArgb(106, 125, 158), 0f, h - 34f, w, 18f, StringAlignment.Center, StringAlignment.Center);
         }
     }
 

@@ -67,6 +67,7 @@ namespace DesktopTurntable
                 }
 
                 TrayContext tray = new TrayContext(controller);
+                TrayContext.RunStartupUpdateCheck();
                 try
                 {
                     Application.Run(tray);

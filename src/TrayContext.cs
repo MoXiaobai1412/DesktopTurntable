@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.Threading;
 using System.Windows.Forms;
 
 namespace DesktopTurntable
@@ -198,6 +199,55 @@ namespace DesktopTurntable
                     _invoker.BeginInvoke(action);
             }
             catch (Exception ex) { AppLog.Error("PostToUi failed", ex); }
+        }
+
+        internal static void HideForRestart()
+        {
+            TrayContext tray = _instance;
+            if (tray == null) return;
+            try { tray._tray.Visible = false; } catch { }
+        }
+
+        /// <summary>Called once after startup. Version checks only concern the app itself, never plugin catalog versions.</summary>
+        internal static void RunStartupUpdateCheck()
+        {
+            TrayContext tray = _instance;
+            if (tray == null || tray._exiting || !AppSettings.IsCheckUpdatesOnStartup()) return;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    UpdateInfo info = UpdateService.CheckForUpdate();
+                    if (info == null || !info.IsNewer) return;
+                    string staged = null;
+                    string error = null;
+                    bool auto = AppSettings.IsAutoUpdate();
+                    if (auto) error = UpdateService.DownloadUpdate(info, out staged);
+                    tray.PostToUi(delegate
+                    {
+                        if (tray._exiting) return;
+                        try
+                        {
+                            if (auto && !string.IsNullOrEmpty(staged))
+                            {
+                                tray._tray.ShowBalloonTip(3500, "桌面转盘", "发现新版本 v" + info.Version + "，已自动下载，正在重启完成更新…", ToolTipIcon.Info);
+                                if (UpdateInstaller.LaunchAndExit(staged, out error))
+                                {
+                                    tray._exiting = true;
+                                    try { tray._tray.Visible = false; } catch { }
+                                    tray.ExitThread();
+                                    return;
+                                }
+                            }
+                            string message = "发现新版本 v" + info.Version + "。打开控制面板 → 更新与下载，可查看说明并手动更新。";
+                            if (auto && !string.IsNullOrEmpty(error)) message += "（自动更新失败：" + error + "）";
+                            tray._tray.ShowBalloonTip(7000, "桌面转盘", message, ToolTipIcon.Info);
+                        }
+                        catch (Exception ex) { AppLog.Debug("Startup update reminder failed: " + ex.Message); }
+                    });
+                }
+                catch (Exception ex) { AppLog.Debug("Startup update check skipped: " + ex.Message); }
+            });
         }
 
         private void OpenControlPanel(string page)

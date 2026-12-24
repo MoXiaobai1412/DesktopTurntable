@@ -32,6 +32,7 @@ namespace DesktopTurntable
         private AppearancePage _appearancePage;
         private PluginsPage _pluginsPage;
         private IconRepositoryPage _iconsPage;
+        private UpdateHubPage _updatePage;
         private HelpPage _helpPage;
         private string _currentPage = "overview";
 
@@ -118,6 +119,7 @@ namespace DesktopTurntable
             _sidebar.AddItem("appearance", "外观与灰幕", GlyphKind.Backdrop);
             _sidebar.AddItem("plugins", "插件管理", GlyphKind.Sparkle);
             _sidebar.AddItem("icons", "自定义图标", GlyphKind.Folder);
+            _sidebar.AddItem("update", "更新与下载", GlyphKind.Update);
             _sidebar.AddItem("help", "使用说明", GlyphKind.Help);
             _sidebar.AddLink("GitHub 开源仓库", GitHubUrl, OpenGitHub);
             Controls.Add(_sidebar);
@@ -166,6 +168,9 @@ namespace DesktopTurntable
             _iconsPage = new IconRepositoryPage(
                 delegate(string m, bool ok) { ShowToast(m, ok); });
             _iconsPage.PinsChanged += delegate { RefreshAll(); };
+            _updatePage = new UpdateHubPage(_controller,
+                delegate(string m, bool ok) { ShowToast(m, ok); },
+                delegate { RefreshAll(); });
             _helpPage = new HelpPage(
                 delegate(string key) { Navigate(key); });
 
@@ -174,6 +179,7 @@ namespace DesktopTurntable
             _pages["appearance"] = _appearancePage;
             _pages["plugins"] = _pluginsPage;
             _pages["icons"] = _iconsPage;
+            _pages["update"] = _updatePage;
             _pages["help"] = _helpPage;
             foreach (KeyValuePair<string, Panel> kv in _pages)
             {
@@ -274,6 +280,11 @@ namespace DesktopTurntable
                     _header.Subtitle = "管理 SVG 图标库与桌面自定义图标；绑定到任意文件、快捷方式或文件夹。";
                     _iconsPage.RefreshState();
                     break;
+                case "update":
+                    _header.Title = "更新与下载";
+                    _header.Subtitle = "检查桌面转盘新版本，设置自动更新，并从 GitHub 商店获取新的插件和特效。";
+                    _updatePage.RefreshState();
+                    break;
                 case "help":
                     _header.Title = "使用说明";
                     _header.Subtitle = "从长按、翻页到转盘空间，一页看懂桌面转盘的全部玩法。";
@@ -301,6 +312,7 @@ namespace DesktopTurntable
             _appearancePage.RefreshState();
             _pluginsPage.RefreshState();
             _iconsPage.RefreshState();
+            _updatePage.RefreshState();
         }
 
         /// <summary>Applies the shell-wide overlay setting and keeps the wheel's clean-icon switch in sync.</summary>

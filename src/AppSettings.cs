@@ -13,6 +13,8 @@ namespace DesktopTurntable
         private const string PreferredBrowserValue = "PreferredBrowser";
         private const string SpaceEnabledValue = "WheelSpaceEnabled";
         private const string ShortcutArrowsValue = "HideShortcutArrows";
+        private const string CheckUpdatesValue = "CheckUpdatesOnStartup";
+        private const string AutoUpdateValue = "AutoUpdate";
         private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string RunValue = "DesktopTurntable";
 
@@ -164,6 +166,62 @@ namespace DesktopTurntable
                 }
             }
             catch (Exception ex) { AppLog.Error("Save shortcut arrow setting failed", ex); }
+        }
+
+        /// <summary>Check GitHub releases when the app starts and remind the user (default on).</summary>
+        public static bool IsCheckUpdatesOnStartup()
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(SettingsKey))
+                {
+                    if (key == null) return true;
+                    object value = key.GetValue(CheckUpdatesValue);
+                    if (value is int) return (int)value != 0;
+                }
+            }
+            catch { }
+            return true;
+        }
+
+        public static void SetCheckUpdatesOnStartup(bool enabled)
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(SettingsKey))
+                {
+                    if (key != null) key.SetValue(CheckUpdatesValue, enabled ? 1 : 0, RegistryValueKind.DWord);
+                }
+            }
+            catch (Exception ex) { AppLog.Error("Save update-check setting failed", ex); }
+        }
+
+        /// <summary>When a new app version is found at startup, download and install automatically. Plugin updates are never automatic.</summary>
+        public static bool IsAutoUpdate()
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(SettingsKey))
+                {
+                    if (key == null) return false;
+                    object value = key.GetValue(AutoUpdateValue);
+                    if (value is int) return (int)value != 0;
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        public static void SetAutoUpdate(bool enabled)
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(SettingsKey))
+                {
+                    if (key != null) key.SetValue(AutoUpdateValue, enabled ? 1 : 0, RegistryValueKind.DWord);
+                }
+            }
+            catch (Exception ex) { AppLog.Error("Save auto-update setting failed", ex); }
         }
 
         public static bool IsAutoStart()

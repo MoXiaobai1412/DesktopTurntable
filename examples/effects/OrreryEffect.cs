@@ -1,11 +1,11 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 
 namespace DesktopTurntable
 {
     /// <summary>
-    /// Example backdrop plugin: a glowing mechanical orrery with fine dial ticks and orbiting planets.
+    /// Example backdrop plugin: a compact solar-system orrery with fine dial ticks, a glowing sun and orbiting planets.
     /// </summary>
     public sealed class OrreryEffect : BackdropEffect
     {
@@ -23,7 +23,7 @@ namespace DesktopTurntable
         private static readonly float[] OrbitRadius = new float[] { 4.6f, 6.8f, 5.8f, 8.2f, 4.0f };
 
         public override string Id { get { return "example-orrery"; } }
-        public override string DisplayName { get { return "星轨仪"; } }
+        public override string DisplayName { get { return "太阳系仪"; } }
         public override bool Animated { get { return true; } }
 
         public override void PaintStatic(Graphics g, Rectangle bounds, float dpiScale)

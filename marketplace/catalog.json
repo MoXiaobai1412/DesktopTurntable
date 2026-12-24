@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "name": "DesktopTurntable 示例特效商店",
+  "items": [
+    {
+      "id": "example-fireflies",
+      "kind": "effect",
+      "name": "仲夏流萤",
+      "version": "1.1.0",
+      "description": "暖金色与青绿色流萤呼吸闪烁，带柔和光晕与缓慢漂移。",
+      "file": "FirefliesEffect.dll",
+      "path": "effects/FirefliesEffect.dll",
+      "sha256": "655fad98a230a749bdf699379f85d91bb4283679c3bdb413e3798807393da5a7",
+      "size": 6656
+    },
+    {
+      "id": "example-nebula",
+      "kind": "effect",
+      "name": "星云幻境",
+      "version": "1.1.0",
+      "description": "深空紫蓝星云渐变，星点随呼吸明暗，大幅减少渐变重建以降低CPU占用。",
+      "file": "NebulaDriftEffect.dll",
+      "path": "effects/NebulaDriftEffect.dll",
+      "sha256": "c1dba1abea262c893544cebb41b80256704c281e18c2b19bc2627824ca0ed0ee",
+      "size": 5632
+    },
+    {
+      "id": "example-ocean-tides",
+      "kind": "effect",
+      "name": "深海潮汐",
+      "version": "1.1.0",
+      "description": "月夜下的分层海浪与月光倒影，使用轻量波浪线条和渐变缓存。",
+      "file": "OceanTidesEffect.dll",
+      "path": "effects/OceanTidesEffect.dll",
+      "sha256": "1b7f1a7265e67b7164a75fb3fb17737216a01de10d9c27c454aef9734c5caae5",
+      "size": 7168
+    },
+    {
+      "id": "example-orrery",
+      "kind": "effect",
+      "name": "太阳系仪",
+      "version": "1.0.0",
+      "description": "全新太阳系轨道特效：发光的太阳、五颗彩色行星、刻度星盘和扫掠轨迹。",
+      "file": "OrreryEffect.dll",
+      "path": "effects/OrreryEffect.dll",
+      "sha256": "47c15929dcd7954af74fca1b7ff730034e86dcd6ae6715f545ba22a7e4d3036d",
+      "size": 7680
+    }
+  ]
+}
