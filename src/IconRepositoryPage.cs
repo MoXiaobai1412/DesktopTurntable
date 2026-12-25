@@ -651,12 +651,15 @@ namespace DesktopTurntable
 
         public void RefreshState()
         {
-            List<IconRepositoryItem> items = IconRepository.ListItems();
-            int library = 0, desktop = 0;
-            for (int i = 0; i < items.Count; i++) { if (items[i].Kind == "library") library++; else desktop++; }
-            _banner.SetStats(items.Count, library, desktop);
-            _board.SetItems(items);
-            Relayout();
+            using (PanelScrollLayout.Begin(this))
+            {
+                List<IconRepositoryItem> items = IconRepository.ListItems();
+                int library = 0, desktop = 0;
+                for (int i = 0; i < items.Count; i++) { if (items[i].Kind == "library") library++; else desktop++; }
+                _banner.SetStats(items.Count, library, desktop);
+                _board.SetItems(items);
+                Relayout();
+            }
         }
 
         protected override void OnResize(EventArgs e) { base.OnResize(e); Relayout(); }
@@ -667,25 +670,25 @@ namespace DesktopTurntable
             _relayouting = true;
             try
             {
-                int x = PanelTheme.P(24);
-                int w = Math.Max(PanelTheme.P(300), Width - PanelTheme.P(48));
-                _banner.SetBounds(x, PanelTheme.P(2), w, PanelTheme.P(114));
-                int by = PanelTheme.P(128);
-                int bw = PanelTheme.P(146);
-                _iconfontButton.SetBounds(x + w - bw - PanelTheme.P(6) - bw - PanelTheme.P(6) - bw, by, bw, PanelTheme.P(34));
-                _importButton.SetBounds(x + w - bw - PanelTheme.P(6) - bw, by, bw, PanelTheme.P(34));
-                _openButton.SetBounds(x + w - bw, by, bw, PanelTheme.P(34));
-                int top = PanelTheme.P(174);
-                int bh = _board.PreferredHeightForWidth(w);
-                _board.SetBounds(x, top, w, bh);
-                int guideTop = top + bh + PanelTheme.P(18);
-                int gh = PanelTheme.P(236);
-                _guide.SetBounds(x, guideTop, w, gh);
-                int bottom = guideTop + gh + PanelTheme.P(22);
-                AutoScrollMinSize = Size.Empty;
-                AutoScrollPosition = Point.Empty;
-                PerformLayout();
-                AutoScrollMinSize = new Size(0, bottom);
+                using (PanelScrollLayout.Begin(this))
+                {
+                    int x = PanelTheme.P(24);
+                    int w = Math.Max(PanelTheme.P(300), Width - PanelTheme.P(48));
+                    _banner.SetBounds(x, PanelTheme.P(2), w, PanelTheme.P(114));
+                    int by = PanelTheme.P(128);
+                    int bw = PanelTheme.P(146);
+                    _iconfontButton.SetBounds(x + w - bw - PanelTheme.P(6) - bw - PanelTheme.P(6) - bw, by, bw, PanelTheme.P(34));
+                    _importButton.SetBounds(x + w - bw - PanelTheme.P(6) - bw, by, bw, PanelTheme.P(34));
+                    _openButton.SetBounds(x + w - bw, by, bw, PanelTheme.P(34));
+                    int top = PanelTheme.P(174);
+                    int bh = _board.PreferredHeightForWidth(w);
+                    _board.SetBounds(x, top, w, bh);
+                    int guideTop = top + bh + PanelTheme.P(18);
+                    int gh = PanelTheme.P(236);
+                    _guide.SetBounds(x, guideTop, w, gh);
+                    int bottom = guideTop + gh + PanelTheme.P(22);
+                    AutoScrollMinSize = new Size(0, bottom);
+                }
             }
             finally { _relayouting = false; }
         }

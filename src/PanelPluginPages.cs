@@ -157,15 +157,18 @@ namespace DesktopTurntable
 
         public void RefreshState()
         {
-            List<ManagedPluginGroup> groups = _isEffect ? CollectEffectGroups() : CollectExpansions();
-            string sig = SignatureOf(groups);
-            if (sig != _signature) RebuildCards(groups);
-            _caption.Trailing = groups.Count > 0
-                ? "共 " + groups.Count + " 个 · 已启用 " + EnabledGroups(groups) + " 个"
-                : "共 0 个";
-            _caption.Invalidate();
-            _empty.Visible = groups.Count == 0;
-            ArrangeAll();
+            using (PanelScrollLayout.Begin(this))
+            {
+                List<ManagedPluginGroup> groups = _isEffect ? CollectEffectGroups() : CollectExpansions();
+                string sig = SignatureOf(groups);
+                if (sig != _signature) RebuildCards(groups);
+                _caption.Trailing = groups.Count > 0
+                    ? "共 " + groups.Count + " 个 · 已启用 " + EnabledGroups(groups) + " 个"
+                    : "共 0 个";
+                _caption.Invalidate();
+                _empty.Visible = groups.Count == 0;
+                ArrangeAll();
+            }
         }
 
         private static int EnabledGroups(List<ManagedPluginGroup> groups)
@@ -251,27 +254,30 @@ namespace DesktopTurntable
         private void ArrangeAll()
         {
             if (_storeButton == null) return;
-            int x = PanelTheme.P(24);
-            int w = Math.Max(PanelTheme.P(240), ClientSize.Width - PanelTheme.P(48));
-            int top = PanelTheme.P(2);
-            int storeW = PanelTheme.P(148);
-            _storeButton.SetBounds(x, top, storeW, PanelTheme.P(38));
-            _storeHint.SetBounds(x + storeW + PanelTheme.P(12), top + PanelTheme.P(4), w - storeW - PanelTheme.P(12), PanelTheme.P(30));
-            int capY = top + PanelTheme.P(48);
-            _caption.SetBounds(x, capY, Math.Max(PanelTheme.P(120), w - PanelTheme.P(260)), PanelTheme.P(22));
-            int reloadW = PanelTheme.P(94), openW = PanelTheme.P(126);
-            _openButton.SetBounds(x + w - openW, capY - PanelTheme.P(4), openW, PanelTheme.P(30));
-            _reloadButton.SetBounds(_openButton.Left - PanelTheme.P(8) - reloadW, capY - PanelTheme.P(4), reloadW, PanelTheme.P(30));
-            int cardsY = capY + PanelTheme.P(30);
-            int cardH = PanelTheme.P(92), gap = PanelTheme.P(8);
-            for (int i = 0; i < _cards.Count; i++) _cards[i].SetBounds(x, cardsY + i * (cardH + gap), w, cardH);
-            if (_empty != null)
+            using (PanelScrollLayout.Begin(this))
             {
-                _empty.SetBounds(x, cardsY, w, PanelTheme.P(150));
-                _empty.BringToFront();
+                int x = PanelTheme.P(24);
+                int w = Math.Max(PanelTheme.P(240), ClientSize.Width - PanelTheme.P(48));
+                int top = PanelTheme.P(2);
+                int storeW = PanelTheme.P(148);
+                _storeButton.SetBounds(x, top, storeW, PanelTheme.P(38));
+                _storeHint.SetBounds(x + storeW + PanelTheme.P(12), top + PanelTheme.P(4), w - storeW - PanelTheme.P(12), PanelTheme.P(30));
+                int capY = top + PanelTheme.P(48);
+                _caption.SetBounds(x, capY, Math.Max(PanelTheme.P(120), w - PanelTheme.P(260)), PanelTheme.P(22));
+                int reloadW = PanelTheme.P(94), openW = PanelTheme.P(126);
+                _openButton.SetBounds(x + w - openW, capY - PanelTheme.P(4), openW, PanelTheme.P(30));
+                _reloadButton.SetBounds(_openButton.Left - PanelTheme.P(8) - reloadW, capY - PanelTheme.P(4), reloadW, PanelTheme.P(30));
+                int cardsY = capY + PanelTheme.P(30);
+                int cardH = PanelTheme.P(92), gap = PanelTheme.P(8);
+                for (int i = 0; i < _cards.Count; i++) _cards[i].SetBounds(x, cardsY + i * (cardH + gap), w, cardH);
+                if (_empty != null)
+                {
+                    _empty.SetBounds(x, cardsY, w, PanelTheme.P(150));
+                    _empty.BringToFront();
+                }
+                int bottom = _cards.Count > 0 ? cardsY + _cards.Count * (cardH + gap) + PanelTheme.P(16) : cardsY + PanelTheme.P(174);
+                AutoScrollMinSize = new Size(0, bottom);
             }
-            int bottom = _cards.Count > 0 ? cardsY + _cards.Count * (cardH + gap) + PanelTheme.P(16) : cardsY + PanelTheme.P(174);
-            AutoScrollMinSize = new Size(0, bottom);
         }
 
         private void OnEnabledRequested(PluginCard card, bool enabled)

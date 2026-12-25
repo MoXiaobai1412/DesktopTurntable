@@ -53,29 +53,32 @@ namespace DesktopTurntable
 
         public void RefreshState()
         {
-            List<BackdropEffectEntry> all = BackdropEffectRegistry.All();
-            List<BackdropEffectEntry> enabled = new List<BackdropEffectEntry>();
-            for (int i = 0; i < all.Count; i++) if (all[i].Enabled) enabled.Add(all[i]);
-            string sig = EffectSignature(enabled);
-            if (sig != _builtSignature) RebuildEffectCards(enabled);
-            string current = AppSettings.GetBackdropEffect();
-            bool foundCurrent = false;
-            for (int i = 0; i < _cards.Count; i++)
+            using (PanelScrollLayout.Begin(this))
             {
-                bool sel = string.Equals(_cards[i].EffectId, current, StringComparison.OrdinalIgnoreCase);
-                _cards[i].Selected = sel;
-                if (sel) foundCurrent = true;
-            }
-            _effectsCaption.Trailing = "共 " + enabled.Count + " 种 · 点击卡片立即切换" + (foundCurrent ? "" : " · 当前设置不可用");
-            _effectsCaption.Invalidate();
+                List<BackdropEffectEntry> all = BackdropEffectRegistry.All();
+                List<BackdropEffectEntry> enabled = new List<BackdropEffectEntry>();
+                for (int i = 0; i < all.Count; i++) if (all[i].Enabled) enabled.Add(all[i]);
+                string sig = EffectSignature(enabled);
+                if (sig != _builtSignature) RebuildEffectCards(enabled);
+                string current = AppSettings.GetBackdropEffect();
+                bool foundCurrent = false;
+                for (int i = 0; i < _cards.Count; i++)
+                {
+                    bool sel = string.Equals(_cards[i].EffectId, current, StringComparison.OrdinalIgnoreCase);
+                    _cards[i].Selected = sel;
+                    if (sel) foundCurrent = true;
+                }
+                _effectsCaption.Trailing = "共 " + enabled.Count + " 种 · 点击卡片立即切换" + (foundCurrent ? "" : " · 当前设置不可用");
+                _effectsCaption.Invalidate();
 
-            List<ManagedPluginGroup> groups = PluginGroupPage.CollectEffectGroups();
-            string manageSig = ManageSignature(groups);
-            if (manageSig != _manageSignature) RebuildManageCards(groups);
-            _manageCaption.Trailing = groups.Count > 0 ? "共 " + groups.Count + " 个 · 可启用、停用或删除" : "共 0 个";
-            _manageCaption.Invalidate();
-            _manageEmpty.Visible = groups.Count == 0;
-            ArrangeAll();
+                List<ManagedPluginGroup> groups = PluginGroupPage.CollectEffectGroups();
+                string manageSig = ManageSignature(groups);
+                if (manageSig != _manageSignature) RebuildManageCards(groups);
+                _manageCaption.Trailing = groups.Count > 0 ? "共 " + groups.Count + " 个 · 可启用、停用或删除" : "共 0 个";
+                _manageCaption.Invalidate();
+                _manageEmpty.Visible = groups.Count == 0;
+                ArrangeAll();
+            }
         }
 
         private static string EffectSignature(List<BackdropEffectEntry> entries)
@@ -257,43 +260,46 @@ namespace DesktopTurntable
         private void ArrangeAll()
         {
             if (_storeButton == null) return;
-            int x = PanelTheme.P(24);
-            int w = Math.Max(PanelTheme.P(240), ClientSize.Width - PanelTheme.P(48));
-            int top = PanelTheme.P(2);
-            _storeButton.SetBounds(x, top, PanelTheme.P(148), PanelTheme.P(38));
-            int openW = PanelTheme.P(132), reloadW = PanelTheme.P(94);
-            _openButton.SetBounds(x + w - openW, top + PanelTheme.P(3), openW, PanelTheme.P(32));
-            _reloadButton.SetBounds(_openButton.Left - PanelTheme.P(8) - reloadW, top + PanelTheme.P(3), reloadW, PanelTheme.P(32));
-            int captionY = top + PanelTheme.P(50);
-            int captionH = PanelTheme.P(20);
-            _effectsCaption.SetBounds(x, captionY, w, captionH);
-            int cardTop = captionY + captionH + PanelTheme.P(8);
-            int gap = PanelTheme.P(10), colGap = PanelTheme.P(12);
-            int colW = (w - colGap) / 2;
-            int cardH = PanelTheme.P(72);
-            for (int i = 0; i < _cards.Count; i++)
+            using (PanelScrollLayout.Begin(this))
             {
-                int col = i % 2, row = i / 2;
-                _cards[i].SetBounds(x + col * (colW + colGap), cardTop + row * (cardH + gap), colW, cardH);
+                int x = PanelTheme.P(24);
+                int w = Math.Max(PanelTheme.P(240), ClientSize.Width - PanelTheme.P(48));
+                int top = PanelTheme.P(2);
+                _storeButton.SetBounds(x, top, PanelTheme.P(148), PanelTheme.P(38));
+                int openW = PanelTheme.P(132), reloadW = PanelTheme.P(94);
+                _openButton.SetBounds(x + w - openW, top + PanelTheme.P(3), openW, PanelTheme.P(32));
+                _reloadButton.SetBounds(_openButton.Left - PanelTheme.P(8) - reloadW, top + PanelTheme.P(3), reloadW, PanelTheme.P(32));
+                int captionY = top + PanelTheme.P(50);
+                int captionH = PanelTheme.P(20);
+                _effectsCaption.SetBounds(x, captionY, w, captionH);
+                int cardTop = captionY + captionH + PanelTheme.P(8);
+                int gap = PanelTheme.P(10), colGap = PanelTheme.P(12);
+                int colW = (w - colGap) / 2;
+                int cardH = PanelTheme.P(72);
+                for (int i = 0; i < _cards.Count; i++)
+                {
+                    int col = i % 2, row = i / 2;
+                    _cards[i].SetBounds(x + col * (colW + colGap), cardTop + row * (cardH + gap), colW, cardH);
+                }
+                int rows = (_cards.Count + 1) / 2;
+                int y = rows > 0 ? cardTop + rows * (cardH + gap) + PanelTheme.P(12) : cardTop + PanelTheme.P(20);
+                _manageCaption.SetBounds(x, y, w, PanelTheme.P(22));
+                y += PanelTheme.P(28);
+                if (_manageCards.Count == 0)
+                {
+                    if (_manageEmpty != null) _manageEmpty.SetBounds(x, y, w, PanelTheme.P(24));
+                    y += PanelTheme.P(34);
+                }
+                else
+                {
+                    if (_manageEmpty != null) _manageEmpty.Visible = false;
+                    int manageH = PanelTheme.P(92), manageGap = PanelTheme.P(8);
+                    for (int i = 0; i < _manageCards.Count; i++)
+                        _manageCards[i].SetBounds(x, y + i * (manageH + manageGap), w, manageH);
+                    y += _manageCards.Count * (manageH + manageGap);
+                }
+                AutoScrollMinSize = new Size(0, y + PanelTheme.P(18));
             }
-            int rows = (_cards.Count + 1) / 2;
-            int y = rows > 0 ? cardTop + rows * (cardH + gap) + PanelTheme.P(12) : cardTop + PanelTheme.P(20);
-            _manageCaption.SetBounds(x, y, w, PanelTheme.P(22));
-            y += PanelTheme.P(28);
-            if (_manageCards.Count == 0)
-            {
-                if (_manageEmpty != null) _manageEmpty.SetBounds(x, y, w, PanelTheme.P(24));
-                y += PanelTheme.P(34);
-            }
-            else
-            {
-                if (_manageEmpty != null) _manageEmpty.Visible = false;
-                int manageH = PanelTheme.P(92), manageGap = PanelTheme.P(8);
-                for (int i = 0; i < _manageCards.Count; i++)
-                    _manageCards[i].SetBounds(x, y + i * (manageH + manageGap), w, manageH);
-                y += _manageCards.Count * (manageH + manageGap);
-            }
-            AutoScrollMinSize = new Size(0, y + PanelTheme.P(18));
         }
     }
 }

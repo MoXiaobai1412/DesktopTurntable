@@ -49,6 +49,15 @@ namespace DesktopTurntable
         private bool _wheelFilterRegistered;
         private string _wheelLandingKey;
         private bool _wheelLandingBottom;
+        private int _wheelGestureDirection;
+        private long _wheelGestureStartTick;
+        private long _wheelGestureLastTick;
+        private int _wheelGestureDelta;
+        private long _wheelCooldownUntilTick;
+        private const int WheelFlipDelta = 360;
+        private const long WheelGestureGapMs = 650;
+        private const long WheelGestureMaxMs = 1300;
+        private const long WheelAfterNavigateMs = 420;
 
         public ControlPanelForm(WheelController controller, string startPage)
         {
@@ -253,15 +262,16 @@ namespace DesktopTurntable
         }
 
         /// <summary>
-        /// Page-boundary wheel navigation: at the top, wheel up opens the previous page at its top;
-        /// at the bottom, wheel down opens the next page at its bottom.
+        /// Page-boundary wheel navigation. Ordinary wheel input first scrolls the page; once at a
+        /// boundary, three notches in the same direction within a short gesture are required to
+        /// change page. Wheel input during the fade and for a short cooldown afterwards belongs to
+        /// the old gesture and is swallowed, preventing trackpad inertia from chaining pages.
         /// </summary>
         public bool PreFilterMessage(ref Message m)
         {
             if (m.Msg != Native.WM_MOUSEWHEEL || !Visible || !Enabled || IsDisposed) return false;
             if (_host == null || _currentPage == null || !_pages.ContainsKey(_currentPage)) return false;
             if (!Bounds.Contains(Cursor.Position)) return false;
-            if (_pageFadeTimer != null && _pageFadeTimer.Enabled) return false;
 
             int delta = unchecked((short)((m.WParam.ToInt64() >> 16) & 0xFFFF));
             if (delta == 0) return false;
@@ -273,13 +283,54 @@ namespace DesktopTurntable
                 if (c is SliderCard || c is SliderRow) return false;
             }
 
+            long now = Stopwatch.GetTimestamp();
+            if ((_pageFadeTimer != null && _pageFadeTimer.Enabled) || now < _wheelCooldownUntilTick) return true;
+
             Panel page = _pages[_currentPage];
             if (!page.Visible || !page.AutoScroll) return false;
             int maxScroll = MaxVerticalScroll(page);
             int scrollY = Math.Max(0, -page.AutoScrollPosition.Y);
-            if (delta > 0 && scrollY <= 1) return NavigateByWheel(-1);
-            if (delta < 0 && scrollY >= maxScroll - 1) return NavigateByWheel(1);
-            return false;
+            int direction = 0;
+            if (delta > 0 && scrollY <= 1) direction = -1;
+            else if (delta < 0 && scrollY >= maxScroll - 1) direction = 1;
+            if (direction == 0)
+            {
+                ResetWheelGesture();
+                return false;
+            }
+            if (!AccumulateWheelGesture(direction, delta, now)) return true;
+            NavigateByWheel(direction);
+            return true;
+        }
+
+        private static long WheelTicks(long milliseconds)
+        {
+            return milliseconds * Stopwatch.Frequency / 1000L;
+        }
+
+        private bool AccumulateWheelGesture(int direction, int delta, long now)
+        {
+            if (_wheelGestureDirection != direction || _wheelGestureLastTick == 0
+                || now - _wheelGestureLastTick > WheelTicks(WheelGestureGapMs)
+                || now - _wheelGestureStartTick > WheelTicks(WheelGestureMaxMs))
+            {
+                _wheelGestureDirection = direction;
+                _wheelGestureStartTick = now;
+                _wheelGestureDelta = 0;
+            }
+            _wheelGestureLastTick = now;
+            _wheelGestureDelta += Math.Abs(delta);
+            if (_wheelGestureDelta < WheelFlipDelta) return false;
+            ResetWheelGesture();
+            return true;
+        }
+
+        private void ResetWheelGesture()
+        {
+            _wheelGestureDirection = 0;
+            _wheelGestureStartTick = 0;
+            _wheelGestureLastTick = 0;
+            _wheelGestureDelta = 0;
         }
 
         private static int MaxVerticalScroll(ScrollableControl page)
@@ -324,6 +375,8 @@ namespace DesktopTurntable
             {
                 int targetY = _wheelLandingBottom ? MaxVerticalScroll(page) : 0;
                 page.AutoScrollPosition = new Point(0, targetY);
+                page.PerformLayout();
+                page.Invalidate();
                 _wheelLandingBottom = false;
             }
             catch (Exception ex) { AppLog.Error("Apply wheel page landing failed", ex); }
@@ -339,9 +392,10 @@ namespace DesktopTurntable
             if (!canAnimate)
             {
                 CompletePageFade();
-                ApplyPageVisibility(key);
+                if (_pages.ContainsKey(_currentPage) && _currentPage != key)
+                    PanelScrollLayout.ResetToTop(_pages[_currentPage]);
                 RefreshPageForKey(key);
-                ApplyWheelLanding(key);
+                ApplyPageVisibility(key);
                 _sidebar.SelectItem(key);
                 UpdateHeaderState();
                 return;
@@ -356,6 +410,10 @@ namespace DesktopTurntable
                 return;
             }
             Bitmap snapshot = CaptureHostSnapshot();
+            // The transition starts from the page the user is looking at. Once captured, return
+            // the outgoing page to offset zero while it is still visible, so its retained layout
+            // is safe when it is shown again later.
+            if (_pages.ContainsKey(_currentPage)) PanelScrollLayout.ResetToTop(_pages[_currentPage]);
             _fadeBitmap = snapshot;
             _fadeTarget = key;
             _fadeSwitched = false;
@@ -367,7 +425,6 @@ namespace DesktopTurntable
             _toast.BringToFront();
             _pageFadeTimer.Start();
             RefreshPageForKey(key);
-            ApplyWheelLanding(key);
             _sidebar.SelectItem(key);
             UpdateHeaderState();
         }
@@ -380,6 +437,9 @@ namespace DesktopTurntable
             _toast.BringToFront();
             target.PerformLayout();
             _currentPage = key;
+            ResetWheelGesture();
+            _wheelCooldownUntilTick = Stopwatch.GetTimestamp() + WheelTicks(WheelAfterNavigateMs);
+            ApplyWheelLanding(key);
         }
 
         private Bitmap CaptureHostSnapshot()

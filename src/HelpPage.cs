@@ -35,10 +35,13 @@ namespace DesktopTurntable
         private void Relayout()
         {
             if (_canvas == null) return;
-            int reserve = SystemInformation.VerticalScrollBarWidth;
-            int w = Math.Max(PanelTheme.P(560), Width - PanelTheme.P(48) - reserve);
-            _canvas.SetBounds(PanelTheme.P(24), 0, w, PanelTheme.P(HelpCanvas.LogicalHeight));
-            AutoScrollMinSize = new Size(0, PanelTheme.P(HelpCanvas.LogicalHeight + 16));
+            using (PanelScrollLayout.Begin(this))
+            {
+                int reserve = SystemInformation.VerticalScrollBarWidth;
+                int w = Math.Max(PanelTheme.P(560), Width - PanelTheme.P(48) - reserve);
+                _canvas.SetBounds(PanelTheme.P(24), 0, w, PanelTheme.P(HelpCanvas.LogicalHeight));
+                AutoScrollMinSize = new Size(0, PanelTheme.P(HelpCanvas.LogicalHeight + 16));
+            }
         }
     }
 

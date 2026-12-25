@@ -97,29 +97,32 @@ namespace DesktopTurntable
 
         public void RefreshState()
         {
-            List<MarketEvaluation> evals = EvaluateStore();
-            StringBuilder sb = new StringBuilder();
-            for (int i = 0; i < evals.Count; i++)
+            using (PanelScrollLayout.Begin(this))
             {
-                MarketEvaluation ev = evals[i];
-                bool enabled = IsEnabled(ev.Item);
-                sb.Append(ev.Item.Id).Append('|').Append(ev.State).Append('|').Append(ev.Item.Name).Append('|')
-                  .Append(ev.Item.Version).Append('|').Append(ev.Reason).Append('|').Append(enabled).Append('|')
-                  .Append(_busyId == ev.Item.Id ? '1' : '0').Append(';');
+                List<MarketEvaluation> evals = EvaluateStore();
+                StringBuilder sb = new StringBuilder();
+                for (int i = 0; i < evals.Count; i++)
+                {
+                    MarketEvaluation ev = evals[i];
+                    bool enabled = IsEnabled(ev.Item);
+                    sb.Append(ev.Item.Id).Append('|').Append(ev.State).Append('|').Append(ev.Item.Name).Append('|')
+                      .Append(ev.Item.Version).Append('|').Append(ev.Reason).Append('|').Append(enabled).Append('|')
+                      .Append(_busyId == ev.Item.Id ? '1' : '0').Append(';');
+                }
+                sb.Append("|busy=").Append(_busyId ?? "").Append("|loading=").Append(_loading).Append("|msg=").Append(_message);
+                string sig = sb.ToString();
+                if (sig != _signature)
+                {
+                    RebuildCards(evals);
+                    _signature = sig;
+                }
+                _hint.Title = _message.Length > 0 ? _message : Summary(evals);
+                _hint.Invalidate();
+                _empty.Visible = evals.Count == 0 && !_loading;
+                _reloadButton.Enabled = !_loading && _busyId == null;
+                _reloadButton.Text = _loading ? "正在拉取…" : "刷新目录";
+                ArrangeAll();
             }
-            sb.Append("|busy=").Append(_busyId ?? "").Append("|loading=").Append(_loading).Append("|msg=").Append(_message);
-            string sig = sb.ToString();
-            if (sig != _signature)
-            {
-                RebuildCards(evals);
-                _signature = sig;
-            }
-            _hint.Title = _message.Length > 0 ? _message : Summary(evals);
-            _hint.Invalidate();
-            _empty.Visible = evals.Count == 0 && !_loading;
-            _reloadButton.Enabled = !_loading && _busyId == null;
-            _reloadButton.Text = _loading ? "正在拉取…" : "刷新目录";
-            ArrangeAll();
         }
 
         private bool IsEnabled(MarketItem item)
@@ -325,20 +328,23 @@ namespace DesktopTurntable
         private void ArrangeAll()
         {
             if (_backButton == null) return;
-            int x = PanelTheme.P(24);
-            int w = Math.Max(PanelTheme.P(240), ClientSize.Width - PanelTheme.P(48));
-            int top = PanelTheme.P(2);
-            int backW = PanelTheme.P(116), reloadW = PanelTheme.P(96);
-            int btnH = PanelTheme.P(34);
-            _reloadButton.SetBounds(x + w - reloadW, top, reloadW, btnH);
-            _backButton.SetBounds(_reloadButton.Left - PanelTheme.P(8) - backW, top, backW, btnH);
-            _hint.SetBounds(x, top + PanelTheme.P(2), Math.Max(PanelTheme.P(120), w - backW - reloadW - PanelTheme.P(24)), PanelTheme.P(30));
-            int cardsY = top + PanelTheme.P(42);
-            int cardH = PanelTheme.P(86), gap = PanelTheme.P(8);
-            for (int i = 0; i < _cards.Count; i++) _cards[i].SetBounds(x, cardsY + i * (cardH + gap), w, cardH);
-            if (_empty != null) _empty.SetBounds(x, cardsY, w, PanelTheme.P(170));
-            int bottom = _cards.Count > 0 ? cardsY + _cards.Count * (cardH + gap) + PanelTheme.P(14) : cardsY + PanelTheme.P(190);
-            AutoScrollMinSize = new Size(0, bottom);
+            using (PanelScrollLayout.Begin(this))
+            {
+                int x = PanelTheme.P(24);
+                int w = Math.Max(PanelTheme.P(240), ClientSize.Width - PanelTheme.P(48));
+                int top = PanelTheme.P(2);
+                int backW = PanelTheme.P(116), reloadW = PanelTheme.P(96);
+                int btnH = PanelTheme.P(34);
+                _reloadButton.SetBounds(x + w - reloadW, top, reloadW, btnH);
+                _backButton.SetBounds(_reloadButton.Left - PanelTheme.P(8) - backW, top, backW, btnH);
+                _hint.SetBounds(x, top + PanelTheme.P(2), Math.Max(PanelTheme.P(120), w - backW - reloadW - PanelTheme.P(24)), PanelTheme.P(30));
+                int cardsY = top + PanelTheme.P(42);
+                int cardH = PanelTheme.P(86), gap = PanelTheme.P(8);
+                for (int i = 0; i < _cards.Count; i++) _cards[i].SetBounds(x, cardsY + i * (cardH + gap), w, cardH);
+                if (_empty != null) _empty.SetBounds(x, cardsY, w, PanelTheme.P(170));
+                int bottom = _cards.Count > 0 ? cardsY + _cards.Count * (cardH + gap) + PanelTheme.P(14) : cardsY + PanelTheme.P(190);
+                AutoScrollMinSize = new Size(0, bottom);
+            }
         }
     }
 

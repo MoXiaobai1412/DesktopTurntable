@@ -84,20 +84,22 @@ namespace DesktopTurntable
 
         public void RefreshState()
         {
-            try { if (AutoScrollPosition.Y != 0) AutoScrollPosition = new Point(0, 0); } catch { }
-            _wheelCard.Toggle.Checked = AppSettings.IsEnabled();
-            _spaceCard.Toggle.Checked = AppSettings.IsSpaceEnabled();
-            _startupCard.Toggle.Checked = AppSettings.IsAutoStart();
-            _sensitivityCard.Value = AppSettings.GetPressDelayMs();
-            string delay = (AppSettings.GetPressDelayMs() / 1000.0).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
-            string wheelSub = "在桌面文件夹上按住鼠标左键约 " + delay + " 秒展开转盘。";
-            if (!string.Equals(_wheelCard.Subtitle, wheelSub, StringComparison.Ordinal)) { _wheelCard.Subtitle = wheelSub; _wheelCard.Invalidate(); }
-            string spaceSub = AppSettings.IsAdvancedSpaceEnabled()
-            ? "空白处长按，或高级模式下左右键同按。关闭后隐藏入口。"
-            : "空白处长按打开常用项转盘。关闭后隐藏左侧入口。";
-            if (!string.Equals(_spaceCard.Subtitle, spaceSub, StringComparison.Ordinal)) { _spaceCard.Subtitle = spaceSub; _spaceCard.Invalidate(); }
-            if (_updates != null) _updates.RefreshState();
-            ArrangeChildren();
+            using (PanelScrollLayout.Begin(this))
+            {
+                _wheelCard.Toggle.Checked = AppSettings.IsEnabled();
+                _spaceCard.Toggle.Checked = AppSettings.IsSpaceEnabled();
+                _startupCard.Toggle.Checked = AppSettings.IsAutoStart();
+                _sensitivityCard.Value = AppSettings.GetPressDelayMs();
+                string delay = (AppSettings.GetPressDelayMs() / 1000.0).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+                string wheelSub = "在桌面文件夹上按住鼠标左键约 " + delay + " 秒展开转盘。";
+                if (!string.Equals(_wheelCard.Subtitle, wheelSub, StringComparison.Ordinal)) { _wheelCard.Subtitle = wheelSub; _wheelCard.Invalidate(); }
+                string spaceSub = AppSettings.IsAdvancedSpaceEnabled()
+                ? "空白处长按，或高级模式下左右键同按。关闭后隐藏入口。"
+                : "空白处长按打开常用项转盘。关闭后隐藏左侧入口。";
+                if (!string.Equals(_spaceCard.Subtitle, spaceSub, StringComparison.Ordinal)) { _spaceCard.Subtitle = spaceSub; _spaceCard.Invalidate(); }
+                if (_updates != null) _updates.RefreshState();
+                ArrangeChildren();
+            }
         }
 
         /// <summary>Triggered by clicking the version pill at the bottom-left of the sidebar.</summary>
@@ -111,28 +113,31 @@ namespace DesktopTurntable
         private void ArrangeChildren()
         {
             if (_wheelCard == null) return;
-            int x = PanelTheme.P(24);
-            int w = Math.Max(PanelTheme.P(240), ClientSize.Width - PanelTheme.P(48));
-            int top = 0;
-            int gap = PanelTheme.P(14);
-            int cardH = PanelTheme.P(90);
-            int half = (w - gap) / 2;
-            _wheelCard.SetBounds(x, top, half, cardH);
-            _spaceCard.SetBounds(x + half + gap, top, half, cardH);
-            int secondY = top + cardH + PanelTheme.P(10);
-            _startupCard.SetBounds(x, secondY, half, PanelTheme.P(106));
-            _sensitivityCard.SetBounds(x + half + gap, secondY, half, PanelTheme.P(106));
-            int captionY = secondY + PanelTheme.P(106) + PanelTheme.P(10);
-            _updateCaption.SetBounds(x, captionY, w, PanelTheme.P(20));
-            int updTop = captionY + PanelTheme.P(20) + PanelTheme.P(6);
-            // UpdateHubPage paints its own 24px inner gutter; give it the full page width so its
-            // cards line up exactly with the general setting cards above.
-            _updates.SetBounds(0, updTop, ClientSize.Width, PanelTheme.P(322));
-            int updH = _updates.AutoScrollMinSize.Height;
-            if (updH < PanelTheme.P(200)) updH = PanelTheme.P(322);
-            _updates.Height = updH;
-            int bottom = updTop + updH;
-            AutoScrollMinSize = new Size(0, bottom);
+            using (PanelScrollLayout.Begin(this))
+            {
+                int x = PanelTheme.P(24);
+                int w = Math.Max(PanelTheme.P(240), ClientSize.Width - PanelTheme.P(48));
+                int top = 0;
+                int gap = PanelTheme.P(14);
+                int cardH = PanelTheme.P(90);
+                int half = (w - gap) / 2;
+                _wheelCard.SetBounds(x, top, half, cardH);
+                _spaceCard.SetBounds(x + half + gap, top, half, cardH);
+                int secondY = top + cardH + PanelTheme.P(10);
+                _startupCard.SetBounds(x, secondY, half, PanelTheme.P(106));
+                _sensitivityCard.SetBounds(x + half + gap, secondY, half, PanelTheme.P(106));
+                int captionY = secondY + PanelTheme.P(106) + PanelTheme.P(10);
+                _updateCaption.SetBounds(x, captionY, w, PanelTheme.P(20));
+                int updTop = captionY + PanelTheme.P(20) + PanelTheme.P(6);
+                // UpdateHubPage paints its own 24px inner gutter; give it the full page width so its
+                // cards line up exactly with the general setting cards above.
+                _updates.SetBounds(0, updTop, ClientSize.Width, PanelTheme.P(322));
+                int updH = _updates.AutoScrollMinSize.Height;
+                if (updH < PanelTheme.P(200)) updH = PanelTheme.P(322);
+                _updates.Height = updH;
+                int bottom = updTop + updH;
+                AutoScrollMinSize = new Size(0, bottom);
+            }
         }
     }
 }

@@ -76,19 +76,22 @@ namespace DesktopTurntable
 
         public void RefreshState()
         {
-            _advancedCard.Toggle.Checked = AppSettings.IsAdvancedSpaceEnabled();
-            bool game = AppSettings.IsGameModeOn();
-            string advancedSub = AppSettings.IsAdvancedSpaceEnabled()
-                ? (game ? "高级模式当前被「游戏模式」暂停：在转盘空间第二圈「设置」中关闭游戏模式即可恢复。" :
-                    "同时按住左右键达到响应时间即可进入转盘空间；松右键不退出，只有松左键才退出。")
-                : "同时按住左右键达到响应时间即可进入转盘空间；关闭后转盘空间第二圈「设置」中不显示游戏模式。";
-            if (!string.Equals(_advancedCard.Subtitle, advancedSub, StringComparison.Ordinal))
+            using (PanelScrollLayout.Begin(this))
             {
-                _advancedCard.Subtitle = advancedSub;
-                _advancedCard.Invalidate();
+                _advancedCard.Toggle.Checked = AppSettings.IsAdvancedSpaceEnabled();
+                bool game = AppSettings.IsGameModeOn();
+                string advancedSub = AppSettings.IsAdvancedSpaceEnabled()
+                    ? (game ? "高级模式当前被「游戏模式」暂停：在转盘空间第二圈「设置」中关闭游戏模式即可恢复。" :
+                        "同时按住左右键达到响应时间即可进入转盘空间；松右键不退出，只有松左键才退出。")
+                    : "同时按住左右键达到响应时间即可进入转盘空间；关闭后转盘空间第二圈「设置」中不显示游戏模式。";
+                if (!string.Equals(_advancedCard.Subtitle, advancedSub, StringComparison.Ordinal))
+                {
+                    _advancedCard.Subtitle = advancedSub;
+                    _advancedCard.Invalidate();
+                }
+                _browserBar.BrowserPath = AppSettings.GetPreferredBrowser();
+                ArrangeChildren();
             }
-            _browserBar.BrowserPath = AppSettings.GetPreferredBrowser();
-            ArrangeChildren();
         }
 
         protected override void OnResize(EventArgs e) { base.OnResize(e); ArrangeChildren(); }
@@ -96,19 +99,22 @@ namespace DesktopTurntable
         private void ArrangeChildren()
         {
             if (_advancedCard == null) return;
-            int x = PanelTheme.P(24);
-            int w = Math.Max(PanelTheme.P(240), ClientSize.Width - PanelTheme.P(48));
-            int top = PanelTheme.P(2);
-            int gap = PanelTheme.P(14);
-            _advancedCard.SetBounds(x, top, w, PanelTheme.P(96));
-            int barY = top + PanelTheme.P(96) + PanelTheme.P(14);
-            _browserBar.SetBounds(x, barY, w, PanelTheme.P(58));
-            int pinsY = barY + PanelTheme.P(58) + gap;
-            int count = SpacePins.Normalize(SpacePins.Load()).Count;
-            int pinsH = PanelTheme.P(64 + count * 56 + 22);
-            if (pinsH < PanelTheme.P(230)) pinsH = PanelTheme.P(230);
-            _pinsCard.SetBounds(x, pinsY, w, pinsH);
-            AutoScrollMinSize = new Size(0, pinsY + pinsH + PanelTheme.P(18));
+            using (PanelScrollLayout.Begin(this))
+            {
+                int x = PanelTheme.P(24);
+                int w = Math.Max(PanelTheme.P(240), ClientSize.Width - PanelTheme.P(48));
+                int top = PanelTheme.P(2);
+                int gap = PanelTheme.P(14);
+                _advancedCard.SetBounds(x, top, w, PanelTheme.P(96));
+                int barY = top + PanelTheme.P(96) + PanelTheme.P(14);
+                _browserBar.SetBounds(x, barY, w, PanelTheme.P(58));
+                int pinsY = barY + PanelTheme.P(58) + gap;
+                int count = SpacePins.Normalize(SpacePins.Load()).Count;
+                int pinsH = PanelTheme.P(64 + count * 56 + 22);
+                if (pinsH < PanelTheme.P(230)) pinsH = PanelTheme.P(230);
+                _pinsCard.SetBounds(x, pinsY, w, pinsH);
+                AutoScrollMinSize = new Size(0, pinsY + pinsH + PanelTheme.P(18));
+            }
         }
 
         public void ReloadPinsFromDisk()
@@ -149,13 +155,16 @@ namespace DesktopTurntable
         private void ArrangeChildren()
         {
             if (_pinsCard == null) return;
-            int x = PanelTheme.P(24);
-            int w = Math.Max(PanelTheme.P(240), ClientSize.Width - PanelTheme.P(48));
-            int count = SpacePins.Normalize(SpacePins.Load()).Count;
-            int h = PanelTheme.P(64 + count * 56 + 22);
-            if (h < PanelTheme.P(230)) h = PanelTheme.P(230);
-            _pinsCard.SetBounds(x, PanelTheme.P(2), w, h);
-            AutoScrollMinSize = new Size(0, PanelTheme.P(2) + h + PanelTheme.P(16));
+            using (PanelScrollLayout.Begin(this))
+            {
+                int x = PanelTheme.P(24);
+                int w = Math.Max(PanelTheme.P(240), ClientSize.Width - PanelTheme.P(48));
+                int count = SpacePins.Normalize(SpacePins.Load()).Count;
+                int h = PanelTheme.P(64 + count * 56 + 22);
+                if (h < PanelTheme.P(230)) h = PanelTheme.P(230);
+                _pinsCard.SetBounds(x, PanelTheme.P(2), w, h);
+                AutoScrollMinSize = new Size(0, PanelTheme.P(2) + h + PanelTheme.P(16));
+            }
         }
     }
 
@@ -260,13 +269,16 @@ namespace DesktopTurntable
 
         public void RefreshState()
         {
-            _arrowsCard.Toggle.Checked = AppSettings.IsShortcutArrowsHidden();
-            _shapeCard.SelectedValue = AppSettings.GetWheelIconShape();
-            _labelsCard.SelectedValue = AppSettings.GetWheelLabelMode();
-            _geometryCard.RefreshFromSettings();
-            _blurCard.Toggle.Checked = AppSettings.IsBackdropBlurEnabled();
-            _tuningCard.RefreshFromSettings();
-            ArrangeChildren();
+            using (PanelScrollLayout.Begin(this))
+            {
+                _arrowsCard.Toggle.Checked = AppSettings.IsShortcutArrowsHidden();
+                _shapeCard.SelectedValue = AppSettings.GetWheelIconShape();
+                _labelsCard.SelectedValue = AppSettings.GetWheelLabelMode();
+                _geometryCard.RefreshFromSettings();
+                _blurCard.Toggle.Checked = AppSettings.IsBackdropBlurEnabled();
+                _tuningCard.RefreshFromSettings();
+                ArrangeChildren();
+            }
         }
 
         protected override void OnResize(EventArgs e) { base.OnResize(e); ArrangeChildren(); }
@@ -274,28 +286,31 @@ namespace DesktopTurntable
         private void ArrangeChildren()
         {
             if (_arrowsCard == null) return;
-            int x = PanelTheme.P(24);
-            int w = Math.Max(PanelTheme.P(240), ClientSize.Width - PanelTheme.P(48));
-            int y = PanelTheme.P(2);
-            _arrowsCard.SetBounds(x, y, w, PanelTheme.P(92));
-            y += PanelTheme.P(92) + PanelTheme.P(14);
-            _wheelCaption.SetBounds(x, y, w, PanelTheme.P(20));
-            y += PanelTheme.P(25);
-            _shapeCard.SetBounds(x, y, w, PanelTheme.P(104));
-            y += PanelTheme.P(104) + PanelTheme.P(10);
-            _labelsCard.SetBounds(x, y, w, PanelTheme.P(104));
-            y += PanelTheme.P(104) + PanelTheme.P(12);
-            _geometryCard.SetBounds(x, y, w, PanelTheme.P(130));
-            y += PanelTheme.P(130) + PanelTheme.P(16);
-            _tuningCaption.SetBounds(x, y, w, PanelTheme.P(20));
-            y += PanelTheme.P(25);
-            _blurCard.SetBounds(x, y, w, PanelTheme.P(92));
-            y += PanelTheme.P(92) + PanelTheme.P(10);
-            _tuningCard.SetBounds(x, y, w, PanelTheme.P(186));
-            y += PanelTheme.P(186) + PanelTheme.P(8);
-            _backgroundNote.SetBounds(x, y, w, PanelTheme.P(24));
-            y += PanelTheme.P(24) + PanelTheme.P(18);
-            AutoScrollMinSize = new Size(0, y);
+            using (PanelScrollLayout.Begin(this))
+            {
+                int x = PanelTheme.P(24);
+                int w = Math.Max(PanelTheme.P(240), ClientSize.Width - PanelTheme.P(48));
+                int y = PanelTheme.P(2);
+                _arrowsCard.SetBounds(x, y, w, PanelTheme.P(92));
+                y += PanelTheme.P(92) + PanelTheme.P(14);
+                _wheelCaption.SetBounds(x, y, w, PanelTheme.P(20));
+                y += PanelTheme.P(25);
+                _shapeCard.SetBounds(x, y, w, PanelTheme.P(104));
+                y += PanelTheme.P(104) + PanelTheme.P(10);
+                _labelsCard.SetBounds(x, y, w, PanelTheme.P(104));
+                y += PanelTheme.P(104) + PanelTheme.P(12);
+                _geometryCard.SetBounds(x, y, w, PanelTheme.P(130));
+                y += PanelTheme.P(130) + PanelTheme.P(16);
+                _tuningCaption.SetBounds(x, y, w, PanelTheme.P(20));
+                y += PanelTheme.P(25);
+                _blurCard.SetBounds(x, y, w, PanelTheme.P(92));
+                y += PanelTheme.P(92) + PanelTheme.P(10);
+                _tuningCard.SetBounds(x, y, w, PanelTheme.P(186));
+                y += PanelTheme.P(186) + PanelTheme.P(8);
+                _backgroundNote.SetBounds(x, y, w, PanelTheme.P(24));
+                y += PanelTheme.P(24) + PanelTheme.P(18);
+                AutoScrollMinSize = new Size(0, y);
+            }
         }
     }
 }
