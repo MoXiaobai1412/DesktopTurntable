@@ -113,6 +113,54 @@ namespace DesktopTurntable
         /// Return true when the item changed so the host can repaint the progress arc.
         /// </summary>
         public virtual bool Adjust(WheelExpansionContext context, WheelExpansionItem item, int steps) { return false; }
+
+        /// <summary>
+        /// Declares the user-editable settings for this expansion. The control panel lists an
+        /// installed plugin's parameters when this returns one or more entries. The default
+        /// implementation declares no settings, so existing plugins remain source compatible.
+        /// See <see cref="WheelPluginParameter"/> and <see cref="WheelPluginSettings"/>.
+        /// </summary>
+        public virtual IList<WheelPluginParameter> GetParameters() { return null; }
+
+        /// <summary>
+        /// Reads a value saved for this expansion's <see cref="Id"/> through the control panel.
+        /// When the user has not saved a value, the default from the matching declaration in
+        /// <see cref="GetParameters"/> is returned; otherwise the empty string is returned.
+        /// </summary>
+        public virtual string GetParameterValue(string key)
+        {
+            string fallback = "";
+            IList<WheelPluginParameter> declared = GetParameters();
+            if (declared != null)
+            {
+                string wanted = (key ?? "").Trim();
+                for (int i = 0; i < declared.Count; i++)
+                {
+                    WheelPluginParameter parameter = declared[i];
+                    if (parameter == null || parameter.Key == null) continue;
+                    if (!string.Equals(parameter.Key.Trim(), wanted, StringComparison.OrdinalIgnoreCase)) continue;
+                    fallback = parameter.DefaultValue ?? "";
+                    break;
+                }
+            }
+            return WheelPluginSettings.GetValue(Id, key, fallback);
+        }
+    }
+
+    /// <summary>
+    /// Base class for resident plugins: plugins that stay in the outer ring of the wheel
+    /// space even when no matching window is open. The host places every enabled resident
+    /// plugin next to the pinned items; hovering its entry calls <see cref="Expand"/>,
+    /// scrolling calls <see cref="Adjust"/> and releasing calls <see cref="Activate"/>.
+    /// Residents do not compete with window expansions in <see cref="WheelExpansionRegistry.Resolve"/>.
+    /// </summary>
+    public abstract class WheelResidentPlugin : WheelExpansion
+    {
+        /// <summary>SVG markup (viewBox 0 0 64 64) for the plugin's entry in the second ring.</summary>
+        public abstract string IconSvg { get; }
+
+        /// <summary>Resident plugins never attach to an application window.</summary>
+        public sealed override bool Matches(WheelExpansionContext context) { return false; }
     }
 
     /// <summary>An expansion resolved for a concrete window.</summary>
@@ -129,6 +177,8 @@ namespace DesktopTurntable
         public int Priority;
         public bool BuiltIn;
         public bool Enabled;
+        /// <summary>True for a <see cref="WheelResidentPlugin"/> that is always available in the wheel space.</summary>
+        public bool Resident;
         public string Source;
         public WheelExpansion Expansion;
     }
@@ -229,6 +279,19 @@ namespace DesktopTurntable
             }
         }
 
+        /// <summary>Enabled resident plugins, in discovery order. A disabled or deleted plugin is not returned.</summary>
+        public static List<WheelExpansionEntry> EnabledResidents()
+        {
+            lock (SyncRoot)
+            {
+                EnsureLoaded();
+                List<WheelExpansionEntry> result = new List<WheelExpansionEntry>();
+                for (int i = 0; i < _entries.Count; i++)
+                    if (_entries[i].Enabled && _entries[i].Resident) result.Add(_entries[i]);
+                return result;
+            }
+        }
+
         /// <summary>
         /// Enables or disables every expansion provided by one plugin DLL. The state is
         /// stored next to the plugin files, so it survives restarts without touching the
@@ -325,7 +388,7 @@ namespace DesktopTurntable
                 for (int i = 0; i < _entries.Count; i++)
                 {
                     WheelExpansionEntry entry = _entries[i];
-                    if (!entry.Enabled) continue;
+                    if (!entry.Enabled || entry.Resident) continue;
                     bool match = false;
                     try { match = entry.Expansion.Matches(context); }
                     catch (Exception ex) { AppLog.Error("Wheel expansion match failed: " + entry.Id, ex); }
@@ -349,6 +412,7 @@ namespace DesktopTurntable
             if (_entries != null) return;
             string dir = ExpansionsDirectory;
             LoadStateLocked(dir);
+            EnsureBundledResidentPluginLocked(dir);
             CleanupPendingDeletesLocked(dir);
             List<WheelExpansionEntry> entries = new List<WheelExpansionEntry>();
             HashSet<string> ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -387,6 +451,7 @@ namespace DesktopTurntable
             e.Priority = priority;
             e.BuiltIn = builtIn;
             e.Enabled = builtIn || _disabled == null || !_disabled.Contains(id.ToLowerInvariant());
+            e.Resident = expansion is WheelResidentPlugin;
             e.Source = source;
             e.Expansion = expansion;
             entries.Add(e);
@@ -443,6 +508,41 @@ namespace DesktopTurntable
                 _pluginSources.TryGetValue(_plugins[i], out source);
                 Add(entries, ids, _plugins[i], false, source);
             }
+        }
+
+        /// <summary>
+        /// First-run migration: the Settings resident plugin used to be hard-coded in the host.
+        /// Release builds embed its DLL and drop it into the user's expansions folder once, so
+        /// it immediately appears in plugin management and can afterwards be disabled, deleted,
+        /// updated or reinstalled from the store like any other plugin. The marker deliberately
+        /// survives deletion; a user who removes it must not get it silently recreated.
+        /// Tests and callers using DirectoryOverride are never seeded.
+        /// </summary>
+        private static void EnsureBundledResidentPluginLocked(string dir)
+        {
+            if (!string.IsNullOrEmpty(DirectoryOverride)) return;
+            try
+            {
+                string marker = Path.Combine(dir, ".bundled-settings-v1");
+                if (File.Exists(marker)) return;
+                Assembly self = Assembly.GetExecutingAssembly();
+                using (Stream resource = self.GetManifestResourceStream("DesktopTurntable.Bundled.SettingsResidentPlugin.dll"))
+                {
+                    if (resource == null) return;
+                    Directory.CreateDirectory(dir);
+                    string target = Path.Combine(dir, "SettingsResidentPlugin.dll");
+                    if (!File.Exists(target))
+                    {
+                        string temp = target + ".seed";
+                        using (FileStream fs = new FileStream(temp, FileMode.Create, FileAccess.Write))
+                            resource.CopyTo(fs);
+                        File.Move(temp, target);
+                        AppLog.Debug("Installed bundled Settings resident plugin: " + target);
+                    }
+                    File.WriteAllText(marker, "桌面转盘内置常驻插件设迁移标记；删除插件后保留此文件可防止自动重装。", new UTF8Encoding(false));
+                }
+            }
+            catch (Exception ex) { AppLog.Debug("Seed bundled Settings resident plugin failed: " + ex.Message); }
         }
 
         private static WheelExpansionEntry FindAnyLocked(string id)

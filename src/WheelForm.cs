@@ -36,6 +36,8 @@ namespace DesktopTurntable
         private int _veilFadeMs = 260;
         private int _veilFadeOutMs = 260;
         private float _backdropBrightness = 1f;
+        private int _backdropBlur;
+        private byte[] _blurScratch;
         private float _effectOriginX;
         private float _effectOriginY;
         private float _backdropOriginX;
@@ -187,12 +189,35 @@ namespace DesktopTurntable
         /// <summary>Reloads veil opacity, brightness and fade timing from the control-panel settings.</summary>
         public void ReloadBackdropSettings()
         {
+            WheelLayout.ReloadVisualSettings();
             _targetOpacity = AppSettings.GetBackdropOpacity();
             _veilFadeMs = AppSettings.GetBackdropFadeInMs();
             _veilFadeOutMs = AppSettings.GetBackdropFadeOutMs();
             _backdropBrightness = AppSettings.GetBackdropBrightness();
+            _backdropBlur = AppSettings.IsBackdropBlurEnabled() ? AppSettings.GetBackdropBlur() : 0;
             DisposeBackdropStatic();
             if (_effect != null) _effect.SetOrigin(_effectOriginX, _effectOriginY);
+            // Apply View-settings edits to the page already on screen as well as to the next open.
+            if (_page != null)
+            {
+                try
+                {
+                    IconExtractor.RebuildPageSprites(_page, _dpi);
+                    Rectangle bounds = new Rectangle(0, 0, Math.Max(1, _monitorBounds.Width), Math.Max(1, _monitorBounds.Height));
+                    if (_spaceMode)
+                    {
+                        ApplySpaceLayout(_page, _spacePinCount, _spaceWindowCount, _spaceResidentCount, _spacePageIndex);
+                    }
+                    else if (_catalog != null)
+                    {
+                        _layout = WheelLayout.Build(bounds, _dpi, _centerX, _centerY, _page.Items.Count,
+                            _pageIndex, _catalog.PageCount, _catalog.TotalCount);
+                    }
+                    if (_layout != null && _hoverIndex >= _layout.Items.Count) { _hoverIndex = -1; ResetHoverFields(); }
+                }
+                catch (Exception ex) { AppLog.Error("Apply live view settings failed", ex); }
+            }
+            if (IsHandleCreated && Visible) RequestRender();
         }
 
         /// <summary>Centres position-aware effects (solar system, ripples) on the long-press point in monitor coordinates.</summary>
@@ -882,6 +907,81 @@ namespace DesktopTurntable
             Marshal.Copy(_layerBytes, 0, _layerBits, len);
         }
 
+        /// <summary>Separable box blur of the opaque backdrop before the veil (and the sharp wheel) are drawn.</summary>
+        private void ApplyBackdropBlur(int w, int h)
+        {
+            if (_backdropBlur <= 0 || _layerBitmap == null || _layerBits == IntPtr.Zero) return;
+            int radius = (int)Math.Round(_backdropBlur * _dpi);
+            if (radius <= 0) return;
+            if (radius > 64) radius = 64;
+            int len = w * h * 4;
+            if (_blurScratch == null || _blurScratch.Length != len) _blurScratch = new byte[len];
+            Marshal.Copy(_layerBits, _layerBytes, 0, len);
+            byte[] src = _layerBytes;
+            byte[] tmp = _blurScratch;
+            int window = radius * 2 + 1;
+            int half = window / 2;
+            // Horizontal pass: src -> tmp.
+            for (int y = 0; y < h; y++)
+            {
+                int row = y * w * 4;
+                long b = 0, g = 0, r = 0;
+                for (int k = -radius; k <= radius; k++)
+                {
+                    int xx = k < 0 ? 0 : (k >= w ? w - 1 : k);
+                    int o = row + xx * 4;
+                    b += src[o]; g += src[o + 1]; r += src[o + 2];
+                }
+                for (int x = 0; x < w; x++)
+                {
+                    int o = row + x * 4;
+                    tmp[o] = (byte)((b + half) / window);
+                    tmp[o + 1] = (byte)((g + half) / window);
+                    tmp[o + 2] = (byte)((r + half) / window);
+                    tmp[o + 3] = 255;
+                    int xout = x - radius;
+                    if (xout < 0) xout = 0;
+                    int xin = x + radius + 1;
+                    if (xin >= w) xin = w - 1;
+                    int oo = row + xout * 4;
+                    int oi = row + xin * 4;
+                    b += src[oi] - src[oo];
+                    g += src[oi + 1] - src[oo + 1];
+                    r += src[oi + 2] - src[oo + 2];
+                }
+            }
+            // Vertical pass: tmp -> src (the original layer bytes).
+            for (int x = 0; x < w; x++)
+            {
+                int col = x * 4;
+                long b = 0, g = 0, r = 0;
+                for (int k = -radius; k <= radius; k++)
+                {
+                    int yy = k < 0 ? 0 : (k >= h ? h - 1 : k);
+                    int o = yy * w * 4 + col;
+                    b += tmp[o]; g += tmp[o + 1]; r += tmp[o + 2];
+                }
+                for (int y = 0; y < h; y++)
+                {
+                    int o = y * w * 4 + col;
+                    src[o] = (byte)((b + half) / window);
+                    src[o + 1] = (byte)((g + half) / window);
+                    src[o + 2] = (byte)((r + half) / window);
+                    src[o + 3] = 255;
+                    int yout = y - radius;
+                    if (yout < 0) yout = 0;
+                    int yin = y + radius + 1;
+                    if (yin >= h) yin = h - 1;
+                    int oo = yout * w * 4 + col;
+                    int oi = yin * w * 4 + col;
+                    b += tmp[oi] - tmp[oo];
+                    g += tmp[oi + 1] - tmp[oo + 1];
+                    r += tmp[oi + 2] - tmp[oo + 2];
+                }
+            }
+            Marshal.Copy(src, 0, _layerBits, len);
+        }
+
         private void RenderLayered(int w, int h)
         {
             if (w <= 0 || h <= 0 || !IsHandleCreated || SuppressWindow) return;
@@ -894,7 +994,8 @@ namespace DesktopTurntable
                     PrepareSurface(g);
                     DrawBackdrop(g, w, h, false);
                 }
-                // Pass 2: turn only the backdrop pixels translucent.
+                // Pass 2: soften the backdrop when blur is enabled, then turn only its pixels translucent.
+                ApplyBackdropBlur(w, h);
                 ApplyVeilAlpha();
                 // Pass 3: wheel, icons, titles and hints keep their own full opacity.
                 using (Graphics g = Graphics.FromImage(_layerBitmap))
@@ -1001,10 +1102,13 @@ namespace DesktopTurntable
                         int penG = (int)Math.Round(255 + (206 - 255) * hp);
                         int penB = (int)Math.Round(255 + (110 - 255) * hp);
                         float penW = (1.0f + 1.0f * hp) * dpi;
-                        using (SolidBrush hf = new SolidBrush(Color.FromArgb(fillA, 245, 196, 92)))
-                            g.FillEllipse(hf, x - tileR, y - tileR, tileR * 2f, tileR * 2f);
-                        using (Pen hpen = new Pen(Color.FromArgb(penA, penR, penG, penB), penW))
-                            g.DrawEllipse(hpen, x - tileR, y - tileR, tileR * 2f, tileR * 2f);
+                        using (GraphicsPath hoverPath = WheelLayout.CreateTilePath(new RectangleF(x - tileR, y - tileR, tileR * 2f, tileR * 2f)))
+                        {
+                            using (SolidBrush hf = new SolidBrush(Color.FromArgb(fillA, 245, 196, 92)))
+                                g.FillPath(hf, hoverPath);
+                            using (Pen hpen = new Pen(Color.FromArgb(penA, penR, penG, penB), penW))
+                                g.DrawPath(hpen, hoverPath);
+                        }
                         float iconSize = L.IconPx * WheelLayout.IconTileScale * (1f + (WheelLayout.HoverIconScale - 1f) * hp);
                         if (item != null && item.Icon != null)
                         {
@@ -1071,8 +1175,11 @@ namespace DesktopTurntable
                     }
 
                     float tr = WheelLayout.TileRadius(L.IconPx) * shrink;
-                    g.FillEllipse(normalFill, x - tr, y - tr, tr * 2f, tr * 2f);
-                    g.DrawEllipse(normalPen, x - tr, y - tr, tr * 2f, tr * 2f);
+                    using (GraphicsPath normalPath = WheelLayout.CreateTilePath(new RectangleF(x - tr, y - tr, tr * 2f, tr * 2f)))
+                    {
+                        g.FillPath(normalFill, normalPath);
+                        g.DrawPath(normalPen, normalPath);
+                    }
                     if (item != null && item.Icon != null)
                     {
                         float iconSize = item.Icon.Width * shrink;
@@ -1276,7 +1383,7 @@ namespace DesktopTurntable
         /// <summary>Draws an item's name under its tile (used for the hovered item and as sprite fallback).</summary>
         private void DrawItemLabel(Graphics g, string name, float itemX, float itemY, int iconPx, bool hover)
         {
-            if (string.IsNullOrEmpty(name)) return;
+            if (WheelLayout.LabelMode != 0 || string.IsNullOrEmpty(name)) return;
             EnsureLabelFonts();
             float dpi = _dpi;
             float tileR = WheelLayout.TileRadius(iconPx);
@@ -1323,7 +1430,7 @@ namespace DesktopTurntable
 
         private void DrawItemLabelColored(Graphics g, string name, float itemX, float itemY, int iconPx, Color color, bool bold)
         {
-            if (string.IsNullOrEmpty(name)) return;
+            if (WheelLayout.LabelMode == 2 || string.IsNullOrEmpty(name)) return;
             EnsureLabelFonts();
             float dpi = _dpi;
             float tileR = WheelLayout.TileRadius(iconPx);

@@ -40,6 +40,9 @@ internal static class SpaceTests
         WheelSpaceBuilder.TestWindows = new List<OpenWindowInfo>();
         WheelSpaceBuilder.TestWindows.Add(new OpenWindowInfo { Hwnd = Win1, Title = "测试窗口一", ProcessPath = _appPin });
         WheelSpaceBuilder.TestWindows.Add(new OpenWindowInfo { Hwnd = Win2, Title = "测试窗口二", ProcessPath = _appPin });
+        // The Settings resident plugin was extracted to the store in v1.8.0.
+        // Tests register their own resident plugin through TESTHOOKS, with no built-in fallback.
+        WheelExpansionRegistry.TestExpansions.Add(new TestResidentExpansion());
 
         try
         {
@@ -670,6 +673,7 @@ internal static class SpaceTests
             TestWheelExpansion.ReturnEmpty = false;
             WheelExpansionRegistry.TestExpansions.Clear();
             WheelExpansionRegistry.TestExpansions.Add(new TestWheelExpansion());
+            WheelExpansionRegistry.TestExpansions.Add(new TestResidentExpansion());
             WheelExpansionRegistry.Reload();
             SpacePins.Save(new List<string> { _folderPin });
             int launches2 = 0, switches2 = 0;
@@ -745,6 +749,7 @@ internal static class SpaceTests
             TestWheelExpansion.TabMode = false;
             TestWheelExpansion.TargetProcessName = null;
             WheelExpansionRegistry.TestExpansions.Clear();
+            WheelExpansionRegistry.TestExpansions.Add(new TestResidentExpansion());
             WheelExpansionRegistry.Reload();
             SpacePins.Save(new List<string> { _folderPin, _appPin });
             _c.TestBlank = true;
@@ -820,6 +825,7 @@ internal static class SpaceTests
             TestWheelExpansion.ReturnEmpty = false;
             WheelExpansionRegistry.TestExpansions.Clear();
             WheelExpansionRegistry.TestExpansions.Add(new TestWheelExpansion());
+            WheelExpansionRegistry.TestExpansions.Add(new TestResidentExpansion());
             WheelExpansionRegistry.Reload();
             _c.TestBlank = true;
 
@@ -925,6 +931,7 @@ internal static class SpaceTests
         {
             TestWheelExpansion.ReturnEmpty = false;
             WheelExpansionRegistry.TestExpansions.Clear();
+            WheelExpansionRegistry.TestExpansions.Add(new TestResidentExpansion());
             WheelExpansionRegistry.Reload();
             WheelSpaceBuilder.TestWindows = saved;
             SpacePins.Save(new List<string> { _folderPin, _appPin });
@@ -1025,6 +1032,40 @@ internal static class SpaceTests
         {
             WheelSpaceBuilder.TestWindows = savedWindows;
             SpacePins.Save(new List<string> { _folderPin, _appPin });
+        }
+    }
+
+    /// <summary>A resident plugin fixture: it stays on the outer ring without owning any window.</summary>
+    private sealed class TestResidentExpansion : WheelResidentPlugin
+    {
+        public static int ExpandCount;
+        public static int AdjustCount;
+        public static int ActivateCount;
+        public override string Id { get { return "test-resident"; } }
+        public override string DisplayName { get { return "测试常驻"; } }
+        public override string IconSvg
+        {
+            get { return "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect x='3' y='3' width='58' height='58' rx='16' fill='#0EA5E9'/><circle cx='32' cy='32' r='14' fill='#fff'/></svg>"; }
+        }
+        public override IList<WheelExpansionItem> Expand(WheelExpansionContext context)
+        {
+            ExpandCount++;
+            List<WheelExpansionItem> list = new List<WheelExpansionItem>();
+            WheelExpansionItem item = new WheelExpansionItem();
+            item.Title = "常驻测试项";
+            item.Data = "resident-payload";
+            item.WheelAdjustable = true;
+            list.Add(item);
+            return list;
+        }
+        public override bool Adjust(WheelExpansionContext context, WheelExpansionItem item, int steps)
+        {
+            AdjustCount++;
+            return true;
+        }
+        public override void Activate(WheelExpansionContext context, WheelExpansionItem item)
+        {
+            ActivateCount++;
         }
     }
 }

@@ -5,7 +5,7 @@ using System.Text;
 namespace DesktopTurntable
 {
     /// <summary>Minimal file logger. Debug logging is opt-in via DESKTOP_TURNTABLE_DEBUG=1.</summary>
-    internal static class AppLog
+    public static class AppLog
     {
         private static readonly object Sync = new object();
         private const long MaxBytes = 256 * 1024;

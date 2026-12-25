@@ -140,7 +140,7 @@ internal static class AdvancedFeatureTests
         }
 
         // ---- resident Settings plugin (capability-aware) ----
-        SettingsExpansion settings = new SettingsExpansion();
+        SettingsResidentPlugin settings = new SettingsResidentPlugin();
         WheelExpansionContext ctx = new WheelExpansionContext();
         bool beforeAdvanced = AppSettings.IsAdvancedSpaceEnabled();
         bool beforeGame = AppSettings.IsGameModeOn();

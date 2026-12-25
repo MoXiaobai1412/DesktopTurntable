@@ -259,7 +259,8 @@ namespace DesktopTurntable
                     {
                         try { ReloadRegistryAfterChange(); }
                         catch (Exception ex) { AppLog.Error("Reload plugin registry after install failed", ex); }
-                        if (_notify != null) _notify((wasUpdate ? "已更新" : "已下载") + (_effect ? "灰幕特效：" : "转盘空间拓展：") + item.Name + "。", true);
+                        string installedKind = _effect ? "灰幕特效：" : (item.Resident ? "常驻插件：" : "转盘空间拓展：");
+                        if (_notify != null) _notify((wasUpdate ? "已更新" : "已下载") + installedKind + item.Name + "。", true);
                     }
                     else if (_notify != null) _notify((wasUpdate ? "更新" : "下载") + "失败：" + error, false);
                     _busyId = null;
@@ -292,7 +293,7 @@ namespace DesktopTurntable
                         try { _controller.SetBackdropEffect(effective.Id); } catch { }
                     }
                 }
-                if (_notify != null) _notify((!enabled ? "已启用：" : "已禁用：") + item.Name + "。", true);
+                if (_notify != null) _notify((!enabled ? "已启用：" : "已禁用：") + (item.Resident ? "常驻插件 " : "") + item.Name + "。", true);
             }
             _signature = "\0force";
             if (_refreshAll != null) _refreshAll(); else RefreshState();
@@ -301,7 +302,7 @@ namespace DesktopTurntable
         private void DeletePlugin(MarketItem item)
         {
             if (item == null || _busyId != null) return;
-            string kind = _effect ? "灰幕特效" : "转盘空间拓展";
+            string kind = _effect ? "灰幕特效" : (item.Resident ? "常驻插件" : "转盘空间拓展");
             string text = "确定要删除这个" + kind + "插件吗？\r\n\r\n" + item.Name + "\r\n" + item.InstallPath +
                 "\r\n\r\n插件文件将被删除，随后仍可从商店重新下载。";
             if (MessageBox.Show(FindForm(), text, "删除插件", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
@@ -442,7 +443,7 @@ namespace DesktopTurntable
             MarketItem item = Evaluation.Item;
             string title = item.Name;
             PanelTheme.DrawText(g, title, PanelTheme.GetFont(14.8f, FontStyle.Bold), PanelTheme.TextPrimary, 20f, 9f, textW, 24f, StringAlignment.Near, StringAlignment.Center, false, true);
-            string kind = _effect ? "灰幕特效" : "转盘空间拓展";
+            string kind = _effect ? "灰幕特效" : (item.Resident ? "常驻插件" : "转盘空间拓展");
             string meta = "v" + item.Version + "  ·  " + kind;
             if (_effect ? (Evaluation.Installed || Evaluation.UpdateAvailable) : (Evaluation.Installed || Evaluation.UpdateAvailable))
                 meta += "  ·  " + (_enabled ? "已启用" : "已停用");

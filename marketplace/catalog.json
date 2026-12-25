@@ -133,6 +133,18 @@
       "path": "expansions/QqMusicExpansion.dll",
       "sha256": "76cc2c3fcd7ae75b7a12b99f773555b0269af2ad9763e8ae8d46f00f81340b8b",
       "size": 14336
+    },
+    {
+      "id": "example-settings",
+      "kind": "expansion",
+      "residency": "resident",
+      "name": "设置 · 常驻快捷开关",
+      "version": "1.0.0",
+      "description": "常驻插件：无需打开应用即可驻留转盘空间第二圈，悬停展开 WLAN、飞行模式、节能、夜间模式、亮度与音量等系统快捷控制；可在插件管理中随时启用、禁用或删除。",
+      "file": "SettingsResidentPlugin.dll",
+      "path": "expansions/SettingsResidentPlugin.dll",
+      "sha256": "f6e06cea1a45570abf1a52ac9b0bce2730a8529fd7ad74e66d5262cbec85c894",
+      "size": 10240
     }
   ]
 }

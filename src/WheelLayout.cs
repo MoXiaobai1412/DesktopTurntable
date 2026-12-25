@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 
 namespace DesktopTurntable
 {
@@ -77,6 +78,28 @@ namespace DesktopTurntable
         // spreading out from the desktop icon, not a handful of oversized logos.
         private static readonly int[] IconDip = { 56, 47, 40 };
 
+        // Snapshot of the view settings, refreshed by WheelForm when the user changes them. Keeping
+        // this in memory avoids opening the registry for every item on every paint frame.
+        public static int IconShape;
+        public static int LabelMode;
+        /// <summary>True only when names should be baked under every icon (mode: always show).</summary>
+        public static bool ShowLabels;
+        public static float WheelSizeFactor;
+        public static float RingSpacingFactor;
+        public static float InnerSpacingFactor;
+
+        static WheelLayout() { ReloadVisualSettings(); }
+
+        public static void ReloadVisualSettings()
+        {
+            IconShape = AppSettings.GetWheelIconShape();
+            LabelMode = AppSettings.GetWheelLabelMode();
+            ShowLabels = LabelMode == 0;
+            WheelSizeFactor = AppSettings.GetWheelSizePercent() / 100f;
+            RingSpacingFactor = AppSettings.GetWheelRingSpacingPercent() / 100f;
+            InnerSpacingFactor = AppSettings.GetWheelInnerSpacingPercent() / 100f;
+        }
+
         private struct Slot
         {
             public float X;
@@ -124,15 +147,59 @@ namespace DesktopTurntable
         {
             if (ringCount <= 0) return 0;
             if (ringCount > MaxRings) ringCount = MaxRings;
-            int px = (int)Math.Round(IconDip[ringCount - 1] * dpiScale);
-            return px < 24 ? 24 : px;
+            int px = (int)Math.Round(IconDip[ringCount - 1] * dpiScale * WheelSizeFactor);
+            return px < 20 ? 20 : px;
         }
 
         public static double[] GetRadiiFractions(int ringCount)
         {
             if (ringCount < 1) ringCount = 1;
             if (ringCount > MaxRings) ringCount = MaxRings;
-            return (double[])RadiiFractions[ringCount - 1].Clone();
+            double[] source = RadiiFractions[ringCount - 1];
+            double[] result = new double[source.Length];
+            double inner = source[0] * InnerSpacingFactor;
+            result[0] = inner;
+            for (int i = 1; i < source.Length; i++)
+                result[i] = inner + (source[i] - source[0]) * RingSpacingFactor;
+            return result;
+        }
+
+        /// <summary>Tile outline selected in View settings. Caller disposes it.</summary>
+        public static GraphicsPath CreateTilePath(RectangleF rect)
+        {
+            GraphicsPath path = new GraphicsPath();
+            if (IconShape == 2)
+            {
+                path.AddRectangle(rect);
+                return path;
+            }
+            if (IconShape == 3)
+            {
+                path.AddPolygon(new PointF[]
+                {
+                    new PointF(rect.Left + rect.Width * 0.5f, rect.Top),
+                    new PointF(rect.Right, rect.Top + rect.Height * 0.5f),
+                    new PointF(rect.Left + rect.Width * 0.5f, rect.Bottom),
+                    new PointF(rect.Left, rect.Top + rect.Height * 0.5f)
+                });
+                path.CloseFigure();
+                return path;
+            }
+            if (IconShape == 0)
+            {
+                path.AddEllipse(rect);
+                return path;
+            }
+            // Rounded square, with a radius proportional to the tile so it scales at every DPI.
+            float radius = Math.Min(rect.Width, rect.Height) * 0.24f;
+            float d = radius * 2f;
+            float x = rect.Left, y = rect.Top, r = rect.Right, b = rect.Bottom;
+            path.AddArc(x, y, d, d, 180f, 90f);
+            path.AddArc(r - d, y, d, d, 270f, 90f);
+            path.AddArc(r - d, b - d, d, d, 0f, 90f);
+            path.AddArc(x, b - d, d, d, 90f, 90f);
+            path.CloseFigure();
+            return path;
         }
 
         // ----- shared item footprint metrics (used by layout, icon sprites and hover painting) -----
@@ -454,9 +521,9 @@ namespace DesktopTurntable
         /// </summary>
         public static float GetSpaceRadius(int ring, float dpiScale, int iconPx)
         {
-            float inner = Math.Max(TileRadius(iconPx) * 2f, LabelMaxWidth(iconPx, dpiScale));
+            float inner = Math.Max(TileRadius(iconPx) * 2f, LabelMaxWidth(iconPx, dpiScale)) * InnerSpacingFactor;
             if (ring <= 0) return inner;
-            return inner / (2f * (float)Math.Sin(Math.PI / SpaceWindowCap));
+            return inner * RingSpacingFactor / (2f * (float)Math.Sin(Math.PI / SpaceWindowCap));
         }
 
         /// <summary>True when the whole footprint (tile + label) is inside the screen and clear of the title/hint bars.</summary>

@@ -13,7 +13,7 @@ namespace DesktopTurntable
     /// <summary>
     /// Redesigned control panel: grouping, nested hover navigation and reorganised pages.
     /// </summary>
-    internal sealed class ControlPanelForm : Form
+    internal sealed class ControlPanelForm : Form, IMessageFilter
     {
         private const int LogicalWidth = 1040;
         private const int LogicalHeight = 650;
@@ -35,7 +35,6 @@ namespace DesktopTurntable
         private readonly Dictionary<string, Panel> _pages = new Dictionary<string, Panel>();
         private GeneralSettingsPage _generalPage;
         private SpaceSettingsPage _spaceSettingsPage;
-        private SpacePinsHostPage _spacePinsPage;
         private PluginGroupPage _spacePluginsPage;
         private MarketStorePage _spaceStorePage;
         private AppearanceSettingsPage _appearanceSettingsPage;
@@ -47,6 +46,9 @@ namespace DesktopTurntable
         private bool _dragging;
         private Point _dragCursorStart;
         private Point _dragFormStart;
+        private bool _wheelFilterRegistered;
+        private string _wheelLandingKey;
+        private bool _wheelLandingBottom;
 
         public ControlPanelForm(WheelController controller, string startPage)
         {
@@ -96,7 +98,22 @@ namespace DesktopTurntable
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
+            if (!_wheelFilterRegistered)
+            {
+                Application.AddMessageFilter(this);
+                _wheelFilterRegistered = true;
+            }
             try { int preference = 2; DwmSetWindowAttribute(Handle, 33, ref preference, sizeof(int)); } catch { }
+        }
+
+        protected override void OnHandleDestroyed(EventArgs e)
+        {
+            if (_wheelFilterRegistered)
+            {
+                Application.RemoveMessageFilter(this);
+                _wheelFilterRegistered = false;
+            }
+            base.OnHandleDestroyed(e);
         }
 
         private static string RootOf(string key)
@@ -114,6 +131,7 @@ namespace DesktopTurntable
             {
                 case "overview": return "general";
                 case "space": return "space-settings";
+                case "space-pins": return "space-settings";
                 case "appearance": return "appearance-settings";
                 case "plugins": return "space-plugins";
                 case "update": return "general";
@@ -126,11 +144,10 @@ namespace DesktopTurntable
             _sidebar = new PanelSidebar();
             _sidebar.AddItem("general", "通用设置", GlyphKind.Overview);
             _sidebar.AddGroup("space", "转盘空间", GlyphKind.Wheel);
-            _sidebar.AddChild("space", "space-settings", "设置", GlyphKind.Clock);
-            _sidebar.AddChild("space", "space-pins", "常用项", GlyphKind.Folder);
+            _sidebar.AddChild("space", "space-settings", "转盘空间设置", GlyphKind.Clock);
             _sidebar.AddChild("space", "space-plugins", "插件拓展", GlyphKind.Sparkle);
             _sidebar.AddGroup("appearance", "外观与灰幕", GlyphKind.Backdrop);
-            _sidebar.AddChild("appearance", "appearance-settings", "设置", GlyphKind.ShortcutArrow);
+            _sidebar.AddChild("appearance", "appearance-settings", "视图设置", GlyphKind.ShortcutArrow);
             _sidebar.AddChild("appearance", "backdrop-home", "灰幕背景", GlyphKind.Backdrop);
             _sidebar.AddItem("icons", "自定义图标", GlyphKind.Folder);
             _sidebar.AddItem("help", "使用说明", GlyphKind.Help);
@@ -168,7 +185,6 @@ namespace DesktopTurntable
             Action<string, bool> notify = delegate(string m, bool ok) { ShowToast(m, ok); };
             _generalPage = new GeneralSettingsPage(_controller, notify, ApplyShortcutArrows, RefreshAll);
             _spaceSettingsPage = new SpaceSettingsPage(notify, RefreshAll);
-            _spacePinsPage = new SpacePinsHostPage(notify, RefreshAll);
             _spacePluginsPage = new PluginGroupPage(_controller, false, notify, RefreshAll, delegate { Navigate("space-store"); });
             _spaceStorePage = new MarketStorePage(_controller, "expansion", notify, RefreshAll, delegate { Navigate("space-plugins"); });
             _appearanceSettingsPage = new AppearanceSettingsPage(_controller, notify, RefreshAll, ApplyShortcutArrows);
@@ -180,7 +196,6 @@ namespace DesktopTurntable
 
             _pages["general"] = _generalPage;
             _pages["space-settings"] = _spaceSettingsPage;
-            _pages["space-pins"] = _spacePinsPage;
             _pages["space-plugins"] = _spacePluginsPage;
             _pages["space-store"] = _spaceStorePage;
             _pages["appearance-settings"] = _appearanceSettingsPage;
@@ -237,6 +252,83 @@ namespace DesktopTurntable
             base.OnKeyDown(e);
         }
 
+        /// <summary>
+        /// Page-boundary wheel navigation: at the top, wheel up opens the previous page at its top;
+        /// at the bottom, wheel down opens the next page at its bottom.
+        /// </summary>
+        public bool PreFilterMessage(ref Message m)
+        {
+            if (m.Msg != Native.WM_MOUSEWHEEL || !Visible || !Enabled || IsDisposed) return false;
+            if (_host == null || _currentPage == null || !_pages.ContainsKey(_currentPage)) return false;
+            if (!Bounds.Contains(Cursor.Position)) return false;
+            if (_pageFadeTimer != null && _pageFadeTimer.Enabled) return false;
+
+            int delta = unchecked((short)((m.WParam.ToInt64() >> 16) & 0xFFFF));
+            if (delta == 0) return false;
+
+            // Keep the existing wheel-to-adjust behaviour of sliders.
+            Control target = Control.FromHandle(m.HWnd);
+            for (Control c = target; c != null; c = c.Parent)
+            {
+                if (c is SliderCard || c is SliderRow) return false;
+            }
+
+            Panel page = _pages[_currentPage];
+            if (!page.Visible || !page.AutoScroll) return false;
+            int maxScroll = MaxVerticalScroll(page);
+            int scrollY = Math.Max(0, -page.AutoScrollPosition.Y);
+            if (delta > 0 && scrollY <= 1) return NavigateByWheel(-1);
+            if (delta < 0 && scrollY >= maxScroll - 1) return NavigateByWheel(1);
+            return false;
+        }
+
+        private static int MaxVerticalScroll(ScrollableControl page)
+        {
+            return Math.Max(0, page.DisplayRectangle.Height - page.ClientSize.Height);
+        }
+
+        private bool NavigateByWheel(int direction)
+        {
+            List<string> order = new List<string>();
+            order.Add("general");
+            if (AppSettings.IsSpaceEnabled())
+            {
+                order.Add("space-settings");
+                order.Add("space-plugins");
+            }
+            order.Add("appearance-settings");
+            order.Add("backdrop-home");
+            order.Add("icons");
+            order.Add("help");
+
+            int index = order.IndexOf(_currentPage);
+            if (index < 0) return false;
+            int targetIndex = index + direction;
+            if (targetIndex < 0 || targetIndex >= order.Count) return false;
+            string targetKey = order[targetIndex];
+            if (!_pages.ContainsKey(targetKey)) return false;
+
+            _wheelLandingKey = targetKey;
+            _wheelLandingBottom = direction > 0;
+            Navigate(targetKey);
+            return true;
+        }
+
+        private void ApplyWheelLanding(string key)
+        {
+            if (_wheelLandingKey != key) return;
+            _wheelLandingKey = null;
+            Panel page;
+            if (_pages == null || !_pages.TryGetValue(key, out page)) return;
+            try
+            {
+                int targetY = _wheelLandingBottom ? MaxVerticalScroll(page) : 0;
+                page.AutoScrollPosition = new Point(0, targetY);
+                _wheelLandingBottom = false;
+            }
+            catch (Exception ex) { AppLog.Error("Apply wheel page landing failed", ex); }
+        }
+
         private void Navigate(string key)
         {
             key = NormalizeKey(key);
@@ -249,6 +341,7 @@ namespace DesktopTurntable
                 CompletePageFade();
                 ApplyPageVisibility(key);
                 RefreshPageForKey(key);
+                ApplyWheelLanding(key);
                 _sidebar.SelectItem(key);
                 UpdateHeaderState();
                 return;
@@ -274,6 +367,7 @@ namespace DesktopTurntable
             _toast.BringToFront();
             _pageFadeTimer.Start();
             RefreshPageForKey(key);
+            ApplyWheelLanding(key);
             _sidebar.SelectItem(key);
             UpdateHeaderState();
         }
@@ -368,14 +462,9 @@ namespace DesktopTurntable
                     _generalPage.RefreshState();
                     break;
                 case "space-settings":
-                    _header.Title = "转盘空间 · 设置";
-                    _header.Subtitle = "响应时间、高级模式与网址打开方式。";
+                    _header.Title = "转盘空间设置";
+                    _header.Subtitle = "响应时间、高级模式、网址打开方式，以及第一层常用项的排序、编辑与添加。";
                     _spaceSettingsPage.RefreshState();
-                    break;
-                case "space-pins":
-                    _header.Title = "转盘空间 · 常用项";
-                    _header.Subtitle = "配置转盘第一层的六个常用项，可改名、换图标和排序。";
-                    _spacePinsPage.ReloadFromDisk();
                     break;
                 case "space-plugins":
                     _header.Title = "转盘空间 · 插件拓展";
@@ -388,13 +477,13 @@ namespace DesktopTurntable
                     _spaceStorePage.RefreshState();
                     break;
                 case "appearance-settings":
-                    _header.Title = "外观与灰幕 · 设置";
-            _header.Subtitle = "快捷方式小箭头与灰幕不透明度、亮度、渐变速度。";
+                    _header.Title = "视图设置";
+                    _header.Subtitle = "转盘图标、名称、大小与间距，以及灰幕透明度、亮度、模糊度和渐变速度。";
                     _appearanceSettingsPage.RefreshState();
                     break;
                 case "backdrop-home":
                     _header.Title = "外观与灰幕 · 灰幕背景";
-                    _header.Subtitle = "挑选、启用或管理灰幕特效；灰幕外观参数请前往左侧「设置」。";
+                    _header.Subtitle = "挑选、启用或管理灰幕特效；灰幕外观参数请前往左侧「视图设置」。";
                     _backdropPage.RefreshState();
                     break;
                 case "backdrop-store":

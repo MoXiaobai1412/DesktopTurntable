@@ -16,7 +16,7 @@ namespace DesktopTurntable
     /// <summary>Version of the desktop application itself (plugins and effects have their own versions).</summary>
     internal static class AppVersion
     {
-        public const string Current = "1.7.4";
+        public const string Current = "1.8.0";
         public static readonly string GitHubOwner = "MoXiaobai1412";
         public static readonly string GitHubRepo = "DesktopTurntable";
         public static string ReleasesPage { get { return "https://github.com/" + GitHubOwner + "/" + GitHubRepo + "/releases"; } }
@@ -73,6 +73,8 @@ namespace DesktopTurntable
         public string Url;
         public string Sha256;
         public long Size;
+        /// <summary>Catalog residency:"resident" marks an always-available wheel-space plugin.</summary>
+        public bool Resident;
         public bool IsEffect { get { return string.Equals(Kind, "effect", StringComparison.OrdinalIgnoreCase); } }
         public string InstallPath
         {
@@ -637,6 +639,7 @@ namespace DesktopTurntable
                 item.Description = UpdateService.JsonString(block, "description");
                 item.FileName = UpdateService.JsonString(block, "file");
                 item.Sha256 = UpdateService.JsonString(block, "sha256").ToLowerInvariant();
+                item.Resident = string.Equals(UpdateService.JsonString(block, "residency"), "resident", StringComparison.OrdinalIgnoreCase);
                 string rel = UpdateService.JsonString(block, "path");
                 long size;
                 string sz = UpdateService.JsonString(block, "size");

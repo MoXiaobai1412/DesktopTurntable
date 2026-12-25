@@ -226,8 +226,79 @@ public static class WheelExpansionRegistry   // 发现、解析；一般插件�
 | `chrome-tabs-bookmarks` | `examples\ChromeExpansion.cs` + `BrowserExpansionCommon.cs` | Chrome · 标签页与收藏夹 | `chrome.exe` | 该浏览器的标签页（同 exe 汇总，UIA 读取）+「收藏夹」（可多层展开的书签树）；标签页图标优先网页 favicon，没有则 Chrome 默认图标 |
 | `edge-tabs-bookmarks` | `examples\EdgeExpansion.cs` + `BrowserExpansionCommon.cs` | Edge · 标签页与收藏夹 | `msedge.exe` | 同上（Edge 的 profile 与 favicon） |
 | `explorer-folders` | `examples\ExplorerFoldersExpansion.cs` | 资源管理器 · 所有文件夹窗口 | `explorer.exe` 的 `CabinetWClass` | 所有已打开的文件资源管理器窗口 → 任意多层子文件夹；松开文件夹项切到对应窗口/新开该路径 |
+| `example-settings` | `examples\expansions\SettingsResidentPlugin.cs` / `SettingsResidentPlugin` | 设置 | 常驻，不匹配窗口（继承 `WheelResidentPlugin`） | 转盘空间外环的「设置」入口；由商店的常驻插件安装，点击可展开系统快捷设置 |
 
 以前内置过的 `browser-tabs`（`BrowserTabsExpansion`）已移除；浏览器能力改由上面的 Chrome / Edge 两个独立插件提供，并通过 `WheelExpansionItem.Expandable` + `WheelExpansion.ExpandItem` + `WheelExpansionItem.IconPng` 支持可多层展开的收藏夹和网页 favicon。
+
+### 3.6 插件参数（v1.8.0）
+
+插件可以实现 `WheelExpansion.GetParameters()`，由控制面板自动生成参数表单。没有参数的旧插件不需要改动，默认声明为空。
+
+| 成员 | 类型 / 默认值 | 说明 |
+| --- | --- | --- |
+| `Key` | `string` | 参数键，读写值时使用；忽略首尾空白，比较不区分大小写 |
+| `Label` | `string` | 表单上的标题；为空时使用 `Key` |
+| `Description` | `string` | 可选说明，显示在标题下方并自动换行 |
+| `Placeholder` | `string` | 可选占位提示，输入为空时显示，不参与保存 |
+| `DefaultValue` | `string` | 尚未保存时的回退值，默认空字符串；用户显式保存的空字符串不会被默认值覆盖 |
+| `IsSecret` | `bool`，默认 `false` | `true` 时使用密码框以圆点遮蔽输入；它**不加密磁盘上的值** |
+| `Required` | `bool`，默认 `false` | `true` 时空白值不能保存 |
+| `MaxLength` | `int`，默认 `0` | 单值最大字符数限制；`0` 使用编辑器默认上限，持久层统一限制为最多 8192 字符 |
+
+在插件里读取参数最简便的方式是 `GetParameterValue(string key)`：它会按 `Id` 查询持久化值，未保存时回退到对应 `WheelPluginParameter.DefaultValue`。值立即生效，不需要重启主程序；宿主读取参数时也不会把密码字段写入日志。
+
+```csharp
+public sealed class TranslationExample : WheelExpansion
+{
+    public override string Id { get { return "example-translate"; } }
+    public override string DisplayName { get { return "示例翻译"; } }
+    public override bool Matches(WheelExpansionContext context) { return false; }
+
+    public override IList<WheelPluginParameter> GetParameters()
+    {
+        return new List<WheelPluginParameter>
+        {
+            new WheelPluginParameter
+            {
+                Key = "BaseURL", Label = "服务地址",
+                Description = "翻译接口的根地址，无需末尾斜杠",
+                Placeholder = "https://api.example.com/v1",
+                DefaultValue = "https://api.example.com/v1",
+                Required = true, MaxLength = 512
+            },
+            new WheelPluginParameter
+            {
+                Key = "APIKey", Label = "API Key",
+                Description = "服务商控制台签发的密钥，仅本机保存",
+                IsSecret = true, Required = true, MaxLength = 256
+            }
+        };
+    }
+
+    public override IList<WheelExpansionItem> Expand(WheelExpansionContext context)
+    {
+        string baseUrl = GetParameterValue("BaseURL");
+        string apiKey = GetParameterValue("APIKey");
+        // 在请求中使用 baseUrl / apiKey；不要将密钥写入异常消息或日志。
+        // 返回 WheelExpansionItem 列表；配置缺失时可返回空列表。
+        return new List<WheelExpansionItem>();
+    }
+}
+```
+
+已安装的拓展卡片若声明了至少一个有效参数，会显示「参数设置」。弹窗按 `DisplayName` / `Id` 分组，展示该插件的所有参数；保存时先校验必填与长度，再原子写入并刷新插件卡片。`GetParameterValue` 每次都读取最新保存值，所以下一次展开即可使用新配置。无声明参数的插件不显示按钮。旧数据或已被移除参数的历史值仍保留在文件里，重新声明同一个键即可再次读取。
+
+持久化位置是 `%LOCALAPPDATA%\DesktopTurntable\plugin-parameters.xml`，由公共静态类 `WheelPluginSettings` 管理，按键名（`Key`）与实际 `Id` 存储：
+
+```csharp
+public static string StoragePath { get; }                         // 当前参数的 XML 路径
+public static string StoragePathOverride;                        // 仅测试隔离用
+public static string GetValue(string pluginId, string key, string defaultValue);
+public static bool TryGetValue(string pluginId, string key, out string value);
+public static bool SetValue(string pluginId, string key, string value); // 写入成功返回 true
+```
+
+> **隐私提醒：** 参数文件是当前用户目录中的**明文 XML**，不是 Windows 凭据保险库。`APIKey` 等敏感值在界面里只做了视觉遮蔽，能读取该用户文件的人仍然能看到明文。请不要在共享或不受信任的电脑上保存高权限密钥；插件也应自行避免记录或外传这些值。
 
 ---
 
@@ -372,3 +443,4 @@ $wpf = @(
 - 同版本其它改动：灰幕淡入淡出（进入 0.26 秒逐渐变暗 / 退出 0.26 秒逐渐变亮）、转盘空间半径改为按槽位弦长计算（外环 18 槽位）等，细节见 `README.md` 的更新记录与「特性」一节。
 - 公开类型是 `WheelExpansion` 系列；`WheelExpansionRegistry` 是 static 类，插件**不需要**也不应该自行加载其它插件 DLL（交给宿主做）。
 - 本次改动：移除内置 `BrowserTabsExpansion`；新增 `WheelExpansionItem.IconPng` / `Expandable`、`WheelExpansion.ExpandItem`；新增 Chrome / Edge（标签页+收藏夹）与资源管理器（所有文件夹窗口）插件。
+- **v1.8.0**：新增 `WheelPluginParameter`、`WheelPluginSettings` 及 `WheelExpansion.GetParameters()` / `GetParameterValue(string key)`；控制面板为已安装插件自动生成参数表单，提供显隐遮蔽、必填与长度校验、默认值和恢复已保存值；参数保存到 `%LOCALAPPDATA%\DesktopTurntable\plugin-parameters.xml`（明文 XML，详见 3.6）。同时加入 `WheelResidentPlugin` 常驻插件基类和独立发布的「设置」常驻插件。

@@ -1,11 +1,11 @@
-#requires -version 5.1
+﻿#requires -version 5.1
 [CmdletBinding()]
 param(
     [string]$Configuration = "Release"
 )
 
 $ErrorActionPreference = "Stop"
-$root = Split-Path -Parent $MyInvocation.MyCommand.Path
+$root = $PSScriptRoot
 Set-Location $root
 
 $candidates = @(
@@ -33,7 +33,8 @@ $cscArgs += ("/win32manifest:" + (Join-Path $root "src\app.manifest"))
 $cscArgs += ("/out:" + $out)
 foreach ($r in $refs) { $cscArgs += "/reference:$r" }
 foreach ($r in $extraRefs) { $cscArgs += "/reference:$r" }
-$cscArgs += $sources
+$cscOptions = $cscArgs
+$cscArgs = @($cscOptions) + $sources
 
 Write-Host ("Compiler: " + $csc)
 & $csc @cscArgs
@@ -41,6 +42,38 @@ if ($LASTEXITCODE -ne 0) {
     Write-Error ("Build failed with exit code " + $LASTEXITCODE)
     exit $LASTEXITCODE
 }
+
+# 设置常驻插件已从宿主内建功能提取为独立插件。先编译宿主 API，再编译插件，
+# 最后把插件 DLL 作为可选的首启迁移资源嵌回宿主。这样新用户、升级用户和
+# 仅拿到 exe 的便携用户都能在「插件管理」里看到并管理它。
+$pluginOutDir = Join-Path -Path ([string]$root) -ChildPath 'marketplace\expansions'
+if (-not (Test-Path $pluginOutDir)) { New-Item -ItemType Directory -Path $pluginOutDir | Out-Null }
+$pluginOut = Join-Path $pluginOutDir "SettingsResidentPlugin.dll"
+$pluginSource = Join-Path $root "examples\expansions\SettingsResidentPlugin.cs"
+if (-not (Test-Path $pluginSource)) {
+    Write-Error ("Missing Settings resident plugin source: " + $pluginSource)
+    exit 1
+}
+$pluginArgs = @("/nologo", "/target:library", "/platform:anycpu", "/optimize+", "/debug-", "/codepage:65001", ("/out:" + $pluginOut), ("/reference:" + $out), "/reference:System.dll", $pluginSource)
+& $csc @pluginArgs
+if ($LASTEXITCODE -ne 0) {
+    Write-Error ("Settings resident plugin build failed with exit code " + $LASTEXITCODE)
+    exit $LASTEXITCODE
+}
+
+$bundledArgs = @($cscOptions | Where-Object { $_ -notlike "/out:*" })
+$bundledArgs += ("/out:" + $out)
+$bundledArgs += ("/resource:" + $pluginOut + ",DesktopTurntable.Bundled.SettingsResidentPlugin.dll")
+$bundledArgs += $sources
+Write-Host "Embedding Settings resident plugin..."
+& $csc @bundledArgs
+if ($LASTEXITCODE -ne 0) {
+    Write-Error ("Build with bundled Settings plugin failed with exit code " + $LASTEXITCODE)
+    exit $LASTEXITCODE
+}
+
+$pluginInfo = Get-Item $pluginOut
+Write-Host ("Built resident plugin: " + $pluginInfo.FullName + " (" + $pluginInfo.Length + " bytes)")
 $fi = Get-Item $out
 Write-Host ("Built: " + $fi.FullName)
 Write-Host ("Size: {0:N0} bytes ({1:N1} KB)" -f $fi.Length, ($fi.Length / 1KB))

@@ -310,6 +310,26 @@ namespace DesktopTurntable
             return page;
         }
 
+        /// <summary>
+        /// Re-composites an existing page after a live View-settings change. The extracted item icons
+        /// are kept; only their tile shape, size and optional labels are regenerated.
+        /// </summary>
+        public static void RebuildPageSprites(LoadedPage page, float dpiScale)
+        {
+            if (page == null) return;
+            if (page.Sprites != null)
+            {
+                for (int i = 0; i < page.Sprites.Length; i++)
+                {
+                    if (page.Sprites[i] != null) page.Sprites[i].Dispose();
+                }
+                page.Sprites = null;
+            }
+            int ringCount = page.RingCount > 0 ? page.RingCount : WheelLayout.GetRingCount(page.Items.Count);
+            page.IconPx = WheelLayout.GetIconPx(ringCount, dpiScale);
+            BuildSprites(page, dpiScale);
+        }
+
         /// <summary>Composites each item's tile, icon and name label once so the per-frame paint only blits finished sprites.</summary>
         private static void BuildSprites(LoadedPage page, float dpiScale)
         {
@@ -343,6 +363,7 @@ namespace DesktopTurntable
                 using (StringFormat labelFmt = new StringFormat(StringFormat.GenericTypographic))
                 using (SolidBrush fill = new SolidBrush(Color.FromArgb(25, 255, 255, 255)))
                 using (Pen pen = new Pen(Color.FromArgb(40, 255, 255, 255), Math.Max(1f, dpiScale)))
+                using (GraphicsPath tilePath = WheelLayout.CreateTilePath(new RectangleF(cx - tileR, cy - tileR, tileR * 2f, tileR * 2f)))
                 {
                     sf.Alignment = StringAlignment.Center;
                     sf.LineAlignment = StringAlignment.Center;
@@ -363,8 +384,8 @@ namespace DesktopTurntable
                             g.CompositingQuality = CompositingQuality.HighQuality;
                             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                             g.Clear(Color.Transparent);
-                            g.FillEllipse(fill, cx - tileR, cy - tileR, tileR * 2f, tileR * 2f);
-                            g.DrawEllipse(pen, cx - tileR, cy - tileR, tileR * 2f, tileR * 2f);
+                            g.FillPath(fill, tilePath);
+                            g.DrawPath(pen, tilePath);
                             float drawIcon = iconSize * WheelLayout.IconTileScale;
                             if (item.Icon != null)
                             {
@@ -376,7 +397,8 @@ namespace DesktopTurntable
                                 g.DrawString(glyph, fallbackFont, fallbackBrush, new RectangleF(cx - drawIcon * 0.5f, cy - drawIcon * 0.5f, drawIcon, drawIcon), sf);
                             }
                             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-                            g.DrawString(item.Name, labelFont, labelBrush, new RectangleF(labelX, labelY, labelMaxW, labelH), labelFmt);
+                            if (WheelLayout.LabelMode == 0)
+                                g.DrawString(item.Name, labelFont, labelBrush, new RectangleF(labelX, labelY, labelMaxW, labelH), labelFmt);
                         }
                     }
                 }

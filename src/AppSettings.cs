@@ -5,7 +5,7 @@ using Microsoft.Win32;
 namespace DesktopTurntable
 {
     /// <summary>Per-user settings stored in HKCU; nothing is written outside HKCU.</summary>
-    internal static class AppSettings
+    public static class AppSettings
     {
         private const string SettingsKey = @"Software\DesktopTurntable";
         private const string EnabledValue = "Enabled";
@@ -22,6 +22,14 @@ namespace DesktopTurntable
         private const string BackdropBrightnessValue = "BackdropBrightness";
         private const string BackdropFadeInValue = "BackdropFadeInMs";
         private const string BackdropFadeOutValue = "BackdropFadeOutMs";
+        private const string BackdropBlurValue = "BackdropBlur";
+        private const string BackdropBlurEnabledValue = "BackdropBlurEnabled";
+        private const string WheelIconShapeValue = "WheelIconShape";
+        private const string WheelShowLabelsValue = "WheelShowLabels";
+        private const string WheelLabelModeValue = "WheelLabelMode";
+        private const string WheelSizeValue = "WheelSizePercent";
+        private const string WheelRingSpacingValue = "WheelRingSpacingPercent";
+        private const string WheelInnerSpacingValue = "WheelInnerSpacingPercent";
         public const int DefaultPressDelayMs = 500;
         public const int MinPressDelayMs = 150;
         public const int MaxPressDelayMs = 2000;
@@ -322,6 +330,70 @@ namespace DesktopTurntable
         public static int GetBackdropFadeOutMs() { return Math.Max(0, Math.Min(2000, ReadInt(BackdropFadeOutValue, DefaultBackdropFadeOutMs))); }
 
         public static void SetBackdropFadeOutMs(int ms) { WriteValue(BackdropFadeOutValue, Math.Max(0, Math.Min(2000, ms)), RegistryValueKind.DWord); }
+
+        // Blur radius in device-independent pixels. The separate switch controls whether it is applied.
+        public static int GetBackdropBlur() { return Math.Max(1, Math.Min(24, ReadInt(BackdropBlurValue, 12))); }
+
+        public static void SetBackdropBlur(int blur) { WriteValue(BackdropBlurValue, Math.Max(1, Math.Min(24, blur)), RegistryValueKind.DWord); }
+
+        /// <summary>Whether the desktop behind the gray veil is blurred (default off).</summary>
+        public static bool IsBackdropBlurEnabled() { return ReadBool(BackdropBlurEnabledValue, false); }
+
+        public static void SetBackdropBlurEnabled(bool enabled) { WriteValue(BackdropBlurEnabledValue, enabled ? 1 : 0, RegistryValueKind.DWord); }
+
+        /// <summary>0 = circle (default), 1 = rounded square, 2 = square, 3 = diamond.</summary>
+        public static int GetWheelIconShape()
+        {
+            int shape = ReadInt(WheelIconShapeValue, 0);
+            return shape >= 0 && shape <= 3 ? shape : 0;
+        }
+
+        public static void SetWheelIconShape(int shape)
+        {
+            if (shape < 0 || shape > 3) shape = 0;
+            WriteValue(WheelIconShapeValue, shape, RegistryValueKind.DWord);
+        }
+
+        /// <summary>0 = always show names (default), 1 = only while hovering, 2 = icons only.</summary>
+        public static int GetWheelLabelMode()
+        {
+            int mode = ReadInt(WheelLabelModeValue, -1);
+            if (mode < 0 || mode > 2)
+            {
+                // Migrate the former on/off value for users upgrading from the earlier preview.
+                mode = ReadBool(WheelShowLabelsValue, true) ? 0 : 2;
+            }
+            return mode;
+        }
+
+        public static void SetWheelLabelMode(int mode)
+        {
+            if (mode < 0 || mode > 2) mode = 0;
+            WriteValue(WheelLabelModeValue, mode, RegistryValueKind.DWord);
+            WriteValue(WheelShowLabelsValue, mode == 2 ? 0 : 1, RegistryValueKind.DWord);
+        }
+
+        public static bool IsWheelLabelVisible() { return GetWheelLabelMode() != 2; }
+
+        public static void SetWheelLabelVisible(bool visible)
+        {
+            int mode = GetWheelLabelMode();
+            if (visible) { if (mode == 2) mode = 0; }
+            else mode = 2;
+            SetWheelLabelMode(mode);
+        }
+
+        public static int GetWheelSizePercent() { return Math.Max(70, Math.Min(130, ReadInt(WheelSizeValue, 100))); }
+
+        public static void SetWheelSizePercent(int percent) { WriteValue(WheelSizeValue, Math.Max(70, Math.Min(130, percent)), RegistryValueKind.DWord); }
+
+        public static int GetWheelRingSpacingPercent() { return Math.Max(70, Math.Min(130, ReadInt(WheelRingSpacingValue, 100))); }
+
+        public static void SetWheelRingSpacingPercent(int percent) { WriteValue(WheelRingSpacingValue, Math.Max(70, Math.Min(130, percent)), RegistryValueKind.DWord); }
+
+        public static int GetWheelInnerSpacingPercent() { return Math.Max(60, Math.Min(180, ReadInt(WheelInnerSpacingValue, 100))); }
+
+        public static void SetWheelInnerSpacingPercent(int percent) { WriteValue(WheelInnerSpacingValue, Math.Max(60, Math.Min(180, percent)), RegistryValueKind.DWord); }
 
         public static bool IsAutoStart()
         {

@@ -9,7 +9,7 @@ using Microsoft.Win32;
 namespace DesktopTurntable
 {
     /// <summary>Physical display brightness through the Dxva2 monitor API. Unsupported monitors return false.</summary>
-    internal static class SystemBrightness
+    public static class SystemBrightness
     {
         private const uint MONITOR_DEFAULTTOPRIMARY = 1;
         private static readonly object SyncRoot = new object();
@@ -112,7 +112,7 @@ namespace DesktopTurntable
         }
 
         /// <summary>Returns the next 5% step, clamped to the usable 0..100 range.</summary>
-        internal static int NextPercent(int current, int steps)
+        public static int NextPercent(int current, int steps)
         {
             return Math.Max(0, Math.Min(100, current + steps * 5));
         }
@@ -247,7 +247,7 @@ namespace DesktopTurntable
     }
 
     /// <summary>Default playback volume (%) through Core Audio. Missing audio endpoints safely disable it.</summary>
-    internal static class SystemVolume
+    public static class SystemVolume
     {
         private static readonly object SyncRoot = new object();
 
@@ -330,7 +330,7 @@ namespace DesktopTurntable
     }
 
     /// <summary>Toggles the built-in Windows Power saver plan and restores the previous plan when switched off.</summary>
-    internal static class SystemEnergySaver
+    public static class SystemEnergySaver
     {
         private static readonly Guid PowerSaver = new Guid("a1841308-3541-4fab-bc81-f71556f20b4a");
         private static readonly Guid Balanced = new Guid("381b4222-f694-41f0-9685-ff5bb260df2e");
@@ -403,7 +403,7 @@ namespace DesktopTurntable
     }
 
     /// <summary>Reads and toggles the Windows Night light CloudStore blob.</summary>
-    internal static class SystemNightLight
+    public static class SystemNightLight
     {
         private const string StateKey = @"Software\Microsoft\Windows\CurrentVersion\CloudStore\Store\DefaultAccount\Current\default$windows.data.bluelightreduction.bluelightreductionstate\windows.data.bluelightreduction.bluelightreductionstate";
         private static readonly object SyncRoot = new object();

@@ -1020,11 +1020,146 @@ namespace DesktopTurntable
         }
     }
 
+    /// <summary>
+    /// A settings card with a row of mutually exclusive pill choices. Used for the icon outline
+    /// and name-display mode in View settings; the value is persisted by the page that owns it.
+    /// </summary>
+    internal sealed class ChoiceCard : Control
+    {
+        public readonly string Title;
+        public readonly string Subtitle;
+        public readonly GlyphKind Glyph;
+        public readonly Color IconForeground;
+        public readonly Color IconBackground;
+        public readonly int[] OptionValues;
+        public event EventHandler SelectionChanged;
+
+        private readonly PillButton[] _buttons;
+        private int _selectedValue;
+        private bool _hover;
+        private readonly HoverAnimator _glow;
+
+        public ChoiceCard(string title, string subtitle, GlyphKind glyph, Color foreground, Color background,
+            string[] optionLabels, int[] optionValues)
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.ResizeRedraw, true);
+            BackColor = PanelTheme.Card;
+            Title = title ?? "";
+            Subtitle = subtitle ?? "";
+            Glyph = glyph;
+            IconForeground = foreground;
+            IconBackground = background;
+            if (optionLabels == null || optionValues == null || optionLabels.Length != optionValues.Length || optionLabels.Length == 0)
+                throw new ArgumentException("Choice options must pair labels with values.");
+            OptionValues = optionValues;
+            _buttons = new PillButton[optionLabels.Length];
+            _selectedValue = OptionValues[0];
+            for (int i = 0; i < _buttons.Length; i++)
+            {
+                PillButton button = new PillButton(optionLabels[i], PillButtonStyle.Secondary);
+                button.Tag = OptionValues[i];
+                button.AccessibleName = Title + "：" + optionLabels[i];
+                button.Click += delegate(object sender, EventArgs args)
+                {
+                    int value = (int)((PillButton)sender).Tag;
+                    if(value == _selectedValue) return;
+                    _selectedValue = value;
+                    UpdateButtonStyles();
+                    if (SelectionChanged != null) SelectionChanged(this, EventArgs.Empty);
+                };
+                _buttons[i] = button;
+                Controls.Add(button);
+            }
+            UpdateButtonStyles();
+            _glow = new HoverAnimator(this);
+        }
+
+        public int SelectedValue
+        {
+            get { return _selectedValue; }
+            set { SelectValue(value, false); }
+        }
+
+        /// <summary>Selects an available option; returns false when the value is not offered.</summary>
+        public bool SelectValue(int value, bool raiseEvent)
+        {
+            bool found = false;
+            for (int i = 0; i < OptionValues.Length; i++) { if (OptionValues[i] == value) { found = true; break; } }
+            if (!found) return false;
+            if (_selectedValue == value) return true;
+            _selectedValue = value;
+            UpdateButtonStyles();
+            if (raiseEvent && SelectionChanged != null) SelectionChanged(this, EventArgs.Empty);
+            return true;
+        }
+
+        private void UpdateButtonStyles()
+        {
+            for (int i = 0; i < _buttons.Length; i++)
+                _buttons[i].Style = OptionValues[i] == _selectedValue ? PillButtonStyle.Primary : PillButtonStyle.Secondary;
+        }
+
+        protected override void OnResize(EventArgs e) { base.OnResize(e); PositionButtons(); }
+
+        private void PositionButtons()
+        {
+            if (_buttons == null) return;
+            int count = _buttons.Length;
+            int gap = PanelTheme.P(8);
+            int right = Width - PanelTheme.P(20);
+            int y = (Height - PanelTheme.P(34)) / 2;
+            for (int i = count - 1; i >= 0; i--)
+            {
+                int logicalW = Math.Max(64, 26 + _buttons[i].Text.Length * 15);
+                int w = PanelTheme.P(logicalW);
+                right -= w;
+                _buttons[i].SetBounds(right, y, w, PanelTheme.P(34));
+                right -= gap;
+            }
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            e.Graphics.Clear(Parent != null ? Parent.BackColor : PanelTheme.PageBg);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            PanelTheme.SetQuality(g);
+            float s = PanelTheme.UiScale;
+            float w = Width / s, h = Height / s;
+            RectangleF card = new RectangleF(1f, 1f, w - 2f, h - 2f);
+            PanelTheme.FillRound(g, card, 16f, PanelTheme.Card);
+            PanelTheme.DrawRound(g, card, 16f, _hover ? Color.FromArgb(203, 213, 225) : PanelTheme.Border, 1f);
+            RectangleF tile = new RectangleF(18f, (h - 44f) / 2f, 44f, 44f);
+            PanelTheme.FillRound(g, tile, 12f, IconBackground);
+            UiGlyphs.Draw(g, Glyph, new RectangleF(tile.X + 11f, tile.Y + 11f, 22f, 22f), IconForeground);
+
+            // Leave the right-hand side free for the option buttons.
+            float buttonsW = 0f;
+            for (int i = 0; i < _buttons.Length; i++) buttonsW += _buttons[i].Width / s + 8f;
+            float textX = 76f;
+            float textW = Math.Max(140f, w - textX - buttonsW - 28f);
+            float titleY = h / 2f - 25f;
+            PanelTheme.DrawText(g, Title, PanelTheme.GetFont(15.5f, FontStyle.Bold), PanelTheme.TextPrimary,
+                textX, titleY, textW, 24f, StringAlignment.Near, StringAlignment.Center);
+            PanelTheme.DrawText(g, Subtitle, PanelTheme.GetFont(12.5f), PanelTheme.TextSecondary,
+                textX, titleY + 23f, textW, 39f, StringAlignment.Near, StringAlignment.Near, true);
+            PanelTheme.DrawHoverGlow(g, card, 16f, _glow.Amount);
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
+    }
+
     /// <summary>Backdrop fine-tuning group: opacity, brightness and both fade timings.</summary>
     internal sealed class BackdropSettingsCard : Control
     {
         public readonly SliderRow OpacitySlider;
         public readonly SliderRow BrightnessSlider;
+        public readonly SliderRow BlurSlider;
         public readonly SliderRow FadeInSlider;
         public readonly SliderRow FadeOutSlider;
         private readonly HoverAnimator _glow;
@@ -1038,10 +1173,12 @@ namespace DesktopTurntable
             BackColor = PanelTheme.PageBg;
             OpacitySlider = Make("不透明度", "opacity", 15, 100, 1, delegate(int v) { return v + "%"; });
             BrightnessSlider = Make("亮度", "brightness", 20, 150, 1, delegate(int v) { return v + "%"; });
+            BlurSlider = Make("模糊度", "blur", 1, 24, 1, delegate(int v) { return v + " px"; });
             FadeInSlider = Make("打开渐变", "fadein", 0, 2000, 20, FormatMs);
             FadeOutSlider = Make("关闭渐变", "fadeout", 0, 2000, 20, FormatMs);
             Controls.Add(OpacitySlider);
             Controls.Add(BrightnessSlider);
+            Controls.Add(BlurSlider);
             Controls.Add(FadeInSlider);
             Controls.Add(FadeOutSlider);
             _glow = new HoverAnimator(this);
@@ -1063,6 +1200,7 @@ namespace DesktopTurntable
                 {
                     case "opacity": AppSettings.SetBackdropOpacity(row.Value / 100f); break;
                     case "brightness": AppSettings.SetBackdropBrightness(row.Value / 100f); break;
+                    case "blur": AppSettings.SetBackdropBlur(row.Value); break;
                     case "fadein": AppSettings.SetBackdropFadeInMs(row.Value); break;
                     case "fadeout": AppSettings.SetBackdropFadeOutMs(row.Value); break;
                 }
@@ -1075,6 +1213,7 @@ namespace DesktopTurntable
         {
             OpacitySlider.Value = (int)Math.Round(AppSettings.GetBackdropOpacity() * 100f);
             BrightnessSlider.Value = (int)Math.Round(AppSettings.GetBackdropBrightness() * 100f);
+            BlurSlider.Value = AppSettings.GetBackdropBlur();
             FadeInSlider.Value = AppSettings.GetBackdropFadeInMs();
             FadeOutSlider.Value = AppSettings.GetBackdropFadeOutMs();
         }
@@ -1094,8 +1233,92 @@ namespace DesktopTurntable
             int rowH = PanelTheme.P(52);
             OpacitySlider.SetBounds(padX, padTop, colW, rowH);
             BrightnessSlider.SetBounds(padX + colW + gapX, padTop, colW, rowH);
-            FadeInSlider.SetBounds(padX, padTop + rowH + gapY, colW, rowH);
-            FadeOutSlider.SetBounds(padX + colW + gapX, padTop + rowH + gapY, colW, rowH);
+            BlurSlider.SetBounds(padX, padTop + rowH + gapY, colW, rowH);
+            FadeInSlider.SetBounds(padX, padTop + (rowH + gapY) * 2, colW, rowH);
+            FadeOutSlider.SetBounds(padX + colW + gapX, padTop + (rowH + gapY) * 2, colW, rowH);
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            e.Graphics.Clear(Parent != null ? Parent.BackColor : PanelTheme.PageBg);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            PanelTheme.SetQuality(g);
+            float s = PanelTheme.UiScale;
+            float w = Width / s, h = Height / s;
+            RectangleF card = new RectangleF(1f, 1f, w - 2f, h - 2f);
+            PanelTheme.FillRound(g, card, 16f, PanelTheme.Card);
+            PanelTheme.DrawRound(g, card, 16f, PanelTheme.Border, 1f);
+            PanelTheme.DrawHoverGlow(g, card, 16f, _glow.Amount);
+        }
+    }
+
+    /// <summary>Wheel icon and geometry tuning: size, spacing between rings and the inner-ring radius.</summary>
+    internal sealed class WheelGeometryCard : Control
+    {
+        public readonly SliderRow SizeSlider;
+        public readonly SliderRow RingSpacingSlider;
+        public readonly SliderRow InnerSpacingSlider;
+        private readonly HoverAnimator _glow;
+        public event Action<string, int> ValueChanged;
+
+        public WheelGeometryCard()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.ResizeRedraw, true);
+            BackColor = PanelTheme.PageBg;
+            SizeSlider = Make("图标大小", "size", 70, 130, 1);
+            RingSpacingSlider = Make("环形间距", "ringspacing", 70, 130, 1);
+            InnerSpacingSlider = Make("层间半径", "innerspacing", 60, 180, 1);
+            Controls.Add(SizeSlider);
+            Controls.Add(RingSpacingSlider);
+            Controls.Add(InnerSpacingSlider);
+            _glow = new HoverAnimator(this);
+            RefreshFromSettings();
+        }
+
+        private SliderRow Make(string label, string key, int min, int max, int step)
+        {
+            SliderRow row = new SliderRow(label, min, max, step, min, delegate(int v) { return v + "%"; });
+            row.ValueChanged += delegate
+            {
+                switch (key)
+                {
+                    case "size": AppSettings.SetWheelSizePercent(row.Value); break;
+                    case "ringspacing": AppSettings.SetWheelRingSpacingPercent(row.Value); break;
+                    case "innerspacing": AppSettings.SetWheelInnerSpacingPercent(row.Value); break;
+                }
+                if (ValueChanged != null) ValueChanged(key, row.Value);
+            };
+            return row;
+        }
+
+        public void RefreshFromSettings()
+        {
+            SizeSlider.Value = AppSettings.GetWheelSizePercent();
+            RingSpacingSlider.Value = AppSettings.GetWheelRingSpacingPercent();
+            InnerSpacingSlider.Value = AppSettings.GetWheelInnerSpacingPercent();
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            LayoutRows();
+        }
+
+        private void LayoutRows()
+        {
+            if (SizeSlider == null) return;
+            int padX = PanelTheme.P(20), padTop = PanelTheme.P(11);
+            int gapX = PanelTheme.P(26), gapY = PanelTheme.P(2);
+            int colW = Math.Max(PanelTheme.P(120), (Width - padX * 2 - gapX) / 2);
+            int rowH = PanelTheme.P(52);
+            SizeSlider.SetBounds(padX, padTop, colW, rowH);
+            RingSpacingSlider.SetBounds(padX + colW + gapX, padTop, colW, rowH);
+            InnerSpacingSlider.SetBounds(padX, padTop + rowH + gapY, colW, rowH);
         }
 
         protected override void OnPaintBackground(PaintEventArgs e)
@@ -2528,19 +2751,25 @@ namespace DesktopTurntable
         private readonly string _meta;
         private readonly string _source;
         private readonly bool _effectPlugin;
+        private readonly bool _resident;
         private readonly ToggleSwitch _toggle;
         private readonly PillButton _deleteButton;
+        private readonly PillButton _settingsButton;
+        private readonly IList<PluginParameterSection> _parameterSections;
         private bool _enabled;
         private bool _hover;
         private readonly HoverAnimator _glow;
 
         public event Action<PluginCard, bool> EnabledRequested;
         public event Action<PluginCard> DeleteRequested;
+        public event Action<PluginCard> SettingsRequested;
 
         public bool EnabledState { get { return _enabled; } }
         public string DisplayName { get { return _displayName; } }
+        public bool HasParameterSettings { get { return _parameterSections.Count > 0; } }
+        public IList<PluginParameterSection> ParameterSections { get { return _parameterSections; } }
 
-        public PluginCard(string id, string displayName, string typeLabel, string meta, string source, bool builtIn, bool enabled, bool effectPlugin)
+        public PluginCard(string id, string displayName, string typeLabel, string meta, string source, bool builtIn, bool enabled, bool effectPlugin, bool resident = false, IList<PluginParameterSection> parameterSections = null)
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             PluginId = id ?? "";
@@ -2551,7 +2780,14 @@ namespace DesktopTurntable
             _meta = meta ?? "";
             _source = source ?? "";
             _effectPlugin = effectPlugin;
+            _resident = resident;
             _enabled = builtIn || enabled;
+            _parameterSections = new List<PluginParameterSection>();
+            if (!builtIn && parameterSections != null)
+            {
+                for (int i = 0; i < parameterSections.Count; i++)
+                    if (parameterSections[i] != null) _parameterSections.Add(parameterSections[i]);
+            }
             BackColor = CurrentFill();
             _glow = new HoverAnimator(this);
             AccessibleRole = AccessibleRole.Grouping;
@@ -2577,6 +2813,18 @@ namespace DesktopTurntable
                     if (DeleteRequested != null) DeleteRequested(this);
                 };
                 Controls.Add(_deleteButton);
+
+                if (_parameterSections.Count > 0)
+                {
+                    _settingsButton = new PillButton("参数设置", PillButtonStyle.Secondary);
+                    _settingsButton.Font = PanelTheme.GetFont(12f, FontStyle.Bold);
+                    _settingsButton.AccessibleName = "参数设置 " + _displayName;
+                    _settingsButton.Click += delegate
+                    {
+                        if (SettingsRequested != null) SettingsRequested(this);
+                    };
+                    Controls.Add(_settingsButton);
+                }
             }
         }
 
@@ -2607,6 +2855,13 @@ namespace DesktopTurntable
                 int right = Width - (int)Math.Round(RightMargin * s);
                 _deleteButton.SetBounds(right - deleteW, (Height - buttonH) / 2, deleteW, buttonH);
                 _toggle.SetBounds(_deleteButton.Left - (int)Math.Round(ControlGap * s) - toggleW, (Height - toggleH) / 2, toggleW, toggleH);
+                if (_settingsButton != null)
+                {
+                    // Leave room for the state pill between the switch and this button.
+                    int settingsW = (int)Math.Round(86f * s);
+                    int stateReserve = (int)Math.Round(76f * s);
+                    _settingsButton.SetBounds(_toggle.Left - stateReserve - settingsW, (Height - buttonH) / 2, settingsW, buttonH);
+                }
             }
             Invalidate();
         }
@@ -2632,7 +2887,12 @@ namespace DesktopTurntable
             // Kind icon tile.
             RectangleF tile = new RectangleF(18f, (h - 46f) / 2f, 46f, 46f);
             Color tileFill, iconColor;
-            if (_effectPlugin)
+            if (_resident)
+            {
+                tileFill = _enabled ? Color.FromArgb(224, 242, 254) : Color.FromArgb(241, 245, 249);
+                iconColor = _enabled ? Color.FromArgb(2, 132, 199) : Color.FromArgb(148, 163, 184);
+            }
+            else if (_effectPlugin)
             {
                 tileFill = _enabled ? Color.FromArgb(236, 254, 255) : Color.FromArgb(241, 245, 249);
                 iconColor = _enabled ? Color.FromArgb(8, 145, 178) : Color.FromArgb(148, 163, 184);
@@ -2643,13 +2903,15 @@ namespace DesktopTurntable
                 iconColor = _enabled ? Color.FromArgb(124, 58, 237) : Color.FromArgb(148, 163, 184);
             }
             PanelTheme.FillRound(g, tile, 12f, tileFill);
-            if (_effectPlugin)
+            if (_resident)
+                UiGlyphs.Draw(g, GlyphKind.Wheel, new RectangleF(tile.X + 12f, tile.Y + 12f, 22f, 22f), iconColor);
+            else if (_effectPlugin)
                 UiGlyphs.Draw(g, GlyphKind.Backdrop, new RectangleF(tile.X + 11f, tile.Y + 11f, 24f, 24f), iconColor);
             else
                 UiGlyphs.Draw(g, GlyphKind.Sparkle, new RectangleF(tile.X + 12f, tile.Y + 12f, 22f, 22f), iconColor);
 
             float textX = 78f;
-            float textW = Math.Max(40f, w - textX - (IsBuiltIn ? 112f : 246f));
+            float textW = Math.Max(40f, w - textX - (IsBuiltIn ? 112f : 246f) - (_settingsButton != null ? 100f : 0f));
             PanelTheme.DrawText(g, _displayName, PanelTheme.GetFont(15f, FontStyle.Bold),
                 _enabled ? PanelTheme.TextPrimary : PanelTheme.TextSecondary, textX, 12f, textW, 22f, StringAlignment.Near, StringAlignment.Center, false, true);
             string meta = _meta;

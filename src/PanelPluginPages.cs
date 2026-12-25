@@ -15,7 +15,9 @@ namespace DesktopTurntable
         public string Meta = "";
         public string Source = "";
         public bool Enabled = true;
+        public bool Resident;
         public readonly List<string> Ids = new List<string>();
+        public readonly List<WheelExpansionEntry> Expansions = new List<WheelExpansionEntry>();
     }
 
     /// <summary>已安装插件管理：转盘空间-插件拓展或灰幕背景页共用。</summary>
@@ -92,7 +94,9 @@ namespace DesktopTurntable
                     groups.Add(g);
                 }
                 g.Ids.Add(e.Id);
+                g.Expansions.Add(e);
                 if (!e.Enabled) g.Enabled = false;
+                if (e.Resident) g.Resident = true;
             }
             for (int i = 0; i < groups.Count; i++)
             {
@@ -146,7 +150,7 @@ namespace DesktopTurntable
             {
                 ManagedPluginGroup g = groups[i];
                 sb.Append(g.Id).Append('|').Append(g.DisplayName).Append('|').Append(g.Meta).Append('|')
-                  .Append(g.Source).Append('|').Append(g.Enabled).Append(';');
+                  .Append(g.Source).Append('|').Append(g.Enabled).Append('|').Append(g.Resident).Append(';');
             }
             return sb.ToString();
         }
@@ -178,6 +182,7 @@ namespace DesktopTurntable
                 PluginCard card = _cards[i];
                 card.EnabledRequested -= OnEnabledRequested;
                 card.DeleteRequested -= OnDeleteRequested;
+                card.SettingsRequested -= OnSettingsRequested;
                 Controls.Remove(card);
                 card.Dispose();
             }
@@ -186,14 +191,59 @@ namespace DesktopTurntable
             for (int i = 0; i < groups.Count; i++)
             {
                 ManagedPluginGroup g = groups[i];
-                PluginCard card = new PluginCard(g.Id, g.DisplayName, _isEffect ? "灰幕背景特效" : "转盘空间拓展",
-                    g.Meta, g.Source, false, g.Enabled, _isEffect);
+                string kind = _isEffect ? "灰幕背景特效" : (g.Resident ? "常驻插件" : "转盘空间拓展");
+                List<PluginParameterSection> sections = _isEffect ? new List<PluginParameterSection>() : CollectParameterSections(g);
+                PluginCard card = new PluginCard(g.Id, g.DisplayName, kind,
+                    g.Meta, g.Source, false, g.Enabled, _isEffect, g.Resident, sections);
                 card.EnabledRequested += OnEnabledRequested;
                 card.DeleteRequested += OnDeleteRequested;
+                card.SettingsRequested += OnSettingsRequested;
                 _cards.Add(card);
                 Controls.Add(card);
             }
             ArrangeAll();
+        }
+
+        private static List<PluginParameterSection> CollectParameterSections(ManagedPluginGroup group)
+        {
+            List<PluginParameterSection> sections = new List<PluginParameterSection>();
+            if (group == null) return sections;
+            for (int i = 0; i < group.Expansions.Count; i++)
+            {
+                WheelExpansionEntry entry = group.Expansions[i];
+                if (entry == null || entry.Expansion == null) continue;
+                try
+                {
+                    List<WheelPluginParameter> parameters = WheelPluginSettings.NormalizeParameters(entry.Expansion.GetParameters());
+                    if (parameters.Count == 0) continue;
+                    string name = string.IsNullOrEmpty(entry.DisplayName) ? entry.Id : entry.DisplayName;
+                    sections.Add(new PluginParameterSection(entry.Id, name, parameters));
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Error("Read plugin parameter declarations failed: " + entry.Id, ex);
+                }
+            }
+            return sections;
+        }
+
+        private void OnSettingsRequested(PluginCard card)
+        {
+            if (card == null || !card.HasParameterSettings) return;
+            try
+            {
+                using (PluginParameterDialog dialog = new PluginParameterDialog(card.DisplayName, card.ParameterSections))
+                {
+                    if (dialog.ShowDialog(FindForm()) != DialogResult.OK) return;
+                    if (_notify != null) _notify("已保存" + card.DisplayName + "的参数，重新展开或重启后仍会沿用。", true);
+                    if (_refreshAll != null) _refreshAll();
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("Open plugin parameter editor failed", ex);
+                if (_notify != null) _notify("无法打开插件参数设置：" + ex.Message, false);
+            }
         }
 
         protected override void OnResize(EventArgs e) { base.OnResize(e); ArrangeAll(); }

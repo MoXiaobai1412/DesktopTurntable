@@ -85,11 +85,11 @@ namespace DesktopTurntable
                 "转盘空间",
                 "在桌面空白处按住约 0.5 秒进入转盘空间：内环最多 6 个常用文件夹、应用或网址；第二圈的「设置」常驻插件按本机能力提供 WLAN、飞行模式、节能、夜间模式与亮度、音量调节（悬停后滚轮调整，再缓慢缩小回上层）。"),
             new Topic(GlyphKind.Backdrop, Color.FromArgb(8, 145, 178), Color.FromArgb(207, 250, 254),
-                "外观与灰幕",
-            "左侧「外观与灰幕」拆成「设置」与「灰幕背景」：设置里隐藏快捷方式小箭头，并可调灰幕不透明度、亮度、打开与关闭渐变；灰幕背景里挑选、下载、更新或删除特效。"),
+                "视图与灰幕",
+            "「视图设置」可调小箭头隐藏、边框形状、名称显示、图标与环距微调、灰幕透明/亮度/渐变及背景模糊；「灰幕背景」里挑选、下载、更新或删除特效。"),
             new Topic(GlyphKind.ShortcutArrow, Color.FromArgb(225, 29, 72), Color.FromArgb(255, 228, 230),
                 "图标与插件",
-                "右键文件夹或 .lnk 可「更改图标」；「自定义图标」页把仓库图标绑定到任意文件、快捷方式或文件夹。左侧「转盘空间 →插件拓展」和「灰幕背景」各有专属商店，可下载、更新、启停与删除。")
+                "「自定义图标」可把 SVG 绑定到任意文件或文件夹；「插件拓展」里每个插件可启停、更新、删除，带参数声明的插件还会出现「参数设置」，保存后下次展开即生效。")
         };
 
         private static readonly string[] TipTitles =
@@ -115,7 +115,7 @@ namespace DesktopTurntable
         };
 
         private static readonly string[] LinkTitles = { "通用设置", "转盘空间", "外观与灰幕", "帮助与更新" };
-        private static readonly string[] LinkSubtitles = { "转盘 · 启动 · 更新", "设置 · 常用项 · 拓展", "设置 · 灰幕背景", "使用说明 · 文档" };
+        private static readonly string[] LinkSubtitles = { "转盘 · 启动 · 更新", "设置 · 插件拓展", "视图 · 灰幕背景", "使用说明 · 文档" };
         private static readonly string[] LinkKeys = { "general", "space-settings", "appearance-settings", "help" };
         private static readonly string[] DocTitles = { "灰幕特效开发文档", "转盘拓展插件开发文档" };
         private static readonly string[] DocUrls =
