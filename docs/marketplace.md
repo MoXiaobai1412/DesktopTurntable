@@ -56,7 +56,7 @@
 - `name` 是用户看到的显示名称。**新增条目时不要与已有条目或已安装插件的显示名称、Id 重名**：程序会拒绝下载重名条目，`tools/verify_marketplace.py` 也会在提交前检查。
 - 插件 DLL 放在 `marketplace/effects/` 或 `marketplace/expansions/`，`path` 相对 `marketplace/`，不得用 `..`。`sha256` 必填；`size` 可选，存在时必须与实际文件字节数一致。
 - 安装后的文件名来自 `file`。应用按 `id` 判断是否已安装、按 SHA-256 判断是否有更新。**更换 DLL 内容时必须同时更新 `sha256`（以及需要时的版本号和 `size`）**。
-- 仓库自带八个特效示例插件（旧四款：仲夏流萤 / 星云幻境 / 深海潮汐 / 太阳系仪 1.3.0 画质重制版；v1.7.4 新增：暮色山岚 / 霜花微光 / 碧渊水母 / 樱色晚风）与四个转盘拓展示例的构建产物，源码分别在 `examples/effects/` 与 `examples/expansions/`。编译后把 DLL 复制到 `marketplace/effects/` 或 `marketplace/expansions/` 并更新对应哈希。太阳系仪 1.3.0 升级了程序化球体纹理并改用预旋转小精灵与烘焙日冕；已安装 1.2.0 的用户会在特效商店看到「更新」。可运行 `python tools/verify_marketplace.py` 验证目录与构建产物一致、哈希与大小正确、没有重名条目；也可用本地静态服务器预览商店：
+- 仓库自带八个特效示例插件（旧四款：仲夏流萤 / 星云幻境 / 深海潮汐 / 太阳系仪；v1.7.4 新增：暮色山岚 / 霜花微光 / 碧渊水母 / 樱色晚风）与四个转盘拓展示例的构建产物，源码分别在 `examples/effects/` 与 `examples/expansions/`。编译后把 DLL 复制到 `marketplace/effects/` 或 `marketplace/expansions/` 并更新对应哈希。可运行 `python tools/verify_marketplace.py` 验证目录与构建产物一致、哈希与大小正确、没有重名条目；也可用本地静态服务器预览商店：
 
 ```powershell
 python -m http.server 8765 --bind 127.0.0.1 --directory marketplace

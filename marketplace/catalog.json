@@ -39,12 +39,12 @@
       "id": "example-orrery",
       "kind": "effect",
       "name": "太阳系仪",
-      "version": "1.3.0",
-      "description": "太阳系仪 1.3.0 画质重制：高分辨率程序化纹理的太阳与八大行星、土星环、小行星带、月球、银河与闪烁星空；预旋转精灵与烘焙日冕让 2K/4K 更省 CPU，以长按位置为中心。",
+      "version": "1.2.0",
+      "description": "太阳系仪：脉动日冕的太阳、八大行星沿倾斜轨道公转、土星环、小行星带与地球的月亮，背景是闪烁的星空；以鼠标长按位置为中心展开。",
       "file": "OrreryEffect.dll",
       "path": "effects/OrreryEffect.dll",
-      "sha256": "d0f999370fc67a42bec8e904f2818d9ce2c89bd750e401a21815ae8aab2eb175",
-      "size": 23552
+      "sha256": "eca324a596bf31f6af3ba1eedf773d68f378c2f13f6714dc15a4bde23e5ee564",
+      "size": 11264
     },
     {
       "id": "example-dusk-ridge",

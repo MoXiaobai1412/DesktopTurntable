@@ -13,13 +13,13 @@
 | `NebulaDriftEffect.cs` | `example-nebula` | 星云幻境 | 深紫夜色中缓慢漂移的紫 / 玫红 / 蓝 / 暖色星云，细碎星尘呼吸闪烁 |
 | `FirefliesEffect.cs` | `example-fireflies` | 仲夏流萤 | 深绿夏夜，34 只暖绿与青金色流萤起伏飘动，远处芦苇剪影与花粉微光 |
 | `OceanTidesEffect.cs` | `example-tides` | 深海潮汐 | 月下海面，四层前后起伏的蓝紫潮浪、碎月光、波峰亮线与上升气泡 |
-| `OrreryEffect.cs` | `example-orrery` | 太阳系仪 **1.3.0** | 画质重制：颗粒状太阳与暖金日珥、带经纬纹理/条带的八大行星与月球、七层土星环、三色小行星带、银河尘埃与四芒星点；预旋转精灵与烘焙日冕优化 |
+| `OrreryEffect.cs` | `example-orrery` | 太阳系仪 | 脉动日冕的太阳、八大行星沿倾斜轨道公转、土星环、小行星带、地球的月亮与闪烁星空，带发光尾迹与渐隐轨道 |
 | `DuskRidgeEffect.cs` | `example-dusk-ridge` | 暮色山岚 | 暮紫到橙金的落日、三层山脊与湖面倒影，飞鸟、薄雾和波光微动（纯矢量渐变，无位图） |
 | `FrostBloomEffect.cs` | `example-frost-bloom` | 霜花微光 | 极光、雪山雪原与旋转的六角冰晶，霜羽、雪尘和星点闪烁（纯矢量，无位图） |
 | `JellyfishDriftEffect.cs` | `example-jellyfish-drift` | 碧渊水母 | 深蓝碧海的光柱里五只水母分层上浮，触须轻摆、伞盖呼吸发光、海草摇曳（纯矢量） |
 | `SakuraBreezeEffect.cs` | `example-sakura-breeze` | 樱色晚风 | 粉紫暮色、暖色太阳光斑与花枝，三十片花瓣和前景虚化光斑随风旋转飘散（纯矢量） |
 
-![太阳系仪 1.3.0 的 1200×760 高质量渲染预览](screenshots/orrery-v130-preview.png)
+![四种示例特效的静态合并预览](screenshots/example-effects.png)
 
 ![v1.7.4 新增四款低内存动态特效：暮色山岚、霜花微光、碧渊水母、樱色晚风](screenshots/new-effects-v174.png)
 
@@ -30,7 +30,7 @@
 | `NebulaDriftEffect.cs` | 四朵多色星云漂移与呼吸（每朵在 `PaintStatic` 预烘焙成径向渐变位图，帧内 1:1 `DrawImage` 直绘），96 颗细星闪烁 |
 | `FirefliesEffect.cs` | 确定性分布的 34 只带多层暖光晕的流萤，静态层含芦苇剪影 |
 | `OceanTidesEffect.cs` | 四层 `GraphicsPath` 渐变海浪、月光碎线与气泡 |
-| `OrreryEffect.cs` | 太阳与八大行星、月球、七层土星环、小行星带、银河与闪烁星点；程序化 PBR 风格球体纹理、预旋转小精灵缓存与相位烘焙日冕 |
+| `OrreryEffect.cs` | 太阳与八大行星、倾斜轨道、土星环、小行星带、月亮与闪烁星空 |
 | `DuskRidgeEffect.cs` | 多段渐变色天空、程序化曲线山脊、湖面反光与飞鸟；只在静态层创建渐变对象 |
 | `FrostBloomEffect.cs` | 极光曲线、山与雪原、旋转六角冰晶；每帧用同一支 `Pen` 绘制节点和分形，无大位图 |
 | `JellyfishDriftEffect.cs` | 光柱、海草、五只水母（光晕、触须、伞盖）全部由 GDI+ 图元与缓存 `Brush/Pen` 绘制 |
@@ -38,8 +38,6 @@
 | `build.ps1` | 一条命令编译全部示例并安装到当前用户的特效目录 |
 
 > **内存友好做法（v1.7.4 四款新示例）**：不创建全屏 `Bitmap`、不加载贴图、不逐像素 `SetPixel`，也不在动画帧里反复 `new Pen/Brush/GraphicsPath`；几何点在栈上的短数组中复用，只有极少量 GDI 对象常驻。DLL 本体约 9–11 KB，1200×760 的单帧绘制约 0–1 ms，可作为低配机器 / 4K 屏写特效的模板。
->
-> **画质与性能兼顾（太阳系仪 1.3.0）**：太阳、八颗行星与月球在首次渲染时用确定性算法烘焙成小型 `32bppPArgb` 精灵（表面反照率、经纬条带/陨石坑、漫反射明暗、大气边缘和柔光），之后不逐像素计算帧。阴影随太阳方向转动：只把**旋转后的精灵**按约 2° 量化并缓存，常规帧用 1:1 `DrawImageUnscaled` 直拷；不透明的日面与 24 层半透明日冕分别烘焙，日冕仅保留 5 个不同半径的脉动形状以覆盖 8 个相位；星云、小行星、星点与土星环都复用缓存的画笔/画刷。基准为当前机器 GDI+ dpi=1、预热后 150 帧：1200×760 平均 **4.1 ms/帧**（旧版 4.3）、2560×1600 **7.2 ms**（旧版 10.4）、3840×2160 **10.0 ms**（旧版 16.3）；按屏缓存的像素约 **1.5 / 6.6 / 11.9 MiB**，主要因为 4K 下的小精灵随尺寸增长，远小于一帧 4K 32 位画布（约 33 MiB）。
 
 ---
 
@@ -268,7 +266,6 @@ public sealed class MyStaticEffect : BackdropEffect
 - 可以在 `PaintStatic` 创建并缓存 `Bitmap` 纹理，但必须正确释放；更简单是直接由 `PaintStatic` 画矢量图形。`PaintStatic` 在尺寸 / DPI / 切换特效时只会重画一次。
 - GDI+ 的 `PathGradientBrush.FillPath` 是逐像素软件填充，**带缩放**的透明 `DrawImage` 也很慢：大面积每帧使用会掉到个位数帧率（例如星云幻境 1.1.0 在 2560×1600 下约 149 ms/帧）。做法是像星云幻境 1.2.0 那样：在 `PaintStatic`（或首次使用时）把柔和的径向渐变**烘焙成整尺寸的 32bppPArgb 位图**（`LockBits` 直接写像素，注意预乘 alpha），帧内只做**不缩放**的 1:1 `DrawImage` 平移叠加，约 12 ms/帧；若每帧变化的是亮度/颜色，就缓存多张或配合少量矢量绘制。
 - 连续动画的热路径（`PaintFrame`）尽量零分配：把 `SolidBrush`、`Pen`、`LinearGradientBrush`、`GraphicsPath` 放进实例字段并在尺寸变化时重建，帧中只改 `Color`/透明度/位置，或用完后在 `Dispose` 释放。不要每帧 `new Bitmap` 或反复 `string.Format`。
-- 需要每帧旋转或缩放纹理时，优先“先烘焙、后直拷”：太阳系仪 1.3.0 将球体纹理预烘焙为高质精灵，只按 2° 角度量化生成并复用一张旋转结果，帧内改为 `DrawImageUnscaled`；半透明日冕同样烘焙成 5 个相位形状并 1:1 拷贝，避免在 2K/4K 上每帧走带缩放的透明 `DrawImage` 慢路径。增加缓存的同时要按分辨率实测内存（见上）并在尺寸变化时 `Dispose` 旧图。
 
 ### 5.6 主题与可发现性
 
@@ -367,7 +364,7 @@ class EffectPreview
 | `src/PanelBackdropPage.cs`、`src/PanelPluginPages.cs`、`src/MarketStorePage.cs` | 灰幕背景页特效选择、已下载特效的启用/停用/删除 UI，以及特效商店。 |
 | `examples\effects\*.cs` | 八个完整可运行示例（旧四款 + v1.7.4 新增暮色山岚 / 霜花微光 / 碧渊水母 / 樱色晚风）。 |
 | `examples\effects\build.ps1` | 批量编译并安装示例到当前用户目录。 |
-| `docs\screenshots\orrery-v130-preview.png`、`docs\screenshots\new-effects-v174.png` | 太阳系仪 1.3.0 高画质预览与 v1.7.4 四款低内存特效预览。 |
+| `docs\screenshots\example-effects.png`、`docs\screenshots\new-effects-v174.png` | 八款示例真实渲染预览。 |
 | `docs\marketplace.md` | 上架到 GitHub 插件与特效商店时的目录格式、DLL 与 SHA-256 校验规则。 |
 | `examples\MyBackdropEffect.cs` | 旧版最小示例（建议以 `examples\effects\` 八个示例为准）。 |
 
