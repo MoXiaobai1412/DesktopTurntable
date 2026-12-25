@@ -1,10 +1,10 @@
 # 灰幕特效插件制作指南
 
-这份文档是 **灰幕特效（Backdrop Effect）插件** 的完整开发手册。它回答三件事：特效插件到底是什么、宿主程序如何调用它、怎样从零写出并调试一个能在转盘里运行的特效。目前仓库自带 8 个可直接运行的开源码例，读完本文再去改它们会很容易。
+这份文档是 **灰幕特效（Backdrop Effect）插件** 的完整开发手册。它回答三件事：特效插件到底是什么、宿主程序如何调用它、怎样从零写出并调试一个能在转盘里运行的特效。目前仓库自带 10 个可直接运行的开源码例，读完本文再去改它们会很容易。
 
 > 适用版本：桌面转盘 **1.5 及以上**，.NET Framework 4.8（Windows 10/11 自带，不需要安装 .NET SDK 或 Visual Studio）。
 >
-> 📚 这是特效插件的完整制作指南。只想安装现成特效：打开控制面板 →「外观与灰幕 → 灰幕背景 → 特效商店」，在「插件商店 · 灰幕特效」中下载、更新、启用/禁用或删除即可；仓库内置 8 个示例（仲夏流萤、星云幻境、深海潮汐、太阳系仪、暮色山岚、霜花微光、碧渊水母、樱色晚风），v1.7.4 起可在商店直接下载这 8 款。想自己写：从[第 1 节](#1-原理特效插件是什么)读起，复制[最小模板](#41-最小可运行模板)就能编译出第一个 DLL。
+> 📚 这是特效插件的完整制作指南。只想安装现成特效：打开控制面板 →「外观与灰幕 → 灰幕背景 → 特效商店」，在「插件商店 · 灰幕特效」中下载、更新、启用/禁用或删除即可；仓库随附 10 个示例（仲夏流萤、星云幻境、深海潮汐、太阳系仪、暮色山岚、霜花微光、碧渊水母、樱色晚风、银河、黑洞）。前 8 款自 v1.7.4 起可在商店直接下载，银河与黑洞自 v1.9.0 起上架。想自己写：从[第 1 节](#1-原理特效插件是什么)读起，复制[最小模板](#41-最小可运行模板)就能编译出第一个 DLL。
 
 ## 0. 先看效果和源码
 
@@ -18,10 +18,16 @@
 | `FrostBloomEffect.cs` | `example-frost-bloom` | 霜花微光 | 极光、雪山雪原与旋转的六角冰晶，霜羽、雪尘和星点闪烁（纯矢量，无位图） |
 | `JellyfishDriftEffect.cs` | `example-jellyfish-drift` | 碧渊水母 | 深蓝碧海的光柱里五只水母分层上浮，触须轻摆、伞盖呼吸发光、海草摇曳（纯矢量） |
 | `SakuraBreezeEffect.cs` | `example-sakura-breeze` | 樱色晚风 | 粉紫暮色、暖色太阳光斑与花枝，三十片花瓣和前景虚化光斑随风旋转飘散（纯矢量） |
+| `GalaxyEffect.cs` | `example-galaxy` | 银河 | 紫蓝旋臂与金白核心缓缓旋转，蓝紫恒星云、暖色尘埃与闪烁星点构成深空旋涡（局部预计算纹理 + 矢量星尘） |
+| `BlackHoleEffect.cs` | `example-black-hole` | 黑洞 | 金橙吸积盘旋绕纯黑事件视界，后方盘面弯折成引力透镜光弧，星尘与光丝沿轨道流动（局部预计算纹理 + 矢量光丝） |
 
 ![四种示例特效的静态合并预览](screenshots/example-effects.png)
 
 ![v1.7.4 新增四款低内存动态特效：暮色山岚、霜花微光、碧渊水母、樱色晚风](screenshots/new-effects-v174.png)
+
+![v1.9.0 银河：紫蓝旋臂与金白核心](screenshots/effect-galaxy-v190.png)
+
+![v1.9.0 黑洞：金橙吸积盘、引力透镜光弧与纯黑事件视界](screenshots/effect-black-hole-v190.png)
 
 > 上图为真实 `PaintStatic` + `PaintFrame` 输出；实际特效是持续运动的灰幕背景。
 
@@ -35,9 +41,13 @@
 | `FrostBloomEffect.cs` | 极光曲线、山与雪原、旋转六角冰晶；每帧用同一支 `Pen` 绘制节点和分形，无大位图 |
 | `JellyfishDriftEffect.cs` | 光柱、海草、五只水母（光晕、触须、伞盖）全部由 GDI+ 图元与缓存 `Brush/Pen` 绘制 |
 | `SakuraBreezeEffect.cs` | 渐变黄昏、程序化花枝与三十个花瓣多边形；复用同一 `SolidBrush` 和 8 点数组 |
+| `GalaxyEffect.cs` | `PaintStatic` 只生成一张 896×896 的星云旋臂核心；2300 颗星尘静态分布，动态层用缓存的画刷/钢笔叠加 172 颗轨道星、58 颗闪烁星与几团柔光，全部坐标相对局部半径 |
+| `BlackHoleEffect.cs` | `PaintStatic` 逐像素烘焙一张 1024×1024 的吸积盘/透镜光弧/黑洞核心；动态层仅叠加 132 颗星、34 条光丝笔与 76 个火花光点 |
 | `build.ps1` | 一条命令编译全部示例并安装到当前用户的特效目录 |
 
 > **内存友好做法（v1.7.4 四款新示例）**：不创建全屏 `Bitmap`、不加载贴图、不逐像素 `SetPixel`，也不在动画帧里反复 `new Pen/Brush/GraphicsPath`；几何点在栈上的短数组中复用，只有极少量 GDI 对象常驻。DLL 本体约 9–11 KB，1200×760 的单帧绘制约 0–1 ms，可作为低配机器 / 4K 屏写特效的模板。
+>
+> **局部纹理 + 矢量动态层（v1.9.0 银河 / 黑洞）**：`PaintStatic` 仅预计算一张 896×896（银河）或 1024×1024（黑洞）的预乘 ARGB 星云/吸积盘纹理，不创建全屏位图；每帧只在缓存的位图上叠加少量矢量星点、光丝与柔光。开发机 1600×900 实测每帧约 0.5 ms、DLL 约 16 KB。两张纹理的像素缓冲约为 3.1 MiB / 4 MiB，随插件实例常驻；禁用或卸载后宿主释放实例引用，由垃圾回收释放纹理。内存特别紧张时仍应优先选择上面的纯矢量做法。
 
 ---
 
@@ -363,11 +373,11 @@ class EffectPreview
 | `src\BackdropEffects.cs` | `BackdropEffect` 抽象契约、8 个内置特效、加载器 `BackdropEffectRegistry`。 |
 | `src\WheelForm.cs` | 静态底图缓存、约 30fps 动画计时、`PaintStatic/PaintFrame` 调用点。 |
 | `src/PanelBackdropPage.cs`、`src/PanelPluginPages.cs`、`src/MarketStorePage.cs` | 灰幕背景页特效选择、已下载特效的启用/停用/删除 UI，以及特效商店。 |
-| `examples\effects\*.cs` | 八个完整可运行示例（旧四款 + v1.7.4 新增暮色山岚 / 霜花微光 / 碧渊水母 / 樱色晚风）。 |
+| `examples\effects\*.cs` | 十个完整可运行示例（旧四款 + v1.7.4 新增暮色山岚 / 霜花微光 / 碧渊水母 / 樱色晚风 + v1.9.0 新增银河 / 黑洞）。 |
 | `examples\effects\build.ps1` | 批量编译并安装示例到当前用户目录。 |
-| `docs\screenshots\example-effects.png`、`docs\screenshots\new-effects-v174.png` | 八款示例真实渲染预览。 |
+| `docs\screenshots\example-effects.png`、`docs\screenshots\new-effects-v174.png`、`docs\screenshots\effect-galaxy-v190.png`、`docs\screenshots\effect-black-hole-v190.png` | 十款示例真实渲染预览。 |
 | `docs\marketplace.md` | 上架到 GitHub 插件与特效商店时的目录格式、DLL 与 SHA-256 校验规则。 |
-| `examples\MyBackdropEffect.cs` | 旧版最小示例（建议以 `examples\effects\` 八个示例为准）。 |
+| `examples\MyBackdropEffect.cs` | 旧版最小示例（建议以 `examples\effects\` 十个示例为准）。 |
 
 如果只是想快速修改：复制 `NebulaDriftEffect.cs` 为新文件名 → 改 `Id` 和 `DisplayName` → 运行 `examples\effects\build.ps1` → 在控制面板重新加载。祝做出漂亮的灰幕特效！
 
@@ -376,7 +386,7 @@ class EffectPreview
 ## 9. 常见问题（FAQ）
 
 **Q：必须先学 C# 或安装 Visual Studio 吗？**
-不用。记事本写一个 `.cs` 文件即可，系统自带的 `csc.exe` 会编译。示例工程 8 个文件全部不依赖 NuGet/第三方库。
+不用。记事本写一个 `.cs` 文件即可，系统自带的 `csc.exe` 会编译。示例工程 10 个文件全部不依赖 NuGet/第三方库。
 
 **Q：一个 DLL 只能有一个特效吗？**
 不是。一个 DLL 可以有多个 `public` 的 `BackdropEffect` 子类，各自实现不同 `Id`；在「外观与灰幕 → 灰幕背景」里按 DLL 统一启用/停用/删除，在「外观与灰幕」里每个类显示为一张卡片。

@@ -143,8 +143,30 @@
       "description": "常驻插件：无需打开应用即可驻留转盘空间第二圈，悬停展开 WLAN、飞行模式、节能、夜间模式、亮度与音量等系统快捷控制；可在插件管理中随时启用、禁用或删除。",
       "file": "SettingsResidentPlugin.dll",
       "path": "expansions/SettingsResidentPlugin.dll",
-      "sha256": "1f478f46561c5925f85f6801ec4f74914cde06ff448b992db7ab71da48fcb7cc",
+      "sha256": "caabfd4af3de0d1ed6568178bc2a7ab5b145722a903b9ce3e4af34788a48f2ae",
       "size": 10240
+    },
+    {
+      "id": "example-galaxy",
+      "kind": "effect",
+      "name": "银河",
+      "version": "1.0.0",
+      "description": "紫蓝旋臂与金白核心缓缓旋转，星尘、闪烁星点与薄雾星云铺满深空；使用缓存的局部天体纹理，低内存实时渲染。",
+      "file": "GalaxyEffect.dll",
+      "path": "effects/GalaxyEffect.dll",
+      "sha256": "98a781db0b8ab207bb1eee5d361f16471108b69a9919cdb87528660ececca59f",
+      "size": 15872
+    },
+    {
+      "id": "example-black-hole",
+      "kind": "effect",
+      "name": "黑洞",
+      "version": "1.0.0",
+      "description": "金橙吸积盘旋绕纯黑事件视界，上方弯折成耀眼引力透镜光弧，星尘与光丝沿轨道流动；仅占用一张局部天体纹理。",
+      "file": "BlackHoleEffect.dll",
+      "path": "effects/BlackHoleEffect.dll",
+      "sha256": "b9dbce69eb7e632b52ed660e9d8f12a5548a89812e138fec53322716f9e64c4a",
+      "size": 16896
     }
   ]
 }

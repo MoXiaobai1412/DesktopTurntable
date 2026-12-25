@@ -8,7 +8,7 @@
 [![.NET Framework 4.8](https://img.shields.io/badge/.NET%20Framework-4.8-512BD4?logo=dotnet&logoColor=white)](#)
 [![C# 5.0](https://img.shields.io/badge/C%23-5.0-239120?logo=csharp&logoColor=white)](#)
 [![EXE 529 KB](https://img.shields.io/badge/EXE-529%20KB-22c55e)](#)
-[![Version 1.8.1](https://img.shields.io/badge/Version-1.8.1-6366f1)](#)
+[![Version 1.9.0](https://img.shields.io/badge/Version-1.9.0-6366f1)](#)
 [![License MIT](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 [![AI Agent · DeepSeek Harness](https://img.shields.io/badge/AI%20Agent-DeepSeek%20Harness-4D6BFE?logo=deepseek&logoColor=white)](#)
 
@@ -19,7 +19,7 @@
 > 一个常驻系统托盘的 Windows 11 桌面小工具。
 > 在桌面**文件夹图标**（或指向文件夹的**快捷方式**）上按住鼠标左键 **0.5 秒**，全屏灰幕淡入，文件夹内容围绕该图标向外展开成 1–3 层环形转盘；**按住拖到某个项目上松开**即可启动，在空白处 / 原地松开，或按 Esc / 点右键即退出。
 > 转盘展开期间，把鼠标停在任意**子文件夹 / 文件夹快捷方式**上 0.5 秒，就会在鼠标所在位置展开下一层；在空白处停 1 秒则退回上一层，层数不限。
-> 在桌面**空白处**长按 0.5 秒则进入**转盘空间**：第一层是最多 6 个常用文件夹/应用/网址（网址松开即用默认浏览器或指定浏览器打开），可继续展开文件夹；第二层是当前已打开的应用窗口与常驻「设置」插件，拖上去松开即可切换；鼠标停在某个窗口上 0.5 秒会按软件展开**转盘拓展**的第二层。**v1.7.0 起**全部设置集中在托盘右键「打开控制面板…」：左侧改为分组导航，**通用设置**负责响应时间、总开关、开机自启与应用更新，**转盘空间**与**外观与灰幕**各自拆成「设置 / 内容页」，商店独立入口；**v1.7.1** 将左侧子项改为始终展开、重排通用设置并加入全界面悬停高光与更丝滑的层级返回动画；**v1.7.2** 将灰幕改为分层窗口绘制，不透明度只作用于灰幕，图标与文字保持 100% 不透明；**v1.7.3** 修复分层窗口不响应 `WM_PAINT` 导致转盘停在「正在读取…」的问题，加载完成后立即绘制转盘内容；**v1.7.4** 修复「设置」里亮度滚轮的百分比与卡顿问题，并在插件商店新增四款低内存动态特效（暮色山岚 / 霜花微光 / 碧渊水母 / 樱色晚风）；**v1.8.0** 合并「转盘空间设置」、支持滚轮翻页、在「视图设置」中开放边框形状 / 名称显示模式 / 尺寸微调 / 背景模糊，并加入可持久化的插件参数；**v1.8.1** 重构灰幕合成管线，释放整屏副本与隐藏后的背景缓存，并加速动态特效的模糊与亮度处理。
+> 在桌面**空白处**长按 0.5 秒则进入**转盘空间**：第一层是最多 6 个常用文件夹/应用/网址（网址松开即用默认浏览器或指定浏览器打开），可继续展开文件夹；第二层是当前已打开的应用窗口与常驻「设置」插件，拖上去松开即可切换；鼠标停在某个窗口上 0.5 秒会按软件展开**转盘拓展**的第二层。**v1.7.0 起**全部设置集中在托盘右键「打开控制面板…」：左侧改为分组导航，**通用设置**负责响应时间、总开关、开机自启与应用更新，**转盘空间**与**外观与灰幕**各自拆成「设置 / 内容页」，商店独立入口；**v1.7.1** 将左侧子项改为始终展开、重排通用设置并加入全界面悬停高光与更丝滑的层级返回动画；**v1.7.2** 将灰幕改为分层窗口绘制，不透明度只作用于灰幕，图标与文字保持 100% 不透明；**v1.7.3** 修复分层窗口不响应 `WM_PAINT` 导致转盘停在「正在读取…」的问题，加载完成后立即绘制转盘内容；**v1.7.4** 修复「设置」里亮度滚轮的百分比与卡顿问题，并在插件商店新增四款低内存动态特效（暮色山岚 / 霜花微光 / 碧渊水母 / 樱色晚风）；**v1.8.0** 合并「转盘空间设置」、支持滚轮翻页、在「视图设置」中开放边框形状 / 名称显示模式 / 尺寸微调 / 背景模糊，并加入可持久化的插件参数；**v1.8.1** 重构灰幕合成管线，释放整屏副本与隐藏后的背景缓存，并加速动态特效的模糊与亮度处理；**v1.9.0** 新增「银河」「黑洞」两款动态灰幕特效——紫蓝旋臂缓缓旋转、金橙吸积盘被引力弯折成透镜光弧，并同步上架插件商店。
 
 ## 🤖 AI Agent 一句话安装
 
@@ -56,6 +56,7 @@
 - **插件参数 SDK（v1.8.0）**：转盘拓展可在 `WheelExpansion.GetParameters()` 声明 `Key / Label / Description / Placeholder / DefaultValue / IsSecret / Required / MaxLength`，在 `Expand()` 中用 `GetParameterValue("BaseURL")`、`GetParameterValue("APIKey")` 等读取配置。控制面板用可滚动弹窗生成文本框、多行说明与密码框（API Key 输入以圆点遮蔽），插件 `DisplayName` 与 `Id` 分组展示，支持必填校验、默认值与一键恢复保存值。参数持久化在 `%LOCALAPPDATA%\DesktopTurntable\plugin-parameters.xml`，退出或崩溃后重启仍生效；示例见[转盘拓展开发文档](docs/expansions.md)。
 - **灰幕不透明度不淡化图标（v1.7.2）**：转盘窗口使用 `WS_EX_LAYERED` + `UpdateLayeredWindow` 逐像素合成。滑块只缩放灰幕背景与辅助文字的 Alpha，转盘内的文件夹/文件图标与文字始终保持 100% 不透明；淡入淡出仅作用于整个窗口的显示系数，不再修改 WinForms 的 `Form.Opacity`。设置界面与提示统一使用「不透明度」，避免把 88% 误解为灰幕透明到只剩 12%。
 - **灰幕性能与内存（v1.8.1）**：删除整屏的托管像素副本与额外整屏模糊缓冲，直接按行处理分层 DIB；模糊使用行优先滑窗 + 小查询表，亮度直接写回图层，并把不透明度预乘折进纵向模糊，动态背景的亮度也不再经过第二个全屏位图与两次颜色矩阵复制。动画点亮期间只保留一行水平缓冲、少量整数的纵向滑窗和至多 `radius+1` 行环形缓冲；隐藏灰幕后立即释放分层 `Bitmap` / 原生 DIB / 行缓冲，并回收刚释放的托管空间。分层的静态背景与动画缓存路径都保留原有裁剪和转盘前景不透明效果。开发机 1707×1067（150% DPI、Orrery、模糊度 12、亮度 99%、不透明度 80%）的分层 A/B 探针各三次：三次热帧耗时区间 46.3–47.3 → 20.7–23.7 ms；打开时进程工作集 88 → 60 MB、隐藏后 67 → 46–47 MB（旧版隐藏后仍保留整屏图层）。实际数字随屏幕尺寸、特效与系统负载变化。
+- **银河与黑洞特效（v1.9.0）**：灰幕特效商店新增两款动态背景。**银河**以紫蓝旋臂、金白核心、蓝紫星云与星尘缓缓旋转；**黑洞**以纯黑事件视界为中心，金橙吸积盘环绕其外，后方盘面被引力弯折成拱形透镜光弧，星尘与光丝沿轨道流动。两款都只缓存一张局部的预计算天体纹理（不是全屏位图），每帧用少量 GDI+ 矢量光斑与光丝叠加：开发机 1600×900 实测每帧约 0.5 ms，DLL 约 16 KB，从商店下载后即可在「灰幕背景」中切换。
 - **修复转盘卡在「正在读取…」（v1.7.3）**：分层窗口由 `UpdateLayeredWindow` 直接提供像素，Windows 不再为它可靠地派发 `WM_PAINT`。所有动画与数据加载完成后的刷新改为直接调用 `RenderLayered` 重绘并提交新帧，转盘内容、窗口切换和悬停动画都能即时出现；离屏测试与文档绘制仍走原 `RenderSurface` 路径。
 - **外观与灰幕 · 灰幕背景**：顶部显眼的**特效商店 →** 入口；下方「灰幕背景特效」卡片网格点击切换内置 8 种静态/动态特效（经典灰幕、深空渐变、极光流彩、星尘夜空、水波涟漪、透视网格、静谧夜雨、流光光斑）与已安装的下载特效；「已下载的灰幕特效插件」区域可**启用/停用、删除**，支持重新加载与打开文件夹。另有「特效商店」独立页，只展示灰幕背景特效，可下载、更新、启用/停用、删除。
 - **拆分后的插件商店（v1.7.0）**：不再有混合的「插件管理 / 插件商店」旧页面。转盘空间 → 插件拓展 → **插件商店 · 转盘拓展**只显示 `kind=expansion`；灰幕背景 → **插件商店 · 灰幕特效**只显示 `kind=effect`。列表更紧凑（每行一张轻量卡片），每项根据状态显示「下载 / 更新 / 启用 / 禁用 / 删除 / 已安装」，重名（同名、同 Id 或已存在不同来源的同 Id）会标记且不会下载；支持「刷新目录」。主程序更新与插件商店彻底分家，特效/插件商店不再出现在「更新与下载」。
@@ -308,7 +309,7 @@ $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 
 ![灰幕背景动态特效节选动图：星尘夜空、水波涟漪、透视网格、静谧夜雨依次演示](docs/gifs/backdrop-effects.gif)
 
-> 🎥 动态特效节选：**星尘夜空 → 水波涟漪 → 透视网格 → 静谧夜雨**，每段演示一轮后平滑切换。全部 8 种内置特效及切换方式见下表，仓库还附带 8 个可直接编译安装的示例特效插件；实际显示时特效只在转盘 / 转盘空间展开期间播放。
+> 🎥 动态特效节选：**星尘夜空 → 水波涟漪 → 透视网格 → 静谧夜雨**，每段演示一轮后平滑切换。全部 8 种内置特效及切换方式见下表，仓库还附带 10 个可直接编译安装的示例特效插件；实际显示时特效只在转盘 / 转盘空间展开期间播放。
 
 - 托盘右键 →「打开控制面板…」→「外观与灰幕 → 灰幕背景」页：
 
@@ -323,11 +324,15 @@ $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 | `rain` | 静谧夜雨 | 动态 | 90 条带轻微斜度的细雨丝下落 |
 | `bokeh` | 流光光斑 | 动态 | 14 个暖/冷色柔光光斑缓慢上浮、明暗呼吸 |
 
-**随仓库附带的 8 个示例特效插件**（效果预览为桌面转盘真实渲染器绘制的合成图）：
+**随仓库附带的 10 个示例特效插件**（效果预览为桌面转盘真实渲染器绘制的合成图）：
 
 ![四个示例特效插件预览：左上星云幻境、右上仲夏流萤、左下深海潮汐、右下太阳系仪](docs/screenshots/example-effects.png)
 
 ![v1.7.4 新增四款低内存动态特效：左上暮色山岚、右上霜花微光、左下碧渊水母、右下樱色晚风](docs/screenshots/new-effects-v174.png)
+
+![v1.9.0 银河：紫蓝旋臂与金白核心](docs/screenshots/effect-galaxy-v190.png)
+
+![v1.9.0 黑洞：金橙吸积盘、引力透镜光弧与纯黑事件视界](docs/screenshots/effect-black-hole-v190.png)
 
 | 插件 Id | 名称 | 类型 | 效果 |
 | --- | --- | --- | --- |
@@ -339,15 +344,17 @@ $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 | `example-frost-bloom` | 霜花微光 | 动态 | 极光下的雪山雪原，六角冰晶缓慢旋转，霜羽、雪尘与星点闪烁 |
 | `example-jellyfish-drift` | 碧渊水母 | 动态 | 深蓝碧海光柱中五只发光水母分层上浮，触须摆动、海草摇曳 |
 | `example-sakura-breeze` | 樱色晚风 | 动态 | 粉紫暮色天空、暖色花枝光斑，三十片花瓣随风旋转飘落 |
+| `example-galaxy` | 银河 | 动态 | 紫蓝旋臂与金白核心缓缓旋转，星尘、闪烁星点与薄雾星云铺满深空 |
+| `example-black-hole` | 黑洞 | 动态 | 金橙吸积盘旋绕纯黑事件视界，上方弯折成引力透镜光弧，星尘与光丝沿轨道流动 |
 
-八份源码都在 [`examples/effects/`](examples/effects/)，每个文件就是一个独立可编译的插件，既是现成特效也是编写教程；完整说明见 **[灰幕特效插件制作指南](docs/effects-guide.md)**（含从零模板、API 契约、性能技巧、排查 FAQ、发布与商店上架）。新增四款采用纯 GDI+ 矢量绘制：只在实例中缓存少量 Pen/Brush/点数组，不创建全屏位图、不逐像素操作、不加载贴图；DLL 本体 9–11 KB，1200×760 下每帧不足 1 ms（本机实测），内存占用极低。在仓库根目录构建并安装全部示例：
+十份源码都在 [`examples/effects/`](examples/effects/)，每个文件就是一个独立可编译的插件，既是现成特效也是编写教程；完整说明见 **[灰幕特效插件制作指南](docs/effects-guide.md)**（含从零模板、API 契约、性能技巧、排查 FAQ、发布与商店上架）。v1.7.4 新增的四款采用纯 GDI+ 矢量绘制：只在实例中缓存少量 Pen/Brush/点数组，不创建全屏位图、不逐像素操作、不加载贴图；DLL 本体 9–11 KB，1200×760 下每帧不足 1 ms（本机实测），内存占用极低。v1.9.0 新增的银河与黑洞进一步使用局部的预计算星云/吸积盘纹理（单张缓存、非全屏、不逐帧重算），配合少量矢量光斑与光丝，在 1600×900 下每帧约 0.5 ms、DLL 约 16 KB（本机实测），兼顾精细光效与低开销。在仓库根目录构建并安装全部示例：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\examples\effects\build.ps1
 # 可指定输出目录：... -File .\examples\effects\build.ps1 -OutputDir D:\MyEffects
 ```
 
-脚本会先编译 `dist\DesktopTurntable.exe`（先运行 `build.ps1`），再调用系统 C# 编译器把八份源码分别编译成 `.dll` 并放入 `%LOCALAPPDATA%\DesktopTurntable\effects`。之后打开控制面板「外观与灰幕 → 灰幕背景」页点「重新加载」，或重启程序；新特效会出现在背景列表并标注为动态。更新已加载的插件前请先从托盘退出程序。示例源码只引用 `DesktopTurntable.BackdropEffect`、`System`、`System.Drawing` 与 `System.Drawing.Drawing2D`，可以直接作为你自己特效的起点。
+脚本会先编译 `dist\DesktopTurntable.exe`（先运行 `build.ps1`），再调用系统 C# 编译器把十份源码分别编译成 `.dll` 并放入 `%LOCALAPPDATA%\DesktopTurntable\effects`。之后打开控制面板「外观与灰幕 → 灰幕背景」页点「重新加载」，或重启程序；新特效会出现在背景列表并标注为动态。更新已加载的插件前请先从托盘退出程序。示例源码只引用 `DesktopTurntable.BackdropEffect`、`System`、`System.Drawing` 与 `System.Drawing.Drawing2D`，可以直接作为你自己特效的起点。
 
 - 当前选择保存在 `HKCU\Software\DesktopTurntable\BackdropEffect`；找不到已保存的 Id 时自动回退到 `gradient`。
 - **性能**：静态层（`PaintStatic`）只在窗口尺寸/DPI/特效变化时绘制一次并缓存为位图，之后每帧只是贴图；动态层（`PaintFrame`）仅对动态特效、仅在转盘展开期间约 30 fps 绘制，闭合灰幕后释放背景缓存。
@@ -484,10 +491,10 @@ DesktopTurntable/
 │  ├─ AppLog.cs / AppSettings.cs 日志与注册表设置（含灵敏度、高级/游戏模式、灰幕不透明度/亮度/渐变设置）
 │  └─ app.manifest              PerMonitorV2 DPI 感知、Win10/11 兼容标记
 ├─ examples/MyBackdropEffect.cs 最小特效插件示例（不参与构建）
-├─ examples/effects/            八个可直接编译的示例特效（星云幻境 / 仲夏流萤 / 深海潮汐 / 太阳系仪 / 暮色山岚 / 霜花微光 / 碧渊水母 / 樱色晚风）、build.ps1 与开发指南
-├─ marketplace/catalog.json     GitHub 插件商店目录（DLL + SHA-256 + 版本；8 个特效 + 4 个拓展示例）
-├─ marketplace/effects/         商店内置的八个特效示例 DLL（与 examples/effects 源码对应）
-├─ marketplace/expansions/      商店内置的四个拓展示例 DLL（Chrome / Edge / 资源管理器 / QQ 音乐）
+├─ examples/effects/            十个可直接编译的示例特效（星云幻境 / 仲夏流萤 / 深海潮汐 / 太阳系仪 / 暮色山岚 / 霜花微光 / 碧渊水母 / 樱色晚风 / 银河 / 黑洞）、build.ps1 与开发指南
+├─ marketplace/catalog.json     GitHub 插件商店目录（DLL + SHA-256 + 版本；10 个特效 + 5 个拓展）
+├─ marketplace/effects/         商店内置的十个特效示例 DLL（与 examples/effects 源码对应）
+├─ marketplace/expansions/      商店内置的五个拓展/常驻插件 DLL（Chrome / Edge / 资源管理器 / QQ 音乐 / 设置）
 ├─ examples/MyExpansion.cs      转盘拓展插件示例（资源管理器窗口 → 磁盘列表，不参与构建）
 ├─ examples/QqMusicExpansion.cs  QQ 音乐窗口 → 播放控制（5 个 SVG 按钮 + 歌词开关）
 ├─ examples/BrowserExpansionCommon.cs  浏览器插件共用：书签解析、favicon、ExpandItem 子层
@@ -509,7 +516,7 @@ DesktopTurntable/
 | `tests\GestureTests.cs`（`/define:TESTHOOKS`） | 113 | 0.5 秒阈值、中心/角落容量、悬停高亮、鼠标移动/抬起放行与按键状态、拖到图标启动、原地/空白/右键/Esc 取消、滚轮/PgUp/PgDn 翻页、提前移动/释放取消、禁用开关、空文件夹、跨页启动、多层：悬停子文件夹/文件夹快捷方式 0.5 秒在鼠标位置展开、空白 1 秒退回、层内翻页、深层启动、层级栈清理 |
 | `tests\FeatureTests.cs` | 31 | SVG 渲染（矩形/圆/透明底/非法 XML/文件）、自定义图标存取与覆盖系统图标、名称去扩展名、.url 图标解析与回退 |
 | `tests\EffectTests.cs` | 13 | 8+ 个内置背景特效唯一 id/名称、最少数量的动态特效、默认/未知 id 回退、每个 PaintStatic 全屏不透明、动态帧随时间变化、异常/超大时间安全、损坏插件 DLL 不影响发现 |
-| `tests\ExampleEffectTests.cs` | 6 | 编译并验证 `examples/effects/` 的 8 个示例特效：Id/DisplayName 唯一且不与内置冲突、静态帧全屏不透明、动态帧随时间变化且仍铺满、超大时间参数不抛异常 |
+| `tests\ExampleEffectTests.cs` | 6 | 编译并验证 `examples/effects/` 的 10 个示例特效：Id/DisplayName 唯一且不与内置冲突、静态帧全屏不透明、动态帧随时间变化且仍铺满、超大时间参数不抛异常 |
 | `tests\SpaceTests.cs`（`/define:TESTHOOKS`） | 120 | 常用项存取/去重/上限 6/TryAdd、BuildSpace 两环（6 + 18）新半径与间距/避让/命中/空状态、边缘与角落可见槽位裁剪、第二层分页只切换窗口环而固定环不变、页面构建分类与精灵、空白长按以鼠标位置为圆心进入转盘空间、悬停常用文件夹展开、空白 1 秒退回、拖到窗口切换（测试记录句柄）、20 窗口情形下滚轮/PageUp/PageDown 翻页并在第 2 页切换窗口、拖到常用应用启动、角落第一层只显示部分前序常用项、悬停渐变动画进度与淡出、在展开后的新层级圆心处松开会直接打开该文件夹、离圆心远处松开仍取消、窗口图标左上角 × 命中与关闭、模拟浏览器标签页展开/选中/空白退回（TestWheelExpansion.TabMode，替掉已移除的内置 browser-tabs）、原地取消、空转盘空间、**转盘拓展全流程**（注册表解析/优先级去重、悬停窗口 0.5 秒展开第二层、IconPath 透传、拖到拓展项松开交给拓展 Activate 且不切窗不启动、空拓展退回空间且本手势不重试） |
 | `tests\ExpansionTests.cs` | 35 | 转盘拓展注册表：无内置项（初始为空）、按进程名匹配、Find 大小写不敏感、Resolve(null)、插件 DLL 发现（Source/名称/优先级/同 DLL 多类）、损坏 DLL 不影响发现、同 Id 只留第一个、优先级高者胜出、Expand 返回 Title/IconPath/Data、Activate 收到负载、Reload 不重复、Expandable/IconPng/ExpandItem 默认与子层展开 |
 | `tests\SvgTests.cs` | 27 | 根元素 fill/style 继承、currentColor 与 `color`、默认浅色填充、紧凑 arc 参数与后续子路径、CSS 优先级/后代/子选择器、带引号的渐变 url、symbol/use viewBox、clip-path、evenodd、嵌套 svg、data URI 图片、渐变缺失回退 |
@@ -548,11 +555,11 @@ $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 .\tests\bin\EffectTests.exe
 
 # 版本更新解析与插件商店重名检测测试（离线，不访问网络）
-& $csc /nologo /target:exe /optimize+ /out:tests\bin\UpdateTests.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Xml.dll src\Native.cs src\AppLog.cs src\AppSettings.cs src\BackdropEffects.cs src\WheelExpansions.cs src\AppUpdate.cs tests\UpdateTests.cs
+& $csc /nologo /target:exe /optimize+ /out:tests\bin\UpdateTests.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Xml.dll src\Native.cs src\AppLog.cs src\AppSettings.cs src\BackdropEffects.cs src\PluginSettings.cs src\WheelExpansions.cs src\AppUpdate.cs tests\UpdateTests.cs
 .\tests\bin\UpdateTests.exe
 
-# 八个示例特效源码测试（直接编译 examples\effects\*.cs，不写入用户插件目录）
-& $csc /nologo /target:exe /optimize+ /debug- /out:tests\bin\ExampleEffectTests.exe /reference:System.dll /reference:System.Drawing.dll /reference:System.Xml.dll src\Native.cs src\AppLog.cs src\BackdropEffects.cs examples\effects\NebulaDriftEffect.cs examples\effects\FirefliesEffect.cs examples\effects\OceanTidesEffect.cs examples\effects\OrreryEffect.cs examples\effects\DuskRidgeEffect.cs examples\effects\FrostBloomEffect.cs examples\effects\JellyfishDriftEffect.cs examples\effects\SakuraBreezeEffect.cs tests\ExampleEffectTests.cs
+# 十个示例特效源码测试（直接编译 examples\effects\*.cs，不写入用户插件目录）
+& $csc /nologo /target:exe /optimize+ /debug- /out:tests\bin\ExampleEffectTests.exe /reference:System.dll /reference:System.Drawing.dll /reference:System.Xml.dll src\Native.cs src\AppLog.cs src\BackdropEffects.cs examples\effects\NebulaDriftEffect.cs examples\effects\FirefliesEffect.cs examples\effects\OceanTidesEffect.cs examples\effects\OrreryEffect.cs examples\effects\DuskRidgeEffect.cs examples\effects\FrostBloomEffect.cs examples\effects\JellyfishDriftEffect.cs examples\effects\SakuraBreezeEffect.cs examples\effects\GalaxyEffect.cs examples\effects\BlackHoleEffect.cs tests\ExampleEffectTests.cs
 .\tests\bin\ExampleEffectTests.exe
 
 # 快捷方式规则测试

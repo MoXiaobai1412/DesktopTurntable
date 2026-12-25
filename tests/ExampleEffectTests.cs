@@ -50,14 +50,16 @@ internal static class ExampleEffectTests
         BackdropEffect[] effects = new BackdropEffect[]
         {
             new NebulaDriftEffect(), new FirefliesEffect(), new OceanTidesEffect(), new OrreryEffect(),
-            new DuskRidgeEffect(), new FrostBloomEffect(), new JellyfishDriftEffect(), new SakuraBreezeEffect()
+            new DuskRidgeEffect(), new FrostBloomEffect(), new JellyfishDriftEffect(), new SakuraBreezeEffect(),
+            new GalaxyEffect(), new BlackHoleEffect()
         };
         string[] expectedIds = new string[] {
             "example-nebula", "example-fireflies", "example-tides", "example-orrery",
-            "example-dusk-ridge", "example-frost-bloom", "example-jellyfish-drift", "example-sakura-breeze" };
+            "example-dusk-ridge", "example-frost-bloom", "example-jellyfish-drift", "example-sakura-breeze",
+            "example-galaxy", "example-black-hole" };
         HashSet<string> ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         HashSet<string> names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        bool metaGood = effects.Length == 8;
+        bool metaGood = effects.Length == 10;
         for (int i = 0; i < effects.Length; i++)
         {
             BackdropEffect fx = effects[i];
@@ -65,7 +67,7 @@ internal static class ExampleEffectTests
             if (!ids.Add(fx.Id) || !names.Add(fx.DisplayName)) metaGood = false;
             if (fx.Id == "classic" || fx.Id == "gradient" || fx.Id == "aurora" || fx.Id == "stars" || fx.Id == "ripples" || fx.Id == "grid" || fx.Id == "rain" || fx.Id == "bokeh") metaGood = false;
         }
-        Check(effects.Length == 8, "eight example effects are provided");
+        Check(effects.Length == 10, "ten example effects are provided");
         Check(metaGood, "example ids/names are unique, non-empty, animated and do not collide with built-ins");
 
         bool cornersOpaque = true, framesDiffer = true, timeSafe = true, frameOpaque = true;
