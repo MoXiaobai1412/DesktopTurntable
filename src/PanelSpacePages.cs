@@ -7,12 +7,11 @@ using System.Windows.Forms;
 
 namespace DesktopTurntable
 {
-    /// <summary>转盘空间 · 设置: delay, advanced mode and URL browser.</summary>
+    /// <summary>转盘空间 · 设置: advanced mode and URL browser. Long-press delay lives in General settings.</summary>
     internal sealed class SpaceSettingsPage : Panel
     {
         private readonly Action<string, bool> _notify;
         private readonly Action _refreshAll;
-        private readonly SliderCard _sensitivityCard;
         private readonly SettingCard _advancedCard;
         private readonly BrowserSettingBar _browserBar;
 
@@ -22,29 +21,13 @@ namespace DesktopTurntable
             _refreshAll = refreshAll;
             BackColor = PanelTheme.PageBg;
             AutoScroll = true;
-            _sensitivityCard = new SliderCard("长按响应时间", "按住桌面文件夹、空白处或高级模式下双键后，等待多久展开转盘。",
-                GlyphKind.Clock, Color.FromArgb(180, 83, 9), Color.FromArgb(254, 243, 199),
-                AppSettings.MinPressDelayMs, AppSettings.MaxPressDelayMs, 10, AppSettings.GetPressDelayMs(),
-                delegate(int ms)
-                {
-                    if (ms >= 1000) return (ms / 1000.0).ToString("0.00") + " 秒";
-                    return ms + " 毫秒";
-                });
             _advancedCard = new SettingCard("高级模式 · 任意页面长按", "同时按住左右键达到响应时间即可进入转盘空间；松右键不退出，只有松左键才退出。",
                 GlyphKind.Power, Color.FromArgb(124, 58, 237), Color.FromArgb(245, 243, 255));
             _browserBar = new BrowserSettingBar();
 
-            Controls.Add(_sensitivityCard);
             Controls.Add(_advancedCard);
             Controls.Add(_browserBar);
 
-            _sensitivityCard.ValueChanged += delegate
-            {
-                AppSettings.SetPressDelayMs(_sensitivityCard.Value);
-                if (_notify != null)
-                    _notify("长按响应时间已调整为 " + (_sensitivityCard.Value / 1000.0).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + " 秒，立即生效。", true);
-                if (_refreshAll != null) _refreshAll();
-            };
             _advancedCard.Toggle.CheckedChanged += delegate
             {
                 bool next = _advancedCard.Toggle.Checked;
@@ -53,7 +36,7 @@ namespace DesktopTurntable
                 if (!next) AppSettings.SetGameModeOn(false);
                 if (_notify != null)
                     _notify(next ? "已开启高级模式：在任意页面同时按住左右键，达到响应时间即可进入转盘空间。" :
-                        "已关闭高级模式；桌面空白处长按仍可用，转盘设置中不再显示游戏模式。", true);
+                        "已关闭高级模式；桌面空白处长按仍可用，转盘空间第二圈「设置」中不再显示游戏模式。", true);
                 if (_refreshAll != null) _refreshAll();
             };
             _browserBar.DefaultRequested += delegate
@@ -87,13 +70,12 @@ namespace DesktopTurntable
 
         public void RefreshState()
         {
-            _sensitivityCard.Value = AppSettings.GetPressDelayMs();
             _advancedCard.Toggle.Checked = AppSettings.IsAdvancedSpaceEnabled();
             bool game = AppSettings.IsGameModeOn();
             string advancedSub = AppSettings.IsAdvancedSpaceEnabled()
-                ? (game ? "高级模式当前被「游戏模式」暂停：在转盘设置第二层关闭游戏模式即可恢复。" :
+                ? (game ? "高级模式当前被「游戏模式」暂停：在转盘空间第二圈「设置」中关闭游戏模式即可恢复。" :
                     "同时按住左右键达到响应时间即可进入转盘空间；松右键不退出，只有松左键才退出。")
-                : "同时按住左右键达到响应时间即可进入转盘空间；关闭后转盘设置中不显示游戏模式。";
+                : "同时按住左右键达到响应时间即可进入转盘空间；关闭后转盘空间第二圈「设置」中不显示游戏模式。";
             if (!string.Equals(_advancedCard.Subtitle, advancedSub, StringComparison.Ordinal))
             {
                 _advancedCard.Subtitle = advancedSub;
@@ -107,14 +89,13 @@ namespace DesktopTurntable
 
         private void ArrangeChildren()
         {
-            if (_sensitivityCard == null) return;
+            if (_advancedCard == null) return;
             int x = PanelTheme.P(24);
             int w = Math.Max(PanelTheme.P(240), ClientSize.Width - PanelTheme.P(48));
             int top = PanelTheme.P(2);
             int gap = PanelTheme.P(14);
-            _sensitivityCard.SetBounds(x, top, w, PanelTheme.P(112));
-            _advancedCard.SetBounds(x, top + PanelTheme.P(112) + gap, w, PanelTheme.P(96));
-            int barY = top + PanelTheme.P(112) + gap + PanelTheme.P(96) + PanelTheme.P(14);
+            _advancedCard.SetBounds(x, top, w, PanelTheme.P(96));
+            int barY = top + PanelTheme.P(96) + PanelTheme.P(14);
             _browserBar.SetBounds(x, barY, w, PanelTheme.P(58));
             AutoScrollMinSize = new Size(0, barY + PanelTheme.P(58) + PanelTheme.P(18));
         }

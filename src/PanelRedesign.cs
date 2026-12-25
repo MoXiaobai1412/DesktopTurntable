@@ -364,7 +364,7 @@ namespace DesktopTurntable
             {
                 case "general":
                     _header.Title = "通用设置";
-                    _header.Subtitle = "长按转盘、转盘空间、开机启动与应用更新，统一在这里管理。";
+            _header.Subtitle = "长按响应时间、转盘总开关、开机启动与应用更新，统一在这里管理。";
                     _generalPage.RefreshState();
                     break;
                 case "space-settings":
@@ -595,7 +595,7 @@ namespace DesktopTurntable
             long now = Stopwatch.GetTimestamp();
             double dt = _lastAnimTick == 0 ? 0.016 : Math.Min(0.05, (now - _lastAnimTick) / (double)Stopwatch.Frequency);
             _lastAnimTick = now;
-            bool soft = _hover || (Entry.IsGroup && _expanded);
+            bool soft = _hover;
             _hoverT = Approach(_hoverT, soft ? 1f : 0f, dt, 20f);
             _activeT = Approach(_activeT, (_selected || _activeGroup) ? 1f : 0f, dt, 24f);
             Invalidate();
@@ -668,13 +668,8 @@ namespace DesktopTurntable
     {
         private readonly List<SidePanelEntry> _entries = new List<SidePanelEntry>();
         private readonly Dictionary<string, SidePanelRow> _rows = new Dictionary<string, SidePanelRow>();
-        private readonly Timer _collapseTimer;
-        private readonly Timer _motionTimer;
-        private readonly Dictionary<string, float> _expandProgress = new Dictionary<string, float>();
-        private long _motionLastTick;
         private string _selectedKey = "general";
         private string _activeGroup;
-        private string _expandedKey;
         private RectangleF _githubRect;
         private RectangleF _versionRect;
         private int _footerHover;
@@ -687,12 +682,6 @@ namespace DesktopTurntable
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             BackColor = PanelTheme.SidebarTop;
             DoubleBuffered = true;
-            _collapseTimer = new Timer();
-            _collapseTimer.Interval = 170;
-            _collapseTimer.Tick += delegate { _collapseTimer.Stop(); CollapseIfOutside(); };
-            _motionTimer = new Timer();
-            _motionTimer.Interval = 15;
-            _motionTimer.Tick += delegate { MotionTick(); };
         }
 
         public void AddItem(string key, string title, GlyphKind glyph)
@@ -731,105 +720,22 @@ namespace DesktopTurntable
             row.Click += delegate
             {
                 string target = entry.IsGroup && entry.Children.Count > 0 ? entry.Children[0].Key : entry.Key;
-                _collapseTimer.Stop();
                 if (PageRequested != null) PageRequested(target);
             };
-            row.MouseEnter += delegate { OnRowEnter(row); };
-            row.MouseLeave += delegate { OnRowLeave(row); };
             _rows[entry.Key] = row;
-            _expandProgress[entry.Key] = 0f;
             Controls.Add(row);
             Relayout();
         }
-
-        private void StartMotion()
-        {
-            if (!_motionTimer.Enabled) { _motionLastTick = 0; _motionTimer.Start(); }
-        }
-
-        private void MotionTick()
-        {
-            long now = Stopwatch.GetTimestamp();
-            double dt = _motionLastTick == 0 ? 0.016 : Math.Min(0.05, (now - _motionLastTick) / (double)Stopwatch.Frequency);
-            _motionLastTick = now;
-            bool moving = false;
-            for (int i = 0; i < _entries.Count; i++)
-            {
-                SidePanelEntry root = _entries[i];
-                if (root.Children.Count == 0) continue;
-                float cur;
-                if (!_expandProgress.TryGetValue(root.Key, out cur)) cur = 0f;
-                float target = root.Visible && _expandedKey == root.Key ? 1f : 0f;
-                if (cur == target) continue;
-                float next = cur + (target - cur) * (float)(1.0 - Math.Exp(-dt * 19.0));
-                if (Math.Abs(target - next) < 0.006f) next = target;
-                _expandProgress[root.Key] = next;
-                moving = true;
-            }
-            Relayout();
-            if (!moving) { _motionTimer.Stop(); _motionLastTick = 0; }
-        }
-
-        private void OnRowEnter(SidePanelRow row)
-        {
-            SidePanelEntry e = row.Entry;
-            _collapseTimer.Stop();
-            if (e.IsGroup)
-            {
-                if (_expandedKey != e.Key) { _expandedKey = e.Key; StartMotion(); Relayout(); }
-            }
-            else if (!e.IsChild)
-            {
-                if (_expandedKey != _activeGroup) { _expandedKey = _activeGroup; StartMotion(); Relayout(); }
-            }
-        }
-
-        private void OnRowLeave(SidePanelRow row) { if (row.Entry.IsGroup || row.Entry.IsChild) { _collapseTimer.Stop(); _collapseTimer.Start(); } }
-
-        protected override void OnMouseEnter(EventArgs e) { _collapseTimer.Stop(); base.OnMouseEnter(e); }
         protected override void OnMouseLeave(EventArgs e)
         {
-            _collapseTimer.Stop(); _collapseTimer.Start();
             if (_footerHover != 0) { _footerHover = 0; Invalidate(); }
             base.OnMouseLeave(e);
-        }
-
-        private void CollapseIfOutside()
-        {
-            if (!IsHandleCreated) return;
-            Point p = PointToClient(Cursor.Position);
-            bool insideGroup = false;
-            if (_expandedKey != null)
-            {
-                for (int i = 0; i < _entries.Count; i++)
-                {
-                    SidePanelEntry root = _entries[i];
-                    if (!root.Visible) continue;
-                    if (root.Key == _expandedKey)
-                    {
-                        SidePanelRow row = _rows[root.Key];
-                        if (row.Visible && row.Bounds.Contains(p)) insideGroup = true;
-                        for (int j = 0; j < root.Children.Count; j++)
-                        {
-                            SidePanelRow cr = _rows[root.Children[j].Key];
-                            if (cr.Visible && cr.Bounds.Contains(p)) insideGroup = true;
-                        }
-                    }
-                    for (int j = 0; j < root.Children.Count; j++)
-                    {
-                        SidePanelEntry other = root.Children[j];
-                        if (other.Key == _expandedKey) { SidePanelRow r = _rows[other.Key]; if (r.Visible && r.Bounds.Contains(p)) insideGroup = true; }
-                    }
-                }
-            }
-            if (!insideGroup && _expandedKey != _activeGroup) { _expandedKey = _activeGroup; StartMotion(); Relayout(); }
         }
 
         public void SelectItem(string key)
         {
             _selectedKey = key ?? "";
             _activeGroup = ControlPanelFormRootOf(key);
-            _expandedKey = _activeGroup;
             foreach (KeyValuePair<string, SidePanelRow> kv in _rows) kv.Value.Selected = kv.Key == _selectedKey;
             for (int i = 0; i < _entries.Count; i++)
             {
@@ -838,7 +744,6 @@ namespace DesktopTurntable
                 row.ActiveGroup = root.IsGroup && root.Key == _activeGroup;
                 row.Selected = root.Key == _selectedKey && !root.IsGroup ? true : (root.IsGroup ? row.Selected : false);
             }
-            StartMotion();
             Relayout();
             Invalidate();
         }
@@ -857,8 +762,6 @@ namespace DesktopTurntable
             for (int i = 0; i < _entries.Count; i++) if (_entries[i].Key == key) { e = _entries[i]; break; }
             if (e == null || e.Visible == visible) return;
             e.Visible = visible;
-            if (!visible && _expandedKey == key) _expandedKey = null;
-            StartMotion();
             Relayout();
         }
 
@@ -882,47 +785,27 @@ namespace DesktopTurntable
                 row.Visible = root.Visible;
                 if (!root.Visible)
                 {
-                    row.Expanded = false;
                     for (int j = 0; j < root.Children.Count; j++) _rows[root.Children[j].Key].Visible = false;
                     continue;
                 }
-                bool expandedTarget = root.IsGroup && root.Key == _expandedKey;
-                float p;
-                if (!_expandProgress.TryGetValue(root.Key, out p)) p = 0f;
-                p = Math.Max(0f, Math.Min(1f, p));
-                float e = p * p * (3f - 2f * p);
                 row.ActiveGroup = root.IsGroup && root.Key == _activeGroup;
-                row.Expanded = expandedTarget || p > 0.005f;
                 row.SetBounds(x, y, w, h);
                 y += h + gap;
-                if (root.Children.Count > 0)
+                for (int j = 0; j < root.Children.Count; j++)
                 {
-                    if (e > 0.002f)
-                    {
-                        int childY = y;
-                        int scaledH = Math.Max(1, (int)Math.Round(childH * e));
-                        int scaledGap = Math.Max(1, (int)Math.Round(childGap * e));
-                        for (int j = 0; j < root.Children.Count; j++)
-                        {
-                            SidePanelEntry child = root.Children[j];
-                            SidePanelRow cr = _rows[child.Key];
-                            cr.Visible = true;
-                            cr.Expanded = false;
-                            cr.SetBounds(PanelTheme.P(20), childY, Width - PanelTheme.P(30), scaledH);
-                            childY += scaledH + scaledGap;
-                        }
-                        y = childY + (int)Math.Round(PanelTheme.P(3) * e);
-                    }
-                    else
-                    {
-                        for (int j = 0; j < root.Children.Count; j++) _rows[root.Children[j].Key].Visible = false;
-                    }
+                    SidePanelEntry child = root.Children[j];
+                    SidePanelRow cr = _rows[child.Key];
+                    cr.Visible = true;
+                    cr.Expanded = false;
+                    cr.SetBounds(PanelTheme.P(20), y, Width - PanelTheme.P(30), childH);
+                    y += childH + childGap;
                 }
+                if (root.Children.Count > 0) y += PanelTheme.P(3);
                 row.Invalidate();
             }
             float wl = Width / PanelTheme.UiScale, hl = Height / PanelTheme.UiScale;
-            _githubRect = new RectangleF(18f, hl - 98f, wl - 36f, 38f);
-            _versionRect = new RectangleF((wl - 132f) / 2f, hl - 54f, 132f, 28f);
+            _githubRect = new RectangleF(18f, hl - 92f, wl - 36f, 34f);
+            _versionRect = new RectangleF(18f, hl - 50f, wl - 36f, 34f);
             Invalidate();
         }
 
@@ -964,8 +847,8 @@ namespace DesktopTurntable
 
             RectangleF vr = _versionRect;
             bool verHover = _footerHover == 2;
-            PanelTheme.FillRound(g, vr, 14f, Color.FromArgb(verHover ? 54 : 26, 255, 255, 255));
-            PanelTheme.DrawRound(g, vr, 14f, Color.FromArgb(verHover ? 96 : 42, 125, 211, 252), 1f);
+            PanelTheme.FillRound(g, vr, 11f, Color.FromArgb(verHover ? 54 : 26, 255, 255, 255));
+            PanelTheme.DrawRound(g, vr, 11f, Color.FromArgb(verHover ? 96 : 42, 125, 211, 252), 1f);
             PanelTheme.DrawText(g, "v" + AppVersion.Current + "  ·  检查更新  ↻", PanelTheme.GetFont(9.4f, FontStyle.Bold), Color.FromArgb(verHover ? 255 : 173, 226, 255), vr.X, vr.Y, vr.Width, vr.Height, StringAlignment.Center, StringAlignment.Center);
         }
 

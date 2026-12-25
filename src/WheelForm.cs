@@ -357,8 +357,11 @@ namespace DesktopTurntable
             _spaceWindowCount = windowCount;
             _spaceResidentCount = residentCount;
             ApplySpaceLayout(page, pinCount, windowCount, residentCount, pageIndex);
-            _animating = false;
-            _animT = 1f;
+            // Returning from an expansion (or a child folder) folds the parent level back
+            // in with the same radial reveal as the forward gesture instead of popping it in.
+            _animStartTick = Environment.TickCount;
+            _animating = _layout != null && _layout.Items.Count > 0;
+            _animT = _animating ? 0f : 1f;
             _veilStartTick = 0;
             if (Opacity != _targetOpacity) Opacity = _targetOpacity;
             ApplyMonitor(monitorBounds);
@@ -416,8 +419,10 @@ namespace DesktopTurntable
             _layout = WheelLayout.Build(bounds, _dpi, _centerX, _centerY, itemCount, pageIndex, catalog == null ? 0 : catalog.PageCount, catalog == null ? 0 : catalog.TotalCount);
             if (catalog != null && catalog.TotalCount == 0) _state = OverlayState.Empty;
             else _state = OverlayState.Ready;
-            _animating = false;
-            _animT = 1f;
+            // Smooth reverse transition: the restored parent level plays the reveal too.
+            _animStartTick = Environment.TickCount;
+            _animating = page != null && _layout != null && _layout.Items.Count > 0;
+            _animT = _animating ? 0f : 1f;
             _veilStartTick = 0;
             _spaceMode = false;
             _spacePinCount = 0;

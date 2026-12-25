@@ -13,6 +13,7 @@ namespace DesktopTurntable
         private readonly SettingCard _wheelCard;
         private readonly SettingCard _spaceCard;
         private readonly SettingCard _startupCard;
+        private readonly SliderCard _sensitivityCard;
         private readonly SectionLabel _updateCaption;
         private readonly UpdateHubPage _updates;
 
@@ -30,6 +31,14 @@ namespace DesktopTurntable
                 GlyphKind.Sparkle, Color.FromArgb(124, 58, 237), Color.FromArgb(245, 243, 255));
             _startupCard = new SettingCard("开机自动启动", "登录 Windows 后自动运行桌面转盘，无需手动打开。",
                 GlyphKind.Startup, Color.FromArgb(217, 119, 6), Color.FromArgb(254, 243, 199));
+            _sensitivityCard = new SliderCard("长按响应时间", "按住桌面文件夹、空白处或高级模式双键后，等待多久展开转盘。",
+                GlyphKind.Clock, Color.FromArgb(180, 83, 9), Color.FromArgb(254, 243, 199),
+                AppSettings.MinPressDelayMs, AppSettings.MaxPressDelayMs, 10, AppSettings.GetPressDelayMs(),
+                delegate(int ms)
+                {
+                    if (ms >= 1000) return (ms / 1000.0).ToString("0.00") + " 秒";
+                    return ms + " 毫秒";
+                });
             _updateCaption = new SectionLabel("应用更新", "检查 GitHub 正式发行版 · SHA-256 校验", false);
             _updates = new UpdateHubPage(controller, notify, refreshAll);
             _updates.AutoScroll = false;
@@ -37,6 +46,7 @@ namespace DesktopTurntable
             Controls.Add(_wheelCard);
             Controls.Add(_spaceCard);
             Controls.Add(_startupCard);
+            Controls.Add(_sensitivityCard);
             Controls.Add(_updateCaption);
             Controls.Add(_updates);
 
@@ -63,13 +73,22 @@ namespace DesktopTurntable
                 _notify(actual ? "已设置为开机自动启动。" : "已取消开机自动启动。", actual == next);
                 if (_refreshAll != null) _refreshAll();
             };
+            _sensitivityCard.ValueChanged += delegate
+            {
+                AppSettings.SetPressDelayMs(_sensitivityCard.Value);
+                if (_notify != null)
+                    _notify("长按响应时间已调整为 " + (_sensitivityCard.Value / 1000.0).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + " 秒，立即生效。", true);
+                if (_refreshAll != null) _refreshAll();
+            };
         }
 
         public void RefreshState()
         {
+            try { if (AutoScrollPosition.Y != 0) AutoScrollPosition = new Point(0, 0); } catch { }
             _wheelCard.Toggle.Checked = AppSettings.IsEnabled();
             _spaceCard.Toggle.Checked = AppSettings.IsSpaceEnabled();
             _startupCard.Toggle.Checked = AppSettings.IsAutoStart();
+            _sensitivityCard.Value = AppSettings.GetPressDelayMs();
             string delay = (AppSettings.GetPressDelayMs() / 1000.0).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
             string wheelSub = "在桌面文件夹上按住鼠标左键约 " + delay + " 秒展开转盘。";
             if (!string.Equals(_wheelCard.Subtitle, wheelSub, StringComparison.Ordinal)) { _wheelCard.Subtitle = wheelSub; _wheelCard.Invalidate(); }
@@ -94,22 +113,25 @@ namespace DesktopTurntable
             if (_wheelCard == null) return;
             int x = PanelTheme.P(24);
             int w = Math.Max(PanelTheme.P(240), ClientSize.Width - PanelTheme.P(48));
-            int top = PanelTheme.P(2);
+            int top = 0;
             int gap = PanelTheme.P(14);
-            int cardH = PanelTheme.P(96);
+            int cardH = PanelTheme.P(90);
             int half = (w - gap) / 2;
             _wheelCard.SetBounds(x, top, half, cardH);
             _spaceCard.SetBounds(x + half + gap, top, half, cardH);
-            int secondY = top + cardH + gap;
-            _startupCard.SetBounds(x, secondY, w, cardH);
-            int captionY = secondY + cardH + PanelTheme.P(14);
-            _updateCaption.SetBounds(x, captionY, w, PanelTheme.P(22));
-            int updTop = captionY + PanelTheme.P(22);
-            _updates.SetBounds(x, updTop, w, PanelTheme.P(380));
+            int secondY = top + cardH + PanelTheme.P(10);
+            _startupCard.SetBounds(x, secondY, half, PanelTheme.P(106));
+            _sensitivityCard.SetBounds(x + half + gap, secondY, half, PanelTheme.P(106));
+            int captionY = secondY + PanelTheme.P(106) + PanelTheme.P(10);
+            _updateCaption.SetBounds(x, captionY, w, PanelTheme.P(20));
+            int updTop = captionY + PanelTheme.P(20) + PanelTheme.P(6);
+            // UpdateHubPage paints its own 24px inner gutter; give it the full page width so its
+            // cards line up exactly with the general setting cards above.
+            _updates.SetBounds(0, updTop, ClientSize.Width, PanelTheme.P(322));
             int updH = _updates.AutoScrollMinSize.Height;
-            if (updH < PanelTheme.P(220)) updH = PanelTheme.P(380);
+            if (updH < PanelTheme.P(200)) updH = PanelTheme.P(322);
             _updates.Height = updH;
-            int bottom = updTop + updH + PanelTheme.P(12);
+            int bottom = updTop + updH;
             AutoScrollMinSize = new Size(0, bottom);
         }
     }

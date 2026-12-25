@@ -83,10 +83,10 @@ namespace DesktopTurntable
                 "一页放不下时，用鼠标滚轮或 PageUp / PageDown 翻页；圆环靠近屏幕边缘时会自动避让，不会被截断。"),
             new Topic(GlyphKind.Sparkle, Color.FromArgb(124, 58, 237), Color.FromArgb(237, 233, 254),
                 "转盘空间",
-                "在桌面空白处按住约 0.5 秒进入转盘空间：内环最多 6 个常用文件夹、应用或网址；第二圈的「设置」常驻插件提供 WLAN、飞行模式、节能、夜间模式与亮度、音量调节（悬停后滚轮调整）。"),
+                "在桌面空白处按住约 0.5 秒进入转盘空间：内环最多 6 个常用文件夹、应用或网址；第二圈的「设置」常驻插件按本机能力提供 WLAN、飞行模式、节能、夜间模式与亮度、音量调节（悬停后滚轮调整，再缓慢缩小回上层）。"),
             new Topic(GlyphKind.Backdrop, Color.FromArgb(8, 145, 178), Color.FromArgb(207, 250, 254),
                 "外观与灰幕",
-                "左侧「外观与灰幕」拆成「设置」与「灰幕背景」：设置里隐藏快捷方式小箭头；灰幕背景里调透明度、亮度、渐变并进入特效商店下载、更新或删除特效。"),
+                "左侧「外观与灰幕」拆成「设置」与「灰幕背景」：设置里隐藏快捷方式小箭头，并可调灰幕透明度、亮度、打开与关闭渐变；灰幕背景里挑选、下载、更新或删除特效。"),
             new Topic(GlyphKind.ShortcutArrow, Color.FromArgb(225, 29, 72), Color.FromArgb(255, 228, 230),
                 "图标与插件",
                 "右键文件夹或 .lnk 可「更改图标」；「自定义图标」页把仓库图标绑定到任意文件、快捷方式或文件夹。左侧「转盘空间 →插件拓展」和「灰幕背景」各有专属商店，可下载、更新、启停与删除。")
@@ -105,7 +105,7 @@ namespace DesktopTurntable
             "窗口或标签页较多时，滚轮、PageUp、PageDown 只翻外环，内环常用项保持不变。",
             "切换时会重启 Windows 资源管理器，已打开的文件夹窗口会被关闭；关闭开关即可恢复。",
             "「更改图标」支持文件夹、.lnk 和 .url；「自定义图标」页可把图标绑定到任意文件或文件夹。",
-            "转盘空间与外观分组在鼠标悬停时展开。转盘空间开关在「通用设置」；开启后才显示左侧转盘空间分组。两个专属商店各自只显示对应插件，重名插件不会重复下载；安装后可独立更新、启用、禁用或删除。"
+            "左侧分组直接展开，无需悬停折叠。长按响应时间、转盘开关等通用选项在「通用设置」；开启转盘空间后才显示其分组。两个专属商店各自只显示对应插件，重名插件不会重复下载；安装后可独立更新、启用、禁用或删除。"
         };
 
         private static readonly Color[] TipAccents =
@@ -175,7 +175,7 @@ namespace DesktopTurntable
             string[] stepTitles = { "长按", "拖动", "松开" };
             string[] stepTexts =
             {
-                "在桌面文件夹图标上按住鼠标左键约 0.5 秒（可在转盘空间设置调整），圆环就会从图标处展开。",
+                "在桌面文件夹图标上按住鼠标左键约 0.5 秒（可在通用设置调整响应时间），圆环就会从图标处展开。",
                 "按住左键并拖向目标图标，经过的项目会高亮；不想打开时拖回空白处松开即可取消。",
                 "在目标图标上松开左键即可启动；如果松开在空白处或原地，转盘会直接收起。"
             };
@@ -452,7 +452,11 @@ namespace DesktopTurntable
                     if (key != null && key.StartsWith("http", StringComparison.OrdinalIgnoreCase))
                     {
                         try { Process.Start(new ProcessStartInfo { FileName = key, UseShellExecute = true }); }
-                        catch { }
+                        catch (Exception ex)
+                        {
+                            MessageBox.Show(FindForm(), "无法打开浏览器，请手动访问：\r\n" + key + "\r\n\r\n" + ex.Message,
+                                "开发文档", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        }
                     }
                     else _navigate(key);
                     return;

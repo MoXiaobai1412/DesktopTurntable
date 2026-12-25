@@ -233,21 +233,21 @@ namespace DesktopTurntable
             if (_status == null) return;
             float s = PanelTheme.UiScale;
             float W = Width / s;
-            int margin = 24, top = 20;
+            int margin = 24, top = 0;
             int cw = Math.Max(200, (int)Math.Round(W) - margin * 2);
-            const int statusH = 134, buttonH = 36;
+            const int statusH = 128, buttonH = 34;
             _status.SetBounds(P(margin), P(top), P(cw), P(statusH));
-            int rowY = top + statusH + 14;
+            int rowY = top + statusH + 12;
             _checkButton.SetBounds(P(margin), P(rowY), P(118), P(buttonH));
             _updateButton.SetBounds(P(margin + 118 + 10), P(rowY), P(160), P(buttonH));
             _releaseButton.SetBounds(P(margin + 118 + 10 + 160 + 10), P(rowY), P(138), P(buttonH));
-            int cardsY = rowY + buttonH + 18;
+            int cardsY = rowY + buttonH + 14;
             int half = (cw - 16) / 2;
-            _startupCard.SetBounds(P(margin), P(cardsY), P(half), P(96));
-            _autoCard.SetBounds(P(margin + half + 16), P(cardsY), P(half), P(96));
-            int y = cardsY + 96 + 22;
-            _manualHint.SetBounds(P(margin), P(y), P(cw), P(24));
-            y += 24 + 18;
+            _startupCard.SetBounds(P(margin), P(cardsY), P(half), P(88));
+            _autoCard.SetBounds(P(margin + half + 16), P(cardsY), P(half), P(88));
+            int y = cardsY + 88 + 16;
+            _manualHint.SetBounds(P(margin), P(y), P(cw), P(22));
+            y += 22 + 8;
             AutoScrollMinSize = new Size(0, P(y));
         }
 
@@ -260,6 +260,7 @@ namespace DesktopTurntable
     /// </summary>
     internal sealed class UpdateStatusCard : Control
     {
+        private readonly HoverAnimator _glow;
         public string Headline = "检查应用更新";
         public string Detail = "检查 GitHub 上的正式发行版并校验 SHA-256，安装包仅来自官方 Releases。";
         public bool Busy;
@@ -270,6 +271,7 @@ namespace DesktopTurntable
         public UpdateStatusCard()
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            _glow = new HoverAnimator(this);
             BackColor = PanelTheme.PageBg;
         }
 
@@ -316,6 +318,7 @@ namespace DesktopTurntable
                 24f, 48f, w - 48f, 30f, StringAlignment.Near, StringAlignment.Center, false, true);
             PanelTheme.DrawText(g, Detail, PanelTheme.GetFont(12f), PanelTheme.TextSecondary,
                 24f, 82f, w - 48f, 42f, StringAlignment.Near, StringAlignment.Near, true, true);
+            PanelTheme.DrawHoverGlow(g, card, 16f, _glow.Amount);
         }
     }
 }

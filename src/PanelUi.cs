@@ -160,6 +160,81 @@ namespace DesktopTurntable
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
             g.ScaleTransform(UiScale, UiScale);
         }
+
+        /// <summary>Soft animated focus glow shared by buttons, cards and slider rows.</summary>
+        public static void DrawHoverGlow(Graphics g, RectangleF rect, float radius, float amount)
+        {
+            if (amount <= 0.005f) return;
+            float a = Math.Max(0f, Math.Min(1f, amount));
+            Color bright = Color.FromArgb(96, 165, 250);
+            // Wide translucent halo just inside the element, then a crisp bright rim.
+            PanelTheme.DrawRound(g, new RectangleF(rect.X + 2.2f, rect.Y + 2.2f, rect.Width - 4.4f, rect.Height - 4.4f),
+                Math.Max(1f, radius - 2.2f), Color.FromArgb((int)(54f * a), bright), 3.4f);
+            PanelTheme.DrawRound(g, new RectangleF(rect.X + 1.25f, rect.Y + 1.25f, rect.Width - 2.5f, rect.Height - 2.5f),
+                Math.Max(1f, radius - 1.25f), Color.FromArgb((int)(230f * a), 37, 130, 246), 1.25f);
+        }
+    }
+
+    /// <summary>
+    /// 60fps hover highlight driver. It polls whether the pointer is still inside the owner, so a card
+    /// stays lit while the pointer moves onto one of its child controls (for example its toggle).
+    /// </summary>
+    internal sealed class HoverAnimator : IDisposable
+    {
+        private readonly Control _owner;
+        private readonly Timer _timer;
+        private float _amount;
+        private bool _disposed;
+
+        public float Amount { get { return _amount; } }
+
+        public HoverAnimator(Control owner)
+        {
+            _owner = owner;
+            _timer = new Timer();
+            _timer.Interval = 15;
+            _timer.Tick += delegate { Step(); };
+            _owner.MouseEnter += delegate { Start(); };
+            _owner.Disposed += delegate { Dispose(); };
+        }
+
+        private bool Inside()
+        {
+            try
+            {
+                if (_owner == null || _owner.IsDisposed || !_owner.Visible || !_owner.Enabled) return false;
+                return _owner.ClientRectangle.Contains(_owner.PointToClient(Cursor.Position));
+            }
+            catch { return false; }
+        }
+
+        private void Start()
+        {
+            if (_disposed) return;
+            if (!_timer.Enabled) _timer.Start();
+            _owner.Invalidate();
+        }
+
+        private void Step()
+        {
+            if (_disposed || _owner == null || _owner.IsDisposed) return;
+            bool inside = Inside();
+            float target = inside ? 1f : 0f;
+            if (Math.Abs(_amount - target) > 0.001f)
+            {
+                _amount += (target - _amount) * 0.24f;
+                if (Math.Abs(_amount - target) < 0.01f) _amount = target;
+                _owner.Invalidate();
+            }
+            if (_amount == 0f && !inside) _timer.Stop();
+        }
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            try { _timer.Stop(); _timer.Dispose(); } catch { }
+        }
     }
 
     internal enum GlyphKind
@@ -343,6 +418,7 @@ namespace DesktopTurntable
         private PillButtonStyle _style;
         private bool _hover;
         private bool _pressed;
+        private readonly HoverAnimator _glow;
 
         public PillButton(string text, PillButtonStyle style)
         {
@@ -356,6 +432,7 @@ namespace DesktopTurntable
             Height = PanelTheme.P(34);
             AccessibleRole = AccessibleRole.PushButton;
             AccessibleName = text;
+            _glow = new HoverAnimator(this);
         }
 
         public PillButtonStyle Style
@@ -417,6 +494,7 @@ namespace DesktopTurntable
                 RectangleF focus = new RectangleF(3f, 3f, w - 6f, h - 6f);
                 PanelTheme.DrawRound(g, focus, Math.Max(1f, radius - 2f), PanelTheme.Alpha(PanelTheme.Accent, 110), 1f);
             }
+            PanelTheme.DrawHoverGlow(g, r, radius, _glow.Amount);
         }
 
         protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
@@ -443,6 +521,7 @@ namespace DesktopTurntable
         private bool _checked;
         private bool _hover;
         private Color _accent = PanelTheme.Accent;
+        private readonly HoverAnimator _glow;
 
         public event EventHandler CheckedChanged;
 
@@ -454,6 +533,7 @@ namespace DesktopTurntable
             Cursor = Cursors.Hand;
             TabStop = true;
             AccessibleRole = AccessibleRole.CheckButton;
+            _glow = new HoverAnimator(this);
         }
 
         public bool Checked
@@ -492,6 +572,7 @@ namespace DesktopTurntable
             if (!_checked && !_hover)
                 using (Pen edge = new Pen(Color.FromArgb(203, 213, 225), 1f))
                     g.DrawEllipse(edge, x, 3f, d, d);
+            PanelTheme.DrawHoverGlow(g, new RectangleF(0.5f, 0.5f, w - 1f, h - 1f), h / 2f, _glow.Amount);
         }
 
         protected override void OnClick(EventArgs e)
@@ -530,6 +611,7 @@ namespace DesktopTurntable
         public Color IconForeground;
         public Color IconBackground;
         private bool _hover;
+        private readonly HoverAnimator _glow;
 
         public SettingCard(string title, string subtitle, GlyphKind glyph, Color foreground, Color background)
         {
@@ -543,6 +625,7 @@ namespace DesktopTurntable
             Toggle = new ToggleSwitch();
             Toggle.AccentColor = PanelTheme.Accent;
             Controls.Add(Toggle);
+            _glow = new HoverAnimator(this);
         }
 
         protected override void OnResize(EventArgs e)
@@ -583,6 +666,7 @@ namespace DesktopTurntable
                 textX, titleY, textW, 24f, StringAlignment.Near, StringAlignment.Center);
             PanelTheme.DrawText(g, Subtitle, PanelTheme.GetFont(12.5f), PanelTheme.TextSecondary,
                 textX, titleY + 23f, textW, 39f, StringAlignment.Near, StringAlignment.Near, true);
+            PanelTheme.DrawHoverGlow(g, card, 16f, _glow.Amount);
         }
 
         protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
@@ -606,6 +690,7 @@ namespace DesktopTurntable
         private int _value;
         private bool _hover;
         private bool _dragging;
+        private readonly HoverAnimator _glow;
 
         public SliderCard(string title, string subtitle, GlyphKind glyph, Color foreground, Color background,
             int min, int max, int step, int value, Func<int, string> formatter)
@@ -627,6 +712,7 @@ namespace DesktopTurntable
             TabStop = true;
             AccessibleRole = AccessibleRole.Slider;
             AccessibleName = Title;
+            _glow = new HoverAnimator(this);
         }
 
         public int Value
@@ -722,6 +808,7 @@ namespace DesktopTurntable
                 RectangleF focus = new RectangleF(3f, 3f, w - 6f, h - 6f);
                 PanelTheme.DrawRound(g, focus, Math.Max(1f, 13f), PanelTheme.Alpha(PanelTheme.Accent, 100), 1f);
             }
+            PanelTheme.DrawHoverGlow(g, card, 16f, _glow.Amount);
         }
 
         protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
@@ -791,6 +878,7 @@ namespace DesktopTurntable
         private int _value;
         private bool _hover;
         private bool _dragging;
+        private readonly HoverAnimator _glow;
 
         public SliderRow(string label, int min, int max, int step, int value, Func<int, string> formatter)
         {
@@ -807,6 +895,7 @@ namespace DesktopTurntable
             TabStop = true;
             AccessibleRole = AccessibleRole.Slider;
             AccessibleName = Label;
+            _glow = new HoverAnimator(this);
         }
 
         public int Value
@@ -886,6 +975,7 @@ namespace DesktopTurntable
             using (Pen edge = new Pen(PanelTheme.Accent, 1.8f))
                 g.DrawEllipse(edge, tx - r, ty - r, r * 2f, r * 2f);
             if (Focused) PanelTheme.DrawRound(g, new RectangleF(0.5f, 0.5f, w - 1f, h - 1f), 8f, PanelTheme.Alpha(PanelTheme.Accent, 90), 1f);
+            PanelTheme.DrawHoverGlow(g, new RectangleF(0.5f, 0.5f, w - 1f, h - 1f), 8f, _glow.Amount);
         }
 
         protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
@@ -937,6 +1027,7 @@ namespace DesktopTurntable
         public readonly SliderRow BrightnessSlider;
         public readonly SliderRow FadeInSlider;
         public readonly SliderRow FadeOutSlider;
+        private readonly HoverAnimator _glow;
         /// <summary>Raised with (key, value) whenever the user moves one of the sliders.</summary>
         public event Action<string, int> ValueChanged;
 
@@ -953,6 +1044,7 @@ namespace DesktopTurntable
             Controls.Add(BrightnessSlider);
             Controls.Add(FadeInSlider);
             Controls.Add(FadeOutSlider);
+            _glow = new HoverAnimator(this);
             RefreshFromSettings();
         }
 
@@ -1020,6 +1112,7 @@ namespace DesktopTurntable
             RectangleF card = new RectangleF(1f, 1f, w - 2f, h - 2f);
             PanelTheme.FillRound(g, card, 16f, PanelTheme.Card);
             PanelTheme.DrawRound(g, card, 16f, PanelTheme.Border, 1f);
+            PanelTheme.DrawHoverGlow(g, card, 16f, _glow.Amount);
         }
     }
 
@@ -1577,6 +1670,7 @@ namespace DesktopTurntable
         private Bitmap _icon;
         private int _hoverButton = -1;
         private bool _hover;
+        private readonly HoverAnimator _glow;
         private static readonly int[] ButtonOrder = { 3, 0, 1, 2 };
 
         public event Action<PinRowControl, int> ActionRequested; // 0 up, 1 down, 2 remove, 3 edit name/icon
@@ -1589,6 +1683,7 @@ namespace DesktopTurntable
             CustomIconId = customIconId ?? "";
             DisplayName = displayName;
             BackColor = PanelTheme.Card;
+            _glow = new HoverAnimator(this);
             try { if (CustomIconId.Length > 0) _icon = CustomIconLibrary.Render(CustomIconId, 32); } catch { _icon = null; }
             if (_icon == null)
             {
@@ -1668,6 +1763,7 @@ namespace DesktopTurntable
                 Font f = i < 2 ? PanelTheme.GetFont(15f, FontStyle.Bold) : PanelTheme.GetFont(11.5f, FontStyle.Bold);
                 PanelTheme.DrawText(g, labels[i], f, fg, br.X, br.Y, br.Width, br.Height, StringAlignment.Center, StringAlignment.Center);
             }
+            PanelTheme.DrawHoverGlow(g, row, 12f, _glow.Amount);
         }
 
         private int HitButton(int x, int y)
@@ -1714,6 +1810,7 @@ namespace DesktopTurntable
         private readonly PillButton _defaultButton;
         private readonly PillButton _chooseButton;
         private string _browserPath = "";
+        private readonly HoverAnimator _glow;
 
         public BrowserSettingBar()
         {
@@ -1729,6 +1826,7 @@ namespace DesktopTurntable
             Controls.Add(_chooseButton);
             AccessibleName = "网址打开方式";
             AccessibleDescription = "使用系统默认浏览器，或选择一个浏览器程序来打开转盘空间中的网址。";
+            _glow = new HoverAnimator(this);
         }
 
         public string BrowserPath
@@ -1801,6 +1899,7 @@ namespace DesktopTurntable
             float statusW = Math.Max(80f, _defaultButton.Left / s - 57f);
             PanelTheme.DrawText(g, status, PanelTheme.GetFont(11f), statusColor, 49f, 23f, statusW, 17f, StringAlignment.Near, StringAlignment.Center, false, true);
             _defaultButton.Enabled = _browserPath.Length > 0;
+            PanelTheme.DrawHoverGlow(g, bar, 12f, _glow.Amount);
         }
     }
 
@@ -2207,6 +2306,7 @@ namespace DesktopTurntable
         public event Action<string> SelectedRequested;
         private bool _selected;
         private bool _hover;
+        private readonly HoverAnimator _glow;
 
         public EffectCard(BackdropEffectEntry entry, string description)
         {
@@ -2222,6 +2322,7 @@ namespace DesktopTurntable
             TabStop = true;
             AccessibleRole = AccessibleRole.RadioButton;
             AccessibleName = entry.DisplayName;
+            _glow = new HoverAnimator(this);
         }
 
         public bool Selected
@@ -2384,6 +2485,7 @@ namespace DesktopTurntable
                 using (Pen ring = new Pen(PanelTheme.BorderStrong, 1.4f))
                     g.DrawEllipse(ring, rx - 9f, ry - 9f, 18f, 18f);
             }
+            if (!_selected) PanelTheme.DrawHoverGlow(g, card, 14f, _glow.Amount);
         }
 
         protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
@@ -2430,6 +2532,7 @@ namespace DesktopTurntable
         private readonly PillButton _deleteButton;
         private bool _enabled;
         private bool _hover;
+        private readonly HoverAnimator _glow;
 
         public event Action<PluginCard, bool> EnabledRequested;
         public event Action<PluginCard> DeleteRequested;
@@ -2450,6 +2553,7 @@ namespace DesktopTurntable
             _effectPlugin = effectPlugin;
             _enabled = builtIn || enabled;
             BackColor = CurrentFill();
+            _glow = new HoverAnimator(this);
             AccessibleRole = AccessibleRole.Grouping;
             AccessibleName = _displayName;
 
@@ -2582,6 +2686,7 @@ namespace DesktopTurntable
                 PanelTheme.DrawText(g, state, sf, _enabled ? Color.FromArgb(21, 128, 61) : Color.FromArgb(100, 116, 139),
                     pill.X, pill.Y, pill.Width, pill.Height, StringAlignment.Center, StringAlignment.Center);
             }
+            PanelTheme.DrawHoverGlow(g, card, 16f, _glow.Amount);
         }
     }
 

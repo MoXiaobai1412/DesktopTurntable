@@ -353,6 +353,7 @@ namespace DesktopTurntable
         private readonly PillButton _toggle;
         private readonly PillButton _delete;
         private bool _hover;
+        private readonly HoverAnimator _glow;
         public event Action PrimaryRequested;
         public event Action ToggleRequested;
         public event Action DeleteRequested;
@@ -365,6 +366,7 @@ namespace DesktopTurntable
             _locked = locked;
             _busyHere = busyHere;
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            _glow = new HoverAnimator(this);
             BackColor = PanelTheme.PageBg;
             bool installed = ev.State == MarketItemState.Installed || ev.State == MarketItemState.UpdateAvailable;
             bool conflict = ev.State == MarketItemState.NameConflict;
@@ -449,6 +451,7 @@ namespace DesktopTurntable
             string desc = Evaluation.Conflict ? Evaluation.Reason : item.Description;
             Color descColor = Evaluation.Conflict ? Color.FromArgb(190, 24, 93) : PanelTheme.TextSecondary;
             PanelTheme.DrawText(g, desc, PanelTheme.GetFont(11.6f), descColor, 20f, 55f, textW, 18f, StringAlignment.Near, StringAlignment.Center, false, true);
+            PanelTheme.DrawHoverGlow(g, card, 15f, _glow.Amount);
         }
 
         protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }

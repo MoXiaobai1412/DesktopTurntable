@@ -295,7 +295,7 @@ public static class WheelExpansionRegistry   // 发现、解析；一般插件�
 | `src\WheelSpace.cs` | `Build` 中为窗口调用 `WheelExpansionRegistry.Resolve` 并存进 `FolderEntry.Expansion/WheelItem.Expansion` |
 | `src\FolderLoader.cs` | `FolderEntry.ExpansionItem`、`FolderEntry.IconPath`（图标覆盖+回退）、`FolderEntry.ExpansionItem.IconSvg`（SVG 渲染，失败再回退） |
 | `src\TrayContext.cs` | 精简的托盘菜单（仅「打开控制面板…」「退出」两项）与气泡提示 |
-| `src/PanelRedesign.cs`、`src/PanelPluginPages.cs`、`src/MarketStorePage.cs` | v1.7.0 新版控制面板：分组侧栏（通用设置 / 转盘空间三子页 / 外观与灰幕两子页 / 自定义图标 / 使用说明）；「转盘空间 → 插件拓展」按 DLL 分组管理转盘拓展，提供启用/停用、删除、重新加载、打开目录；独立转盘插件商店 |
+| `src/PanelRedesign.cs`、`src/PanelPluginPages.cs`、`src/PanelSpacePages.cs`、`src/MarketStorePage.cs` | v1.7.1 新版控制面板：分组导航的全部子项直接展开不折叠（通用设置 / 转盘空间三子页 / 外观与灰幕两子页 / 自定义图标 / 使用说明），悬停高光动效与页面淡入淡出；「转盘空间 → 插件拓展」按 DLL 分组管理转盘拓展，提供启用/停用、删除、重新加载、打开目录；独立转盘插件商店 |
 | `src\PanelUi.cs` | 控制面板自绘控件；`PluginCard` 负责单个插件卡片的图标、状态标签、启用开关与删除按钮 |
 | `src\HelpPage.cs` | 控制面板「使用说明」页的自绘内容：三步上手、核心玩法、快速设置直达卡片与细节提示 |
 | `examples\MyExpansion.cs` | 示例插件（资源管理器 → 磁盘列表） |
