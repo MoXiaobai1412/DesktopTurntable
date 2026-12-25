@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
@@ -43,7 +44,7 @@ namespace DesktopTurntable
 
     internal sealed class HelpCanvas : Control
     {
-        internal const int LogicalHeight = 1236;
+        internal const int LogicalHeight = 1376;
 
         private sealed class Topic
         {
@@ -82,13 +83,13 @@ namespace DesktopTurntable
                 "一页放不下时，用鼠标滚轮或 PageUp / PageDown 翻页；圆环靠近屏幕边缘时会自动避让，不会被截断。"),
             new Topic(GlyphKind.Sparkle, Color.FromArgb(124, 58, 237), Color.FromArgb(237, 233, 254),
                 "转盘空间",
-                "在桌面空白处按住约 0.5 秒进入转盘空间：内环最多 6 个常用文件夹、应用或网址；点「编辑」可自定义名称、上传 SVG 图标并指定网址浏览器。"),
+                "在桌面空白处按住约 0.5 秒进入转盘空间：内环最多 6 个常用文件夹、应用或网址；第二圈的「设置」常驻插件提供 WLAN、飞行模式、节能、夜间模式与亮度、音量调节（悬停后滚轮调整）。"),
             new Topic(GlyphKind.Backdrop, Color.FromArgb(8, 145, 178), Color.FromArgb(207, 250, 254),
                 "外观与灰幕",
-                "在「外观与灰幕」页切换经典灰幕、极光、星尘、夜雨等特效，还能隐藏快捷方式小箭头，让桌面更干净。"),
+                "左侧「外观与灰幕」拆成「设置」与「灰幕背景」：设置里隐藏快捷方式小箭头；灰幕背景里调透明度、亮度、渐变并进入特效商店下载、更新或删除特效。"),
             new Topic(GlyphKind.ShortcutArrow, Color.FromArgb(225, 29, 72), Color.FromArgb(255, 228, 230),
                 "图标与插件",
-                "右键文件夹或 .lnk 可「更改图标」；「自定义图标」页把仓库图标绑定到任意文件、快捷方式或文件夹，「插件商店」页下载拓展与特效，「插件管理」页启停插件。")
+                "右键文件夹或 .lnk 可「更改图标」；「自定义图标」页把仓库图标绑定到任意文件、快捷方式或文件夹。左侧「转盘空间 →插件拓展」和「灰幕背景」各有专属商店，可下载、更新、启停与删除。")
         };
 
         private static readonly string[] TipTitles =
@@ -104,7 +105,7 @@ namespace DesktopTurntable
             "窗口或标签页较多时，滚轮、PageUp、PageDown 只翻外环，内环常用项保持不变。",
             "切换时会重启 Windows 资源管理器，已打开的文件夹窗口会被关闭；关闭开关即可恢复。",
             "「更改图标」支持文件夹、.lnk 和 .url；「自定义图标」页可把图标绑定到任意文件或文件夹。",
-            "「插件商店」页分别展示灰幕特效与转盘拓展，可下载安装；也可把 DLL 放进对应目录再到「插件管理」页重新加载，支持随时启用、停用或删除。"
+            "转盘空间与外观分组在鼠标悬停时展开。转盘空间开关在「通用设置」；开启后才显示左侧转盘空间分组。两个专属商店各自只显示对应插件，重名插件不会重复下载；安装后可独立更新、启用、禁用或删除。"
         };
 
         private static readonly Color[] TipAccents =
@@ -113,9 +114,15 @@ namespace DesktopTurntable
             Color.FromArgb(124, 58, 237), Color.FromArgb(8, 145, 178), Color.FromArgb(225, 29, 72)
         };
 
-        private static readonly string[] LinkTitles = { "概览", "转盘空间", "外观与灰幕", "插件管理" };
-        private static readonly string[] LinkSubtitles = { "开关总览", "常用项管理", "特效 · 小箭头", "启停 · 删除" };
-        private static readonly string[] LinkKeys = { "overview", "space", "appearance", "plugins" };
+        private static readonly string[] LinkTitles = { "通用设置", "转盘空间", "外观与灰幕", "帮助与更新" };
+        private static readonly string[] LinkSubtitles = { "转盘 · 启动 · 更新", "设置 · 常用项 · 拓展", "设置 · 灰幕背景", "使用说明 · 文档" };
+        private static readonly string[] LinkKeys = { "general", "space-settings", "appearance-settings", "help" };
+        private static readonly string[] DocTitles = { "灰幕特效开发文档", "转盘拓展插件开发文档" };
+        private static readonly string[] DocUrls =
+        {
+            "https://github.com/MoXiaobai1412/DesktopTurntable/blob/main/docs/effects-guide.md",
+            "https://github.com/MoXiaobai1412/DesktopTurntable/blob/main/docs/expansions.md"
+        };
         private static readonly Color[] LinkAccents =
         {
             Color.FromArgb(37, 99, 235), Color.FromArgb(13, 148, 136),
@@ -168,7 +175,7 @@ namespace DesktopTurntable
             string[] stepTitles = { "长按", "拖动", "松开" };
             string[] stepTexts =
             {
-                "在桌面文件夹图标上按住鼠标左键约 0.5 秒，圆环就会从图标处展开。",
+                "在桌面文件夹图标上按住鼠标左键约 0.5 秒（可在转盘空间设置调整），圆环就会从图标处展开。",
                 "按住左键并拖向目标图标，经过的项目会高亮；不想打开时拖回空白处松开即可取消。",
                 "在目标图标上松开左键即可启动；如果松开在空白处或原地，转盘会直接收起。"
             };
@@ -221,14 +228,47 @@ namespace DesktopTurntable
             DrawTips(g, new RectangleF(0f, y, w, 230f));
             y += 230f + 18f;
 
+            DrawSectionTitle(g, 0f, y, w, "开发文档", "灰幕特效与转盘拓展插件的开发指南 · 点击卡片打开 GitHub");
+            y += 30f;
+            float docGap = 12f;
+            float docW = (w - docGap) / 2f;
+            float docH = 78f;
+            for (int i = 0; i < 2; i++)
+            {
+                RectangleF rect = new RectangleF(i * (docW + docGap), y, docW, docH);
+                LinkRegion region = new LinkRegion();
+                region.Rect = rect;
+                region.Key = DocUrls[i];
+                _links.Add(region);
+                DrawDocLink(g, rect, i, docW);
+            }
+            y += docH + 20f;
+
             PanelTheme.DrawText(g,
                 "Windows 11 提示：「更改图标」「固定到转盘」可能在右键菜单的「显示更多选项」里。",
                 PanelTheme.GetFont(11.5f), PanelTheme.TextMuted, 0f, y, w, 18f,
                 StringAlignment.Center, StringAlignment.Center);
             PanelTheme.DrawText(g,
-                "设置仅保存在本机 · 桌面转盘不联网，也不会移动或修改你的文件",
+                "设置与图标保存在本机 · 仅在检查更新或访问商店时连接 GitHub，不会移动或修改你的文件",
                 PanelTheme.GetFont(11.5f), PanelTheme.TextMuted, 0f, y + 21f, w, 18f,
                 StringAlignment.Center, StringAlignment.Center);
+        }
+
+        private void DrawDocLink(Graphics g, RectangleF r, int index, float minWidth)
+        {
+            bool hover = _hoverLink == 4 + index;
+            Color accent = index == 0 ? Color.FromArgb(8, 145, 178) : Color.FromArgb(124, 58, 237);
+            Color soft = index == 0 ? Color.FromArgb(207, 250, 254) : Color.FromArgb(245, 243, 255);
+            PanelTheme.FillRound(g, r, 14f, hover ? PanelTheme.Mix(Color.White, soft, 0.72f) : PanelTheme.Card);
+            PanelTheme.DrawRound(g, r, 14f, hover ? accent : PanelTheme.Border, hover ? 1.4f : 1f);
+            PanelTheme.DrawText(g, DocTitles[index], PanelTheme.GetFont(13.2f, FontStyle.Bold), PanelTheme.TextPrimary,
+                r.X + 16f, r.Y + 8f, r.Width - 32f, 22f, StringAlignment.Near, StringAlignment.Center);
+            PanelTheme.DrawText(g, index == 0 ? "docs/effects-guide.md" : "docs/expansions.md", PanelTheme.GetFont(10.8f, FontStyle.Bold),
+                accent, r.X + 16f, r.Y + 30f, r.Width - 32f, 16f, StringAlignment.Near, StringAlignment.Center);
+            PanelTheme.DrawText(g, "github.com/MoXiaobai1412/DesktopTurntable/blob/main/", PanelTheme.GetFont(8.7f), PanelTheme.TextMuted,
+                r.X + 16f, r.Y + 48f, r.Width - 24f, 14f, StringAlignment.Near, StringAlignment.Center);
+            PanelTheme.DrawText(g, index == 0 ? "docs/effects-guide.md  ↗" : "docs/expansions.md  ↗", PanelTheme.GetFont(8.7f), PanelTheme.TextMuted,
+                r.X + 16f, r.Y + 60f, r.Width - 24f, 13f, StringAlignment.Near, StringAlignment.Center);
         }
 
         private static void DrawHero(Graphics g, RectangleF r)
@@ -332,7 +372,7 @@ namespace DesktopTurntable
             PanelTheme.DrawRound(g, r, 16f, hover ? accent : PanelTheme.Border, hover ? 1.4f : 1f);
             RectangleF tile = new RectangleF(r.X + 14f, r.Y + 13f, 36f, 36f);
             PanelTheme.FillRound(g, tile, 11f, soft);
-            UiGlyphs.Draw(g, index == 0 ? GlyphKind.Overview : (index == 1 ? GlyphKind.Wheel : (index == 2 ? GlyphKind.Backdrop : GlyphKind.Sparkle)),
+            UiGlyphs.Draw(g, index == 0 ? GlyphKind.Overview : (index == 1 ? GlyphKind.Wheel : (index == 2 ? GlyphKind.Backdrop : GlyphKind.Help)),
                 new RectangleF(tile.X + 9f, tile.Y + 9f, 18f, 18f), accent);
             PanelTheme.DrawText(g, LinkTitles[index], PanelTheme.GetFont(13.8f, FontStyle.Bold), PanelTheme.TextPrimary,
                 r.X + 57f, r.Y + 10f, r.Width - 65f, 22f, StringAlignment.Near, StringAlignment.Center);
@@ -408,7 +448,13 @@ namespace DesktopTurntable
                 int hit = HitTest(e.Location);
                 if (hit >= 0 && hit < _links.Count && _navigate != null)
                 {
-                    _navigate(_links[hit].Key);
+                    string key = _links[hit].Key;
+                    if (key != null && key.StartsWith("http", StringComparison.OrdinalIgnoreCase))
+                    {
+                        try { Process.Start(new ProcessStartInfo { FileName = key, UseShellExecute = true }); }
+                        catch { }
+                    }
+                    else _navigate(key);
                     return;
                 }
             }

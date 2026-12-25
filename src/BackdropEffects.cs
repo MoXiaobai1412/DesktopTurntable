@@ -55,7 +55,6 @@ namespace DesktopTurntable
         public const string DefaultId = "gradient";
         private static readonly object SyncRoot = new object();
         private static List<BackdropEffectEntry> _entries;
-        private static readonly HashSet<string> _loadedAssemblies = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private static readonly List<BackdropEffect> _plugins = new List<BackdropEffect>();
         private static readonly Dictionary<BackdropEffect, string> _pluginSources = new Dictionary<BackdropEffect, string>();
         private static HashSet<string> _disabled = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -126,10 +125,19 @@ namespace DesktopTurntable
             }
         }
 
-        /// <summary>Rescans the effects directory for newly added DLLs. Already loaded DLLs are kept.</summary>
+        /// <summary>
+        /// Rescans the effects directory and rebuilds plugin instances from the current files.
+        /// Assemblies are loaded from memory, so replaced code is actually reloaded and removed
+        /// DLLs are no longer locked by the process.
+        /// </summary>
         public static void Reload()
         {
-            lock (SyncRoot) { _entries = null; }
+            lock (SyncRoot)
+            {
+                _entries = null;
+                _plugins.Clear();
+                _pluginSources.Clear();
+            }
         }
 
         /// <summary>Number of enabled effects (built-in and plugin entries included).</summary>
@@ -181,7 +189,9 @@ namespace DesktopTurntable
                 BackdropEffectEntry entry = FindAnyLocked(id);
                 if (entry == null || entry.BuiltIn || string.IsNullOrEmpty(entry.Source)) return false;
                 string source = entry.Source;
-                string fileName = Path.GetFileName(source);
+                string familyStem = PluginFamilyStem(source);
+                List<string> familyFiles = FindPluginFamilyFiles(source);
+                if (!familyFiles.Contains(source)) familyFiles.Add(source);
                 List<string> removedIds = new List<string>();
                 for (int i = _entries.Count - 1; i >= 0; i--)
                 {
@@ -198,22 +208,20 @@ namespace DesktopTurntable
                     _plugins.RemoveAt(i);
                 }
                 for (int i = 0; i < removedIds.Count; i++) _disabled.Remove(removedIds[i]);
-                bool deleted = false;
-                try
+                for (int i = 0; i < familyFiles.Count; i++)
                 {
-                    if (File.Exists(source)) File.Delete(source);
-                    deleted = !File.Exists(source);
-                }
-                catch (Exception ex) { AppLog.Debug("Deferred effect plugin delete: " + source + " :: " + ex.Message); }
-                if (deleted)
-                {
-                    _loadedAssemblies.Remove(source);
-                    _pendingDelete.Remove(fileName);
-                }
-                else
-                {
-                    _pendingDelete.Add(fileName.ToLowerInvariant());
-                    deferred = true;
+                    string file = familyFiles[i];
+                    try
+                    {
+                        if (File.Exists(file)) File.Delete(file);
+                        if (!File.Exists(file)) _pendingDelete.Remove(Path.GetFileName(file).ToLowerInvariant());
+                    }
+                    catch (Exception ex) { AppLog.Debug("Deferred effect plugin delete: " + file + " :: " + ex.Message); }
+                    if (File.Exists(file))
+                    {
+                        _pendingDelete.Add(Path.GetFileName(file).ToLowerInvariant());
+                        deferred = true;
+                    }
                 }
                 SaveStateLocked();
                 return true;
@@ -272,38 +280,39 @@ namespace DesktopTurntable
             string[] files;
             try { files = Directory.GetFiles(dir, "*.dll"); }
             catch { return; }
-            Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+            Array.Sort(files, delegate(string a, string b)
+            {
+                int byTime = File.GetLastWriteTimeUtc(b).CompareTo(File.GetLastWriteTimeUtc(a));
+                return byTime != 0 ? byTime : StringComparer.OrdinalIgnoreCase.Compare(a, b);
+            });
             for (int i = 0; i < files.Length; i++)
             {
                 string file = files[i];
                 string fileName = Path.GetFileName(file);
                 if (_pendingDelete.Contains(fileName.ToLowerInvariant())) continue;
-                if (!_loadedAssemblies.Contains(file))
+                try
                 {
-                    _loadedAssemblies.Add(file);
-                    try
+                    byte[] raw = File.ReadAllBytes(file);
+                    Assembly asm = Assembly.Load(raw);
+                    Type[] types;
+                    try { types = asm.GetTypes(); }
+                    catch (ReflectionTypeLoadException ex) { types = ex.Types ?? new Type[0]; }
+                    catch { types = new Type[0]; }
+                    for (int t = 0; t < types.Length; t++)
                     {
-                        Assembly asm = Assembly.LoadFrom(file);
-                        Type[] types;
-                        try { types = asm.GetTypes(); }
-                        catch (ReflectionTypeLoadException ex) { types = ex.Types ?? new Type[0]; }
-                        catch { types = new Type[0]; }
-                        for (int t = 0; t < types.Length; t++)
+                        Type type = types[t];
+                        if (type == null || type.IsAbstract || type.IsInterface || !typeof(BackdropEffect).IsAssignableFrom(type)) continue;
+                        if (type.GetConstructor(Type.EmptyTypes) == null) continue;
+                        try
                         {
-                            Type type = types[t];
-                            if (type == null || type.IsAbstract || type.IsInterface || !typeof(BackdropEffect).IsAssignableFrom(type)) continue;
-                            if (type.GetConstructor(Type.EmptyTypes) == null) continue;
-                            try
-                            {
-                                BackdropEffect fx = (BackdropEffect)Activator.CreateInstance(type);
-                                _plugins.Add(fx);
-                                _pluginSources[fx] = file;
-                            }
-                            catch (Exception ex) { AppLog.Error("Create effect plugin failed: " + type.FullName + " (" + file + ")", ex); }
+                            BackdropEffect fx = (BackdropEffect)Activator.CreateInstance(type);
+                            _plugins.Add(fx);
+                            _pluginSources[fx] = file;
                         }
+                        catch (Exception ex) { AppLog.Error("Create effect plugin failed: " + type.FullName + " (" + file + ")", ex); }
                     }
-                    catch (Exception ex) { AppLog.Error("Load effect plugin failed: " + file, ex); }
                 }
+                catch (Exception ex) { AppLog.Error("Load effect plugin failed: " + file, ex); }
             }
             for (int i = 0; i < _plugins.Count; i++)
             {
@@ -325,6 +334,46 @@ namespace DesktopTurntable
             if (string.IsNullOrEmpty(a) || string.IsNullOrEmpty(b)) return false;
             try { return string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase); }
             catch { return string.Equals(a, b, StringComparison.OrdinalIgnoreCase); }
+        }
+
+        private static string PluginFamilyStem(string path)
+        {
+            string stem;
+            try { stem = Path.GetFileNameWithoutExtension(path ?? ""); }
+            catch { return ""; }
+            int dash = stem.LastIndexOf('-');
+            if (dash > 0 && stem.Length - dash - 1 == 8)
+            {
+                bool hex = true;
+                for (int i = dash + 1; i < stem.Length; i++)
+                {
+                    char c = stem[i];
+                    if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) { hex = false; break; }
+                }
+                if (hex) stem = stem.Substring(0, dash);
+            }
+            return stem;
+        }
+
+        private static bool SameFamily(string path, string familyStem)
+        {
+            return !string.IsNullOrEmpty(familyStem) && string.Equals(PluginFamilyStem(path), familyStem, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static List<string> FindPluginFamilyFiles(string source)
+        {
+            List<string> list = new List<string>();
+            string familyStem = PluginFamilyStem(source);
+            try
+            {
+                string dir = EffectsDirectory;
+                if (!Directory.Exists(dir) || familyStem.Length == 0) return list;
+                string[] files = Directory.GetFiles(dir, "*.dll");
+                for (int i = 0; i < files.Length; i++)
+                    if (SameFamily(files[i], familyStem)) list.Add(files[i]);
+            }
+            catch { }
+            return list;
         }
 
         private static void LoadStateLocked(string dir)
@@ -372,7 +421,6 @@ namespace DesktopTurntable
                     if (!File.Exists(file))
                     {
                         _pendingDelete.Remove(pending[i]);
-                        _loadedAssemblies.Remove(file);
                         changed = true;
                     }
                 }

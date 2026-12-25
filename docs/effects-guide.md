@@ -37,7 +37,7 @@
 4. **发现方式**：宿主扫描该目录的 `*.dll`（按文件名排序），用反射查找 **public、非抽象、实现了 `BackdropEffect`、且有无参构造函数** 的类。每个类实例就是一个可选项；**一个 DLL 可以包含多个特效类**，也可以一组一个。
 5. **显示位置**：
    - 控制面板 → **外观与灰幕**：出现在内置 8 种特效卡片下面；
-   - 控制面板 → **插件管理**：按 DLL 分组显示，可 **启用 / 停用 / 删除整个 DLL**；
+   - 控制面板 → **外观与灰幕 → 灰幕背景**：下方「已下载的灰幕特效插件」按 DLL 分组显示，可 **启用 / 停用 / 删除整个 DLL**；
    - 旧版托盘菜单「灰幕背景特效」也可选择或重新加载。
 6. **选中后的执行流程**：
 
@@ -67,7 +67,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File examples\effects\build.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File examples\effects\build.ps1 -OutputDir C:\Temp\my-effects
 ```
 
-然后在 **控制面板 → 外观与灰幕 → 重新加载特效**（或「插件管理 → 重新加载特效」）即可看到新卡片；点击卡片立即切换。
+然后在 **控制面板 → 外观与灰幕 → 灰幕背景 → 重新加载** 即可看到新卡片；点击卡片立即切换。
 
 脚本对每个 `.cs` 做的等价命令：
 
@@ -211,7 +211,7 @@ public sealed class MyStaticEffect : BackdropEffect
 
 ### 4.3 多个特效放在同一个 DLL
 
-只要在同一个程序集里写多个 **public、非抽象、有无参构造** 的 `BackdropEffect` 子类即可；每个类的 `Id` 必须不同。在「插件管理」里它们会归在同一 DLL 卡片下，统一启用/删除。若想让每个特效单独开关，请分别编成不同 DLL。
+只要在同一个程序集里写多个 **public、非抽象、有无参构造** 的 `BackdropEffect` 子类即可；每个类的 `Id` 必须不同。在「外观与灰幕 → 灰幕背景」里它们会归在同一 DLL 卡片下，统一启用/删除。若想让每个特效单独开关，请分别编成不同 DLL。
 
 ---
 
@@ -300,7 +300,7 @@ class EffectPreview
 1. 退出桌面转盘 → 重新编译覆盖 DLL → 启动。
 2. 控制面板 → 「外观与灰幕」→ **重新加载特效**；看是否出现卡片。
 3. 点卡片切换；若未出现，看 `%LOCALAPPDATA%\DesktopTurntable\log.txt` 里的加载错误（常见：类非 public、抽象、不是 `BackdropEffect` 子类、缺无参构造、类型/程序集引用不匹配、编译语法错误、DLL 被占用没复制成功）。
-4. 在「插件管理 → 灰幕特效插件」中确认该 DLL 是否被停用。停用状态保存在特效目录的 `.disabled` 文件中；停用后同名特效不会出现在外观页。
+4. 在「外观与灰幕 → 灰幕背景 → 已下载的灰幕特效插件」中确认该 DLL 是否被停用。停用状态保存在特效目录的 `.disabled` 文件中；停用后同名特效不会出现在外观页。
 5. 重新编译同名 DLL 前要先退出桌面转盘；若 DLL 已被进程加载，文件被锁不能覆盖，会报编译/写入失败。也可以直接改文件名输出新 DLL 做 A/B 测试。
 
 ### 6.3 常见问题排查表
@@ -315,7 +315,7 @@ class EffectPreview
 | 加载报 `Unable to load DLL`/类型转换失败 | 编译引用的是旧版/不同路径的 exe，或者用了别的框架目标；用仓库 `dist\DesktopTurntable.exe` 和系统 csc 重新编译。确保是 `/target:library`。 |
 | 改了 DLL 没变化 | 同名 DLL 已经被当前进程加载，覆盖未生效；退出程序再编译/复制，或换个 DLL 文件名。 |
 | 动画在转盘打开时不动 | 检查 `Animated` 是否返回 `true`；静态特效默认只画 `PaintStatic`。转盘收起后本来就会停止绘制。 |
-| 想要特效在右键菜单/插件管理 | 存在同名导出即可：`外观与灰幕` 的卡片区、`插件管理 → 灰幕特效插件`、以及托盘旧菜单会自动列出。 |
+| 想要特效出现在外观与灰幕 | 存在同名导出即可：灰幕背景页的卡片区与已下载插件管理区会自动列出。 |
 
 ### 6.4 日志和版本兼容
 
@@ -339,7 +339,7 @@ class EffectPreview
 - [ ] 如果上架本仓库的 GitHub 特效目录：把 DLL 与说明/截图放进 `marketplace/effects/`，在 `marketplace/catalog.json` 里登记 `kind: "effect"`、Id、名称、版本、下载文件名、SHA-256 与大小；在控制面板「插件商店」→「灰幕特效插件」组中会自动拉取并显示；名称或 Id 不得与已有插件重名。
 - [ ] 运行仓库根目录的 `python tools/verify_marketplace.py`，确认登记的 DLL 存在、大小和 SHA-256 一致；再提交 PR，等待合并后所有用户就能在「插件商店 → 灰幕特效插件」看到并安装你的特效。
 
-安装给普通用户时，把 DLL 放进 `%LOCALAPPDATA%\DesktopTurntable\effects` 后点「重新加载特效」。卸载时在「插件管理」删除该 DLL（被占用时会在下次启动删除），或退出程序后手动删文件。停用不会删除文件，只是不显示该 DLL 里的特效。
+安装给普通用户时，把 DLL 放进 `%LOCALAPPDATA%\DesktopTurntable\effects` 后点「重新加载」。卸载时在「外观与灰幕 → 灰幕背景」删除该 DLL（被占用时会在下次启动删除），或退出程序后手动删文件。停用不会删除文件，只是不显示该 DLL 里的特效。
 
 ---
 
@@ -349,7 +349,7 @@ class EffectPreview
 | --- | --- |
 | `src\BackdropEffects.cs` | `BackdropEffect` 抽象契约、8 个内置特效、加载器 `BackdropEffectRegistry`。 |
 | `src\WheelForm.cs` | 静态底图缓存、约 30fps 动画计时、`PaintStatic/PaintFrame` 调用点。 |
-| `src\ControlPanelForm.cs` | 外观与灰幕页、插件管理页的启用/停用/删除 UI。 |
+| `src/PanelBackdropPage.cs`、`src/PanelPluginPages.cs`、`src/MarketStorePage.cs` | 灰幕背景页特效选择、已下载特效的启用/停用/删除 UI，以及特效商店。 |
 | `examples\effects\*.cs` | 四个完整可运行示例。 |
 | `examples\effects\build.ps1` | 批量编译并安装示例到当前用户目录。 |
 | `docs\screenshots\example-effects.png` | 四示例真实渲染预览。 |
@@ -366,7 +366,7 @@ class EffectPreview
 不用。记事本写一个 `.cs` 文件即可，系统自带的 `csc.exe` 会编译。示例工程 4 个文件全部不依赖 NuGet/第三方库。
 
 **Q：一个 DLL 只能有一个特效吗？**
-不是。一个 DLL 可以有多个 `public` 的 `BackdropEffect` 子类，各自实现不同 `Id`；在「插件管理」里按 DLL 统一启用/停用/删除，在「外观与灰幕」里每个类显示为一张卡片。
+不是。一个 DLL 可以有多个 `public` 的 `BackdropEffect` 子类，各自实现不同 `Id`；在「外观与灰幕 → 灰幕背景」里按 DLL 统一启用/停用/删除，在「外观与灰幕」里每个类显示为一张卡片。
 
 **Q：为什么我画的东西没有动？**
 确认 `Animated` 返回 `true`，并把移动/闪烁的元素放到 `PaintFrame`；`PaintStatic` 只会被调用一次并缓存。还要确认 `PaintStatic` 没把整个画面用不透明色盖住动态层——`PaintFrame` 中只画半透明小元素。

@@ -1,0 +1,116 @@
+using System;
+using System.Drawing;
+using System.Windows.Forms;
+
+namespace DesktopTurntable
+{
+    /// <summary>General settings: gesture master switches, startup and all application update controls.</summary>
+    internal sealed class GeneralSettingsPage : Panel
+    {
+        private readonly WheelController _controller;
+        private readonly Action<string, bool> _notify;
+        private readonly Action _refreshAll;
+        private readonly SettingCard _wheelCard;
+        private readonly SettingCard _spaceCard;
+        private readonly SettingCard _startupCard;
+        private readonly SectionLabel _updateCaption;
+        private readonly UpdateHubPage _updates;
+
+        public GeneralSettingsPage(WheelController controller, Action<string, bool> notify, Func<bool, bool> applyArrows, Action refreshAll)
+        {
+            _controller = controller;
+            _notify = notify;
+            _refreshAll = refreshAll;
+            BackColor = PanelTheme.PageBg;
+            AutoScroll = true;
+
+            _wheelCard = new SettingCard("长按转盘", "在桌面文件夹上按住鼠标左键，等待约 0.5 秒展开转盘。",
+                GlyphKind.Wheel, Color.FromArgb(37, 99, 235), Color.FromArgb(219, 234, 254));
+            _spaceCard = new SettingCard("转盘空间", "在桌面空白处长按打开常用项转盘。关闭后左侧转盘空间入口隐藏。",
+                GlyphKind.Sparkle, Color.FromArgb(124, 58, 237), Color.FromArgb(245, 243, 255));
+            _startupCard = new SettingCard("开机自动启动", "登录 Windows 后自动运行桌面转盘，无需手动打开。",
+                GlyphKind.Startup, Color.FromArgb(217, 119, 6), Color.FromArgb(254, 243, 199));
+            _updateCaption = new SectionLabel("应用更新", "检查 GitHub 正式发行版 · SHA-256 校验", false);
+            _updates = new UpdateHubPage(controller, notify, refreshAll);
+            _updates.AutoScroll = false;
+
+            Controls.Add(_wheelCard);
+            Controls.Add(_spaceCard);
+            Controls.Add(_startupCard);
+            Controls.Add(_updateCaption);
+            Controls.Add(_updates);
+
+            _wheelCard.Toggle.CheckedChanged += delegate
+            {
+                bool next = _wheelCard.Toggle.Checked;
+                AppSettings.SetEnabled(next);
+                try { _controller.SetEnabled(next); } catch (Exception ex) { AppLog.Error("SetEnabled from panel failed", ex); }
+                _notify(next ? "已启用长按转盘。" : "已暂停长按转盘，可随时在这里重新启用。", true);
+                if (_refreshAll != null) _refreshAll();
+            };
+            _spaceCard.Toggle.CheckedChanged += delegate
+            {
+                bool next = _spaceCard.Toggle.Checked;
+                AppSettings.SetSpaceEnabled(next);
+                _notify(next ? "已开启转盘空间，左侧“转盘空间”设置已显示。" : "已关闭转盘空间，左侧“转盘空间”入口已隐藏。", true);
+                if (_refreshAll != null) _refreshAll();
+            };
+            _startupCard.Toggle.CheckedChanged += delegate
+            {
+                bool next = _startupCard.Toggle.Checked;
+                AppSettings.SetAutoStart(next);
+                bool actual = AppSettings.IsAutoStart();
+                _notify(actual ? "已设置为开机自动启动。" : "已取消开机自动启动。", actual == next);
+                if (_refreshAll != null) _refreshAll();
+            };
+        }
+
+        public void RefreshState()
+        {
+            _wheelCard.Toggle.Checked = AppSettings.IsEnabled();
+            _spaceCard.Toggle.Checked = AppSettings.IsSpaceEnabled();
+            _startupCard.Toggle.Checked = AppSettings.IsAutoStart();
+            string delay = (AppSettings.GetPressDelayMs() / 1000.0).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+            string wheelSub = "在桌面文件夹上按住鼠标左键约 " + delay + " 秒展开转盘。";
+            if (!string.Equals(_wheelCard.Subtitle, wheelSub, StringComparison.Ordinal)) { _wheelCard.Subtitle = wheelSub; _wheelCard.Invalidate(); }
+            string spaceSub = AppSettings.IsAdvancedSpaceEnabled()
+            ? "空白处长按，或高级模式下左右键同按。关闭后隐藏入口。"
+            : "空白处长按打开常用项转盘。关闭后隐藏左侧入口。";
+            if (!string.Equals(_spaceCard.Subtitle, spaceSub, StringComparison.Ordinal)) { _spaceCard.Subtitle = spaceSub; _spaceCard.Invalidate(); }
+            if (_updates != null) _updates.RefreshState();
+            ArrangeChildren();
+        }
+
+        /// <summary>Triggered by clicking the version pill at the bottom-left of the sidebar.</summary>
+        public void CheckForUpdatesNow()
+        {
+            if (_updates != null) _updates.CheckForUpdatesNow();
+        }
+
+        protected override void OnResize(EventArgs e) { base.OnResize(e); ArrangeChildren(); }
+
+        private void ArrangeChildren()
+        {
+            if (_wheelCard == null) return;
+            int x = PanelTheme.P(24);
+            int w = Math.Max(PanelTheme.P(240), ClientSize.Width - PanelTheme.P(48));
+            int top = PanelTheme.P(2);
+            int gap = PanelTheme.P(14);
+            int cardH = PanelTheme.P(96);
+            int half = (w - gap) / 2;
+            _wheelCard.SetBounds(x, top, half, cardH);
+            _spaceCard.SetBounds(x + half + gap, top, half, cardH);
+            int secondY = top + cardH + gap;
+            _startupCard.SetBounds(x, secondY, w, cardH);
+            int captionY = secondY + cardH + PanelTheme.P(14);
+            _updateCaption.SetBounds(x, captionY, w, PanelTheme.P(22));
+            int updTop = captionY + PanelTheme.P(22);
+            _updates.SetBounds(x, updTop, w, PanelTheme.P(380));
+            int updH = _updates.AutoScrollMinSize.Height;
+            if (updH < PanelTheme.P(220)) updH = PanelTheme.P(380);
+            _updates.Height = updH;
+            int bottom = updTop + updH + PanelTheme.P(12);
+            AutoScrollMinSize = new Size(0, bottom);
+        }
+    }
+}

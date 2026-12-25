@@ -824,12 +824,33 @@ namespace DesktopTurntable
                         {
                             DrawFallbackGlyph(g, item == null ? "?" : item.Name, new RectangleF(x - iconSize * 0.5f, y - iconSize * 0.5f, iconSize, iconSize));
                         }
+                        WheelExpansionItem expItem = item != null && item.Entry != null ? item.Entry.ExpansionItem : null;
+                        if (expItem != null && expItem.WheelAdjustable && expItem.ArcProgress >= 0f)
+                        {
+                            float pct = Math.Max(0f, Math.Min(1f, expItem.ArcProgress));
+                            float arcR = tileR + 4.5f * dpi;
+                            RectangleF arcRect = new RectangleF(x - arcR, y - arcR, arcR * 2f, arcR * 2f);
+                            using (Pen track = new Pen(Color.FromArgb((int)(70 * hp), 255, 255, 255), 3.5f * dpi))
+                                g.DrawEllipse(track, arcRect);
+                            if (pct > 0.005f)
+                            {
+                                using (Pen arc = new Pen(Color.FromArgb((int)(255 * hp), 125, 211, 252), 4f * dpi))
+                                {
+                                    arc.StartCap = LineCap.Round;
+                                    arc.EndCap = LineCap.Round;
+                                    g.DrawArc(arc, arcRect, -90f, 360f * pct);
+                                }
+                            }
+                        }
                         Color lc = Color.FromArgb(
                             (int)Math.Round(238 + (255 - 238) * hp),
                             (int)Math.Round(246 + (255 - 246) * hp),
                             (int)Math.Round(248 + (216 - 248) * hp),
                             (int)Math.Round(253 + (128 - 253) * hp));
-                        DrawItemLabelColored(g, item == null ? "" : item.Name, x, y, L.IconPx, lc, hp > 0.6f);
+                        string hoverLabel = item == null ? "" : item.Name;
+                        if (expItem != null && expItem.WheelAdjustable && expItem.ArcProgress >= 0f)
+                            hoverLabel += " " + (int)Math.Round(Math.Max(0f, Math.Min(1f, expItem.ArcProgress)) * 100f) + "%";
+                        DrawItemLabelColored(g, hoverLabel, x, y, L.IconPx, lc, hp > 0.6f);
                         if (i == _hoverIndex && item != null && item.SpaceKind == WheelItem.KindSpaceWindow)
                         {
                             DrawCloseBadge(g, x, y, L, hp, _closeHot);

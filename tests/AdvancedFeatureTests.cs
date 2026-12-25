@@ -139,34 +139,69 @@ internal static class AdvancedFeatureTests
             }
         }
 
-        // ---- resident Settings plugin ----
+        // ---- resident Settings plugin (capability-aware) ----
         SettingsExpansion settings = new SettingsExpansion();
         WheelExpansionContext ctx = new WheelExpansionContext();
-        IList<WheelExpansionItem> items = settings.Expand(ctx);
-        Check(items != null && items.Count == 3, "settings expansion lists three switches");
-        if (items != null && items.Count == 3)
+        bool beforeAdvanced = AppSettings.IsAdvancedSpaceEnabled();
+        bool beforeGame = AppSettings.IsGameModeOn();
+        try
         {
-            Check(items[0].Title.StartsWith("WLAN"), "settings item 0 is WLAN");
-            Check(items[1].Title.StartsWith("飞行模式"), "settings item 1 is airplane mode");
-            Check(items[2].Title.StartsWith("游戏模式"), "settings item 2 is game mode");
-            Check(object.Equals(items[0].Data, "wifi") && object.Equals(items[1].Data, "airplane") && object.Equals(items[2].Data, "game"), "settings items carry stable action keys");
-
-            bool before = AppSettings.IsGameModeOn();
-            try
+            AppSettings.SetAdvancedSpaceEnabled(true);
+            IList<WheelExpansionItem> items = settings.Expand(ctx);
+            Dictionary<string, WheelExpansionItem> map = new Dictionary<string, WheelExpansionItem>();
+            bool unique = true;
+            for (int i = 0; i < items.Count; i++)
+            {
+                string key = items[i].Data as string;
+                if (key == null || map.ContainsKey(key)) unique = false; else map[key] = items[i];
+            }
+            Check(items.Count >= 2 && unique, "settings expansion exposes unique available controls");
+            RadioSnapshot radios = SystemRadio.Cached();
+            Check(map.ContainsKey("wifi") == (radios.HasWifi && radios.WifiOn || radios.HasWifi), "WLAN appears only when a Wi-Fi radio exists");
+            Check(!map.ContainsKey("wifi") || map["wifi"].Title.StartsWith("WLAN"), "WLAN item title is stable");
+            Check(!map.ContainsKey("airplane") || map["airplane"].Title.StartsWith("飞行模式"), "airplane item title is stable");
+            Check(map.ContainsKey("energy") == SystemEnergySaver.IsSupported, "energy saver visibility follows capability");
+            Check(map.ContainsKey("night") == SystemNightLight.IsSupported, "night light visibility follows capability");
+            int bPercent;
+            bool hasBrightness = SystemBrightness.TryGet(out bPercent);
+            Check(map.ContainsKey("brightness") == hasBrightness, "brightness arc only appears when display supports it");
+            int vPercent;
+            bool hasVolume = SystemVolume.TryGet(out vPercent);
+            Check(map.ContainsKey("volume") == hasVolume, "volume arc only appears when audio endpoint exists");
+            if (hasBrightness) Check(map["brightness"].WheelAdjustable && map["brightness"].ArcProgress >= 0f && map["brightness"].ArcProgress <= 1f, "brightness carries an adjustable 0..1 arc");
+            if (hasVolume) Check(map["volume"].WheelAdjustable && map["volume"].ArcProgress >= 0f && map["volume"].ArcProgress <= 1f, "volume carries an adjustable 0..1 arc");
+            Check(map.ContainsKey("game"), "advanced mode exposes the game-mode switch");
+            if (map.ContainsKey("game"))
             {
                 AppSettings.SetGameModeOn(false);
-                items = settings.Expand(ctx);
-                Check(items[2].Title.EndsWith("关"), "game mode switch reports off");
-                settings.Activate(ctx, items[2]);
-                Check(AppSettings.IsGameModeOn(), "activating the game-mode item turns it on");
-                items = settings.Expand(ctx);
-                Check(items[2].Title.EndsWith("开"), "game mode switch reports on after activation");
-                settings.Activate(ctx, items[2]);
-                Check(!AppSettings.IsGameModeOn(), "activating the game-mode item again turns it off");
+                IList<WheelExpansionItem> items2 = settings.Expand(ctx);
+                WheelExpansionItem game = null;
+                for (int i = 0; i < items2.Count; i++) if (object.Equals(items2[i].Data, "game")) game = items2[i];
+                Check(game != null && game.Title.EndsWith("关"), "game mode switch reports off");
+                if (game != null)
+                {
+                    settings.Activate(ctx, game);
+                    Check(AppSettings.IsGameModeOn(), "activating the game-mode item turns it on");
+                    items2 = settings.Expand(ctx);
+                    game = null;
+                    for (int i = 0; i < items2.Count; i++) if (object.Equals(items2[i].Data, "game")) game = items2[i];
+                    Check(game != null && game.Title.EndsWith("开"), "game mode switch reports on after activation");
+                    if (game != null) settings.Activate(ctx, game);
+                    Check(!AppSettings.IsGameModeOn(), "activating the game-mode item again turns it off");
+                }
             }
-            finally { AppSettings.SetGameModeOn(before); }
+            AppSettings.SetAdvancedSpaceEnabled(false);
+            IList<WheelExpansionItem> basic = settings.Expand(ctx);
+            bool hidden = true;
+            for (int i = 0; i < basic.Count; i++) if (object.Equals(basic[i].Data, "game")) hidden = false;
+            Check(hidden, "ordinary mode hides the game-mode switch");
+            Check(!settings.Adjust(ctx, new WheelExpansionItem { Data = "not-a-control" }, 1), "unknown settings item ignores wheel adjustment");
         }
-
+        finally
+        {
+            AppSettings.SetAdvancedSpaceEnabled(beforeAdvanced);
+            AppSettings.SetGameModeOn(beforeGame);
+        }
         Console.WriteLine();
         Console.WriteLine("Passed: " + _passed + ", Failed: " + _failed);
         return _failed == 0 ? 0 : 1;

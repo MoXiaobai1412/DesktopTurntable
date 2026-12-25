@@ -88,7 +88,7 @@ public sealed class NotepadExpansion : WheelExpansion
 $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 & $csc /nologo /target:library /optimize+ /codepage:65001 /platform:x64 /reference:dist\DesktopTurntable.exe /r:System.Runtime.WindowsRuntime.dll /out:dist\QqMusicExpansion.dll examples\QqMusicExpansion.cs
 # 把 dist\QqMusicExpansion.dll 复制到 %LOCALAPPDATA%\DesktopTurntable\expansions
-# 重启托盘程序（或在控制面板「插件管理」页点「重新加载拓展」且未占用同名 DLL），再进入转盘空间悬停在 QQ 音乐窗口上 0.5 秒
+# 重启托盘程序（或在控制面板「转盘空间 → 插件拓展」页点「重新加载」且未占用同名 DLL），再进入转盘空间悬停在 QQ 音乐窗口上 0.5 秒
 ```
 
 设置环境变量 `DESKTOP_TURNTABLE_DEBUG=1` 时，插件会在 `%LOCALAPPDATA%\DesktopTurntable\qqmusic-expansion.log` 记录每次激活的动作（如 `activate lyric`、`activate next`），便于排查按键无响应的问题。
@@ -124,19 +124,19 @@ $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 
 ### 2.2 安装与生效
 
-1. 把编译好的 `.dll` 放进拓展目录（托盘右键 → **打开控制面板…** → **插件管理** → **打开拓展文件夹** 会自动创建并打开它）：
+1. 把编译好的 `.dll` 放进拓展目录（托盘右键 → **打开控制面板…** → **转盘空间 → 插件拓展** → **打开拓展文件夹** 会自动创建并打开它）：
 
    ```
    %LOCALAPPDATA%\DesktopTurntable\expansions\
    ```
 
-2. 在控制面板的 **插件管理** 页点 **重新加载拓展**。气泡会显示“已重新加载转盘拓展：共 N 个（其中插件 M 个）”；同一个页面按插件文件（DLL）分组列出当前已识别的转盘拓展与灰幕特效插件，并标出「已启用 / 已停用」。
+2. 在控制面板的 **转盘空间 → 插件拓展** 页点 **重新加载**。气泡会显示“已重新加载转盘拓展：共 N 个（其中插件 M 个）”；同一个页面按插件文件（DLL）分组列出当前已识别的转盘拓展，并标出「已启用 / 已停用」。灰幕特效改在「外观与灰幕 → 灰幕背景」页下方管理。
 3. 新加入的 DLL 会在**下一次进入转盘空间**时生效（窗口的拓展匹配在进入转盘空间时计算）。
 4. **随时启用 / 停用**：每张插件卡片右侧有开关。一个 DLL 里包含多个拓展或特效时，开关会一起启用/停用该 DLL 的全部条目；停用结果写在插件目录的 `.disabled` 文件里，重启后仍保留。停用不会卸载已经载入内存的程序集，但相关条目会立即从匹配/特效选择中排除；再次打开开关即可恢复，无需重启程序。
 5. **删除插件文件**：点卡片上的「删除」并确认。插件条目会立刻从当前会话移除；由于 DLL 加载后文件会被进程占用（`Assembly.LoadFrom`），如果系统暂时不允许删除，程序会把文件名记入插件目录的 `.uninstall` 文件，并在**下次启动桌面转盘时自动删除**该 DLL（之后不再加载）。面板会提示是已立即删除还是已安排下次启动删除。
 6. 反例排查：控制面板的插件列表里没有出现你的拓展 → 看日志（见第 7 节）；被同名 Id 顶掉、缺无参构造函数、类不是 `public`、不是 `WheelExpansion` 子类、DLL 是 x86/AnyCPU 不兼容等等都会在日志里留下原因或被静默跳过。
 
-> 更新同名插件代码前请先退出托盘程序，再替换 DLL；也可以在插件管理页删除旧插件后重启，让延后删除生效后再放入新版。
+> 更新同名插件代码前请先退出托盘程序，再替换 DLL；也可以在「转盘空间 → 插件拓展」页删除旧插件后重启，让延后删除生效后再放入新版。
 
 ---
 
@@ -241,7 +241,7 @@ public static class WheelExpansionRegistry   // 发现、解析；一般插件�
    - 非抽象、非接口、非泛型定义，且 `typeof(WheelExpansion).IsAssignableFrom(type)`；
    - 有公开无参构造函数（`GetConstructor(Type.EmptyTypes) != null`）；
    - `Activator.CreateInstance` 实例化成功后加入插件列表（异常写日志并跳过该类）。
-4. `Reload()`（控制面板「插件管理」页的「重新加载拓展」）会把已注册的条目重建、并扫描之前**没见过的文件**；已经加载过的 DLL 不会再次读取（同名 DLL 换了内容也要重启程序才生效）；已加载的插件实例会被保留。
+4. `Reload()`（控制面板「转盘空间 → 插件拓展」页的「重新加载」）会把已注册的条目重建、并扫描之前**没见过的文件**；已经加载过的 DLL 不会再次读取（同名 DLL 换了内容也要重启程序才生效）；已加载的插件实例会被保留。
 5. 同一个 Id（不区分大小写）只保留先出现的那一个：同一文件里先声明的类优先；文件名排前的 DLL 优先。
 6. 任何一步失败（坏 DLL、无清单、缺依赖、构造抛异常…）都只写日志并继续处理剩下的文件和类型——一个坏插件不会影响其它插件或宿主功能。
 
@@ -295,7 +295,7 @@ public static class WheelExpansionRegistry   // 发现、解析；一般插件�
 | `src\WheelSpace.cs` | `Build` 中为窗口调用 `WheelExpansionRegistry.Resolve` 并存进 `FolderEntry.Expansion/WheelItem.Expansion` |
 | `src\FolderLoader.cs` | `FolderEntry.ExpansionItem`、`FolderEntry.IconPath`（图标覆盖+回退）、`FolderEntry.ExpansionItem.IconSvg`（SVG 渲染，失败再回退） |
 | `src\TrayContext.cs` | 精简的托盘菜单（仅「打开控制面板…」「退出」两项）与气泡提示 |
-| `src\ControlPanelForm.cs` | 控制面板窗口（概览 / 转盘空间 / 外观与灰幕 / 插件管理 / 使用说明）；「插件管理」页按 DLL 分组列出已识别的转盘拓展与特效插件，提供启用/停用开关、删除插件文件、重新加载、打开插件目录 |
+| `src/PanelRedesign.cs`、`src/PanelPluginPages.cs`、`src/MarketStorePage.cs` | v1.7.0 新版控制面板：分组侧栏（通用设置 / 转盘空间三子页 / 外观与灰幕两子页 / 自定义图标 / 使用说明）；「转盘空间 → 插件拓展」按 DLL 分组管理转盘拓展，提供启用/停用、删除、重新加载、打开目录；独立转盘插件商店 |
 | `src\PanelUi.cs` | 控制面板自绘控件；`PluginCard` 负责单个插件卡片的图标、状态标签、启用开关与删除按钮 |
 | `src\HelpPage.cs` | 控制面板「使用说明」页的自绘内容：三步上手、核心玩法、快速设置直达卡片与细节提示 |
 | `examples\MyExpansion.cs` | 示例插件（资源管理器 → 磁盘列表） |
@@ -322,7 +322,7 @@ public static class WheelExpansionRegistry   // 发现、解析；一般插件�
 | `[DEBUG] Wheel expansion activate: <id>` | 正在执行 `Activate`。 |
 | `[ERROR] Wheel expansion activate failed: <id>` | `Activate` 抛异常（已捕获，不影响程序）。 |
 
-控制面板的「插件管理」页按插件文件分组展示 `WheelExpansionRegistry.All()` 与 `BackdropEffectRegistry.All()`：若你的插件没有出现在列表里，说明它没有被成功注册（或 DLL 已在 `.uninstall` 中等待下次启动删除）。卡片上的开关对应 `WheelExpansionRegistry.SetEnabled(id, enabled)` / `BackdropEffectRegistry.SetEnabled(id, enabled)`，会一次性启停同一 DLL 的全部条目；删除按钮对应 `Uninstall(id, out deferred)`，被占用的 DLL 会延后到下次启动删除。
+控制面板「转盘空间 → 插件拓展」页按插件文件分组展示已识别的 `WheelExpansionRegistry.All()`；灰幕特效在「外观与灰幕 → 灰幕背景」下方展示：若你的插件没有出现在列表里，说明它没有被成功注册（或 DLL 已在 `.uninstall` 中等待下次启动删除）。卡片上的开关对应 `WheelExpansionRegistry.SetEnabled(id, enabled)` / `BackdropEffectRegistry.SetEnabled(id, enabled)`，会一次性启停同一 DLL 的全部条目；删除按钮对应 `Uninstall(id, out deferred)`，被占用的 DLL 会延后到下次启动删除。
 
 ---
 

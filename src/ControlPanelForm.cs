@@ -13,7 +13,7 @@ namespace DesktopTurntable
     /// Modern, dark-sidebar control panel for the desktop turntable. Everything here writes through
     /// the same AppSettings / registry objects as the tray menu, so the two stay in sync.
     /// </summary>
-    internal sealed class ControlPanelForm : Form
+    internal sealed class LegacyControlPanelForm : Form
     {
         private const int LogicalWidth = 1040;
         private const int LogicalHeight = 650;
@@ -42,7 +42,7 @@ namespace DesktopTurntable
         private Point _dragCursorStart;
         private Point _dragFormStart;
 
-        public ControlPanelForm(WheelController controller, string startPage)
+        public LegacyControlPanelForm(WheelController controller, string startPage)
         {
             _controller = controller;
             _startPage = string.IsNullOrEmpty(startPage) ? "overview" : startPage;

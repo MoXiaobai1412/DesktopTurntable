@@ -16,7 +16,7 @@ namespace DesktopTurntable
     /// <summary>Version of the desktop application itself (plugins and effects have their own versions).</summary>
     internal static class AppVersion
     {
-        public const string Current = "1.6.1";
+        public const string Current = "1.7.0";
         public static readonly string GitHubOwner = "MoXiaobai1412";
         public static readonly string GitHubRepo = "DesktopTurntable";
         public static string ReleasesPage { get { return "https://github.com/" + GitHubOwner + "/" + GitHubRepo + "/releases"; } }
@@ -154,22 +154,77 @@ namespace DesktopTurntable
 
         public static string DownloadString(string url)
         {
-            using (TimeoutWebClient wc = new TimeoutWebClient(15000))
+            List<string> candidates = new List<string>();
+            if (!string.IsNullOrEmpty(url)) candidates.Add(url);
+            string mirror = JsDelivrMirror(url);
+            if (mirror.Length > 0) candidates.Add(mirror);
+            Exception last = null;
+            for (int round = 0; round < 2 && candidates.Count > 0; round++)
             {
-                wc.Encoding = Encoding.UTF8;
-                wc.Headers[HttpRequestHeader.UserAgent] = "DesktopTurntable/" + AppVersion.Current;
-                wc.Headers[HttpRequestHeader.Accept] = "application/vnd.github+json, application/json, */*";
-                return wc.DownloadString(url);
+                for (int i = 0; i < candidates.Count; i++)
+                {
+                    try
+                    {
+                        using (TimeoutWebClient wc = new TimeoutWebClient(15000))
+                        {
+                            wc.Encoding = Encoding.UTF8;
+                            wc.Headers[HttpRequestHeader.UserAgent] = "DesktopTurntable/" + AppVersion.Current;
+                            wc.Headers[HttpRequestHeader.Accept] = "application/vnd.github+json, application/json, */*";
+                            return wc.DownloadString(candidates[i]);
+                        }
+                    }
+                    catch (Exception ex) { last = ex; }
+                }
             }
+            if (last != null) throw new WebException("请求失败：" + last.Message, last);
+            return "";
         }
 
         public static void DownloadToFile(string url, string path)
         {
-            using (TimeoutWebClient wc = new TimeoutWebClient(30000))
+            // raw.githubusercontent.com occasionally answers binary requests with a
+            // cached 503 while the small JSON catalogue still loads. Retry the
+            // canonical URL, and for repository files fall back to the jsDelivr
+            // CDN mirror (same bytes, verified by SHA-256 before installation).
+            List<string> candidates = new List<string>();
+            if (!string.IsNullOrEmpty(url)) candidates.Add(url);
+            string mirror = JsDelivrMirror(url);
+            if (mirror.Length > 0) candidates.Add(mirror);
+
+            Exception last = null;
+            for (int round = 0; round < 2 && candidates.Count > 0; round++)
             {
-                wc.Headers[HttpRequestHeader.UserAgent] = "DesktopTurntable/" + AppVersion.Current;
-                wc.DownloadFile(url, path);
+                for (int i = 0; i < candidates.Count; i++)
+                {
+                    try
+                    {
+                        using (TimeoutWebClient wc = new TimeoutWebClient(30000))
+                        {
+                            wc.Headers[HttpRequestHeader.UserAgent] = "DesktopTurntable/" + AppVersion.Current;
+                            wc.DownloadFile(candidates[i], path);
+                        }
+                        return;
+                    }
+                    catch (Exception ex)
+                    {
+                        last = ex;
+                        try { if (File.Exists(path)) File.Delete(path); } catch { }
+                        if (round == 0 && i + 1 < candidates.Count) continue;
+                    }
+                }
             }
+            if (last != null) throw new WebException("下载失败：" + last.Message, last);
+        }
+
+        /// <summary>Maps a GitHub raw file URL to its jsDelivr CDN equivalent, or returns "".</summary>
+        internal static string JsDelivrMirror(string url)
+        {
+            const string prefix = "https://raw.githubusercontent.com/";
+            if (string.IsNullOrEmpty(url) || !url.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) return "";
+            string rest = url.Substring(prefix.Length);
+            string[] parts = rest.Split(new char[] { '/' }, 4);
+            if (parts.Length < 4 || parts[0].Length == 0 || parts[1].Length == 0 || parts[2].Length == 0 || parts[3].Length == 0) return "";
+            return "https://cdn.jsdelivr.net/gh/" + parts[0] + "/" + parts[1] + "@" + parts[2] + "/" + parts[3];
         }
 
         /// <summary>Parses the subset of GitHub release JSON the updater needs. Exposed for offline tests.</summary>
@@ -585,6 +640,12 @@ namespace DesktopTurntable
                 string rel = UpdateService.JsonString(block, "path");
                 long size;
                 string sz = UpdateService.JsonString(block, "size");
+                if (string.IsNullOrEmpty(sz))
+                {
+                    // Catalog sizes are plain JSON numbers, not quoted strings.
+                    Match number = Regex.Match(block, @"""size""\s*:\s*(\d+)");
+                    if (number.Success) sz = number.Groups[1].Value;
+                }
                 long.TryParse(sz, NumberStyles.Integer, CultureInfo.InvariantCulture, out size);
                 item.Size = size;
                 if (string.IsNullOrEmpty(item.Id) || string.IsNullOrEmpty(item.FileName) || string.IsNullOrEmpty(item.Kind)) continue;

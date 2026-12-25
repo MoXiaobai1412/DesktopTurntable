@@ -1933,6 +1933,15 @@ namespace DesktopTurntable
         private readonly List<PinRowControl> _rows = new List<PinRowControl>();
         private List<string> _pins = new List<string>();
         private bool _dropHover;
+        public bool ShowBrowserBar = true;
+
+        public void SetShowBrowserBar(bool show)
+        {
+            ShowBrowserBar = show;
+            _browserBar.Visible = show;
+            ArrangeChildren();
+            Invalidate();
+        }
 
         public PinsEditorCard()
         {
@@ -2010,7 +2019,7 @@ namespace DesktopTurntable
             for (int i = 0; i < _rows.Count; i++)
                 _rows[i].SetBounds(x, top + i * (rowH + rowGap), ww, rowH);
             int barH = PanelTheme.P(46);
-            _browserBar.SetBounds(x, Height - PanelTheme.P(16) - barH, ww, barH);
+            if (ShowBrowserBar) _browserBar.SetBounds(x, Height - PanelTheme.P(16) - barH, ww, barH);
         }
 
         protected override void OnResize(EventArgs e) { base.OnResize(e); ArrangeChildren(); }
@@ -2034,7 +2043,7 @@ namespace DesktopTurntable
 
             if (_pins.Count == 0)
             {
-                RectangleF empty = new RectangleF(18f, 64f, w - 36f, Math.Max(80f, h - 64f - 16f - 46f - 12f));
+                RectangleF empty = new RectangleF(18f, 64f, w - 36f, Math.Max(80f, h - 64f - 16f - (ShowBrowserBar ? 46f : 0f) - 12f));
                 PanelTheme.FillRound(g, empty, 12f, PanelTheme.CardSoft);
                 using (Pen dash = new Pen(PanelTheme.BorderStrong, 1.2f))
                 {

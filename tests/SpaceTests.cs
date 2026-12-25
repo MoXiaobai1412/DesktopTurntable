@@ -407,15 +407,17 @@ internal static class SpaceTests
             Check(OnWheel(delegate
             {
                 WheelLayout l = _c.TestForm.CurrentLayout;
-                int pins = 0, wins = 0, firstWin = -1;
+                int pins = 0, wins = 0, residents = 0, firstWin = -1;
                 for (int i = 0; i < l.Items.Count; i++)
                 {
                     if (l.Items[i].Ring == 0) pins++;
+                    else if (_c.TestForm.Page.Items[l.Items[i].ItemIndex].SpaceKind == WheelItem.KindSpaceResident) residents++;
                     else { wins++; if (firstWin < 0) firstWin = l.Items[i].ItemIndex; }
                 }
-                // pins keep indices 0,1; windows on page 2 start at 2 + 18 = 20.
-                return pins == 2 && wins == 2 && firstWin == 20 && l.PageIndex == 1 && l.PageCount == 2;
-            }), "page 2 shows the remaining 2 windows and the same pin ring");
+                // pins keep indices 0,1; the resident Settings item keeps the first outer slot on every page,
+                // so page 2 (17 windows per page) starts at 2 + 1 + 17 = 20.
+                return pins == 2 && wins == 3 && residents == 1 && firstWin == 20 && l.PageIndex == 1 && l.PageCount == 2;
+            }), "page 2 shows the resident Settings item plus the remaining 3 windows and the same pin ring");
             OnWheel(delegate { _c.TestKey(Native.WM_KEYDOWN, Native.VK_PRIOR); _c.TestKey(Native.WM_KEYUP, Native.VK_PRIOR); });
             Check(WaitFor(delegate { return OnWheel(delegate { return _c.TestForm.CurrentLayout != null && _c.TestForm.CurrentLayout.PageIndex == 0; }); }, 1500), "PageUp returns to page 1");
             OnWheel(delegate { _c.TestKey(Native.WM_KEYDOWN, Native.VK_NEXT); _c.TestKey(Native.WM_KEYUP, Native.VK_NEXT); });
@@ -424,7 +426,7 @@ internal static class SpaceTests
             Check(HoverKind(WheelItem.KindSpaceWindow), "window on page 2 can be highlighted");
             ReleaseAtHover();
             WaitFor(delegate { return OnWheel(delegate { return !_c.TestActive; }); }, 1500);
-            Check(OnWheel(delegate { return _c.TestSwitchCount == switchBefore + 1 && _c.TestSwitchedHwnd == new IntPtr(0x3012) && _c.TestLaunchCountValue == launchBefore; }), "releasing on page 2 switches to the 19th window");
+            Check(OnWheel(delegate { return _c.TestSwitchCount == switchBefore + 1 && _c.TestSwitchedHwnd == new IntPtr(0x3011) && _c.TestLaunchCountValue == launchBefore; }), "releasing on page 2 switches to the 18th window");
             Check(OnWheel(delegate { return _c.TestLaunchCountValue == launchBefore; }), "paging itself launches nothing");
         }
         catch (Exception ex)
@@ -944,7 +946,7 @@ internal static class SpaceTests
         _c.TestBlank = true;
 
         Check(StartSpaceAndWaitLoaded(), "blank long press opens the wheel space");
-        Check(OnWheel(delegate { return _c.TestSpaceMode && _c.TestSpacePinCount == 2 && _c.TestSpaceWindowCount == 2 && _c.TestForm.CurrentLayout.Items.Count == 4 && _c.TestForm.CurrentLayout.RingCount == 2; }), "space reports 2 pins + 2 windows on 2 rings");
+        Check(OnWheel(delegate { return _c.TestSpaceMode && _c.TestSpacePinCount == 2 && _c.TestSpaceWindowCount == 2 && _c.TestSpaceResidentCount == 1 && _c.TestForm.CurrentLayout.Items.Count == 5 && _c.TestForm.CurrentLayout.RingCount == 2; }), "space reports 2 pins + 1 resident Settings item + 2 windows on 2 rings");
         Check(OnWheel(delegate { WheelLayout l = _c.TestForm.CurrentLayout; return Math.Abs(l.CenterX - 1280f) < 1f && Math.Abs(l.CenterY - 800f) < 1f; }), "space is centred on the mouse press point, not the screen centre");
 
         Check(HoverKind(WheelItem.KindSpaceFolder), "pinned folder can be highlighted");
@@ -974,7 +976,7 @@ internal static class SpaceTests
             return OnWheel(delegate
             {
                 WheelForm f = _c.TestForm;
-                return _c.TestActive && _c.TestDepth == 0 && _c.TestSpaceMode && f.CurrentLayout != null && f.CurrentLayout.Items.Count == 4;
+                return _c.TestActive && _c.TestDepth == 0 && _c.TestSpaceMode && f.CurrentLayout != null && f.CurrentLayout.Items.Count == 5;
             });
         }, 4500);
         Check(popped, "dwelling 1s on blank returns to the wheel space");
@@ -1009,10 +1011,13 @@ internal static class SpaceTests
             {
                 return OnWheel(delegate
                 {
-                    return _c.TestActive && _c.TestSpaceMode && _c.TestForm.State == OverlayState.Empty;
+                    WheelLayout l = _c.TestForm.CurrentLayout;
+                    return _c.TestActive && _c.TestSpaceMode && _c.TestForm.State == OverlayState.Ready && l != null
+                        && _c.TestSpacePinCount == 0 && _c.TestSpaceWindowCount == 0 && _c.TestSpaceResidentCount == 1
+                        && l.Items.Count == 1 && _c.TestForm.Page != null && _c.TestForm.Page.Items[0].SpaceKind == WheelItem.KindSpaceResident;
                 });
             }, 4000);
-            Check(emptyOk, "space without pins or windows reports Empty");
+            Check(emptyOk, "space without pins or windows still shows the resident Settings plug-in");
             OnWheel(delegate { _c.TestSetButton(false); _c.TestMouse(Native.WM_LBUTTONUP, 1280, 800, 0); });
             WaitFor(delegate { return OnWheel(delegate { return !_c.TestActive; }); }, 1500);
         }

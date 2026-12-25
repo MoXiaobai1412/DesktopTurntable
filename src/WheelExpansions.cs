@@ -64,6 +64,13 @@ namespace DesktopTurntable
         /// Items inside a child level can again set Expandable, so levels can nest.
         /// </summary>
         public bool Expandable { get; set; }
+        /// <summary>
+        /// 0..1 draws a thick progress arc around the hovered tile (brightness / volume).
+        /// A negative value means this item is not a percentage control.
+        /// </summary>
+        public float ArcProgress { get; set; }
+        /// <summary>When true the mouse wheel adjusts this item while it is hovered.</summary>
+        public bool WheelAdjustable { get; set; }
     }
 
     /// <summary>
@@ -100,6 +107,12 @@ namespace DesktopTurntable
         /// returned by <see cref="Expand"/>. item.Data is the payload set on that item.
         /// </summary>
         public virtual void Activate(WheelExpansionContext context, WheelExpansionItem item) { }
+        /// <summary>
+        /// Adjusts a live value such as volume or brightness. Runs on the wheel UI thread while the
+        /// pointer rests on an item whose <see cref="WheelExpansionItem.WheelAdjustable"/> is true.
+        /// Return true when the item changed so the host can repaint the progress arc.
+        /// </summary>
+        public virtual bool Adjust(WheelExpansionContext context, WheelExpansionItem item, int steps) { return false; }
     }
 
     /// <summary>An expansion resolved for a concrete window.</summary>
@@ -131,7 +144,6 @@ namespace DesktopTurntable
 
         private static readonly object SyncRoot = new object();
         private static List<WheelExpansionEntry> _entries;
-        private static readonly HashSet<string> _loadedAssemblies = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private static readonly List<WheelExpansion> _plugins = new List<WheelExpansion>();
         private static readonly Dictionary<WheelExpansion, string> _pluginSources = new Dictionary<WheelExpansion, string>();
         private static HashSet<string> _disabled = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -187,10 +199,19 @@ namespace DesktopTurntable
             }
         }
 
-        /// <summary>Rescans the expansions directory for newly added DLLs. Already loaded DLLs are kept.</summary>
+        /// <summary>
+        /// Rescans the expansions directory and rebuilds plugin instances from the current files.
+        /// Plugin assemblies are loaded from memory rather than mapped from disk, so an update can
+        /// truly replace the old code and a deletion can release the file immediately.
+        /// </summary>
         public static void Reload()
         {
-            lock (SyncRoot) { _entries = null; }
+            lock (SyncRoot)
+            {
+                _entries = null;
+                _plugins.Clear();
+                _pluginSources.Clear();
+            }
         }
 
         /// <summary>Number of enabled expansions (built-in and plugin entries included).</summary>
@@ -250,7 +271,9 @@ namespace DesktopTurntable
                 WheelExpansionEntry entry = FindAnyLocked(id);
                 if (entry == null || entry.BuiltIn || string.IsNullOrEmpty(entry.Source) || entry.Source == "<test>") return false;
                 string source = entry.Source;
-                string fileName = Path.GetFileName(source);
+                string familyStem = PluginFamilyStem(source);
+                List<string> familyFiles = FindPluginFamilyFiles(source);
+                if (!familyFiles.Contains(source)) familyFiles.Add(source);
                 List<string> removedIds = new List<string>();
                 for (int i = _entries.Count - 1; i >= 0; i--)
                 {
@@ -267,22 +290,20 @@ namespace DesktopTurntable
                     _plugins.RemoveAt(i);
                 }
                 for (int i = 0; i < removedIds.Count; i++) _disabled.Remove(removedIds[i]);
-                bool deleted = false;
-                try
+                for (int i = 0; i < familyFiles.Count; i++)
                 {
-                    if (File.Exists(source)) File.Delete(source);
-                    deleted = !File.Exists(source);
-                }
-                catch (Exception ex) { AppLog.Debug("Deferred expansion plugin delete: " + source + " :: " + ex.Message); }
-                if (deleted)
-                {
-                    _loadedAssemblies.Remove(source);
-                    _pendingDelete.Remove(fileName);
-                }
-                else
-                {
-                    _pendingDelete.Add(fileName.ToLowerInvariant());
-                    deferred = true;
+                    string file = familyFiles[i];
+                    try
+                    {
+                        if (File.Exists(file)) File.Delete(file);
+                        if (!File.Exists(file)) _pendingDelete.Remove(Path.GetFileName(file).ToLowerInvariant());
+                    }
+                    catch (Exception ex) { AppLog.Debug("Deferred expansion plugin delete: " + file + " :: " + ex.Message); }
+                    if (File.Exists(file))
+                    {
+                        _pendingDelete.Add(Path.GetFileName(file).ToLowerInvariant());
+                        deferred = true;
+                    }
                 }
                 SaveStateLocked();
                 return true;
@@ -379,38 +400,42 @@ namespace DesktopTurntable
             string[] files;
             try { files = Directory.GetFiles(dir, "*.dll"); }
             catch { return; }
-            Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+            // Newest file first: a freshly downloaded replacement wins over an older copy.
+            Array.Sort(files, delegate(string a, string b)
+            {
+                int byTime = File.GetLastWriteTimeUtc(b).CompareTo(File.GetLastWriteTimeUtc(a));
+                return byTime != 0 ? byTime : StringComparer.OrdinalIgnoreCase.Compare(a, b);
+            });
             for (int i = 0; i < files.Length; i++)
             {
                 string file = files[i];
                 string fileName = Path.GetFileName(file);
                 if (_pendingDelete.Contains(fileName.ToLowerInvariant())) continue;
-                if (!_loadedAssemblies.Contains(file))
+                try
                 {
-                    _loadedAssemblies.Add(file);
-                    try
+                    // Assembly.Load(byte[]) copies the image into the runtime and keeps no file
+                    // handle open, so update/delete/reinstall work while the app is running.
+                    byte[] raw = File.ReadAllBytes(file);
+                    Assembly asm = Assembly.Load(raw);
+                    Type[] types;
+                    try { types = asm.GetTypes(); }
+                    catch (ReflectionTypeLoadException ex) { types = ex.Types ?? new Type[0]; }
+                    catch { types = new Type[0]; }
+                    for (int t = 0; t < types.Length; t++)
                     {
-                        Assembly asm = Assembly.LoadFrom(file);
-                        Type[] types;
-                        try { types = asm.GetTypes(); }
-                        catch (ReflectionTypeLoadException ex) { types = ex.Types ?? new Type[0]; }
-                        catch { types = new Type[0]; }
-                        for (int t = 0; t < types.Length; t++)
+                        Type type = types[t];
+                        if (type == null || type.IsAbstract || type.IsInterface || !typeof(WheelExpansion).IsAssignableFrom(type)) continue;
+                        if (type.GetConstructor(Type.EmptyTypes) == null) continue;
+                        try
                         {
-                            Type type = types[t];
-                            if (type == null || type.IsAbstract || type.IsInterface || !typeof(WheelExpansion).IsAssignableFrom(type)) continue;
-                            if (type.GetConstructor(Type.EmptyTypes) == null) continue;
-                            try
-                            {
-                                WheelExpansion expansion = (WheelExpansion)Activator.CreateInstance(type);
-                                _plugins.Add(expansion);
-                                _pluginSources[expansion] = file;
-                            }
-                            catch (Exception ex) { AppLog.Error("Create wheel expansion plugin failed: " + type.FullName + " (" + file + ")", ex); }
+                            WheelExpansion expansion = (WheelExpansion)Activator.CreateInstance(type);
+                            _plugins.Add(expansion);
+                            _pluginSources[expansion] = file;
                         }
+                        catch (Exception ex) { AppLog.Error("Create wheel expansion plugin failed: " + type.FullName + " (" + file + ")", ex); }
                     }
-                    catch (Exception ex) { AppLog.Error("Load wheel expansion plugin failed: " + file, ex); }
                 }
+                catch (Exception ex) { AppLog.Error("Load wheel expansion plugin failed: " + file, ex); }
             }
             for (int i = 0; i < _plugins.Count; i++)
             {
@@ -432,6 +457,46 @@ namespace DesktopTurntable
             if (string.IsNullOrEmpty(a) || string.IsNullOrEmpty(b)) return false;
             try { return string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase); }
             catch { return string.Equals(a, b, StringComparison.OrdinalIgnoreCase); }
+        }
+
+        private static string PluginFamilyStem(string path)
+        {
+            string stem;
+            try { stem = Path.GetFileNameWithoutExtension(path ?? ""); }
+            catch { return ""; }
+            int dash = stem.LastIndexOf('-');
+            if (dash > 0 && stem.Length - dash - 1 == 8)
+            {
+                bool hex = true;
+                for (int i = dash + 1; i < stem.Length; i++)
+                {
+                    char c = stem[i];
+                    if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) { hex = false; break; }
+                }
+                if (hex) stem = stem.Substring(0, dash);
+            }
+            return stem;
+        }
+
+        private static bool SameFamily(string path, string familyStem)
+        {
+            return !string.IsNullOrEmpty(familyStem) && string.Equals(PluginFamilyStem(path), familyStem, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static List<string> FindPluginFamilyFiles(string source)
+        {
+            List<string> list = new List<string>();
+            string familyStem = PluginFamilyStem(source);
+            try
+            {
+                string dir = ExpansionsDirectory;
+                if (!Directory.Exists(dir) || familyStem.Length == 0) return list;
+                string[] files = Directory.GetFiles(dir, "*.dll");
+                for (int i = 0; i < files.Length; i++)
+                    if (SameFamily(files[i], familyStem)) list.Add(files[i]);
+            }
+            catch { }
+            return list;
         }
 
         private static void LoadStateLocked(string dir)
@@ -479,7 +544,6 @@ namespace DesktopTurntable
                     if (!File.Exists(file))
                     {
                         _pendingDelete.Remove(pending[i]);
-                        _loadedAssemblies.Remove(file);
                         changed = true;
                     }
                 }

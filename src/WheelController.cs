@@ -166,6 +166,7 @@ namespace DesktopTurntable
         internal bool TestSpaceMode { get { return _spaceMode; } }
         internal int TestSpacePinCount { get { return _spacePinCount; } }
         internal int TestSpaceWindowCount { get { return _spaceWindowCount; } }
+        internal int TestSpaceResidentCount { get { return _spaceResidentCount; } }
         internal bool TestAdvancedMode { get { return _advancedActive; } }
         internal bool TestAdvancedCandidate { get { return _advancedCandidate; } }
         internal bool TestNonDesktopPress;
@@ -732,6 +733,7 @@ namespace DesktopTurntable
             else if (msg == Native.WM_MOUSEWHEEL)
             {
                 int delta = (short)((mouseData >> 16) & 0xFFFF);
+                if (_expansionMode && TryAdjustHovered(delta > 0 ? 1 : -1)) return;
                 if (delta > 0) ChangePage(-1);
                 else if (delta < 0) ChangePage(1);
             }
@@ -741,6 +743,29 @@ namespace DesktopTurntable
                 if (delta > 0) ChangePage(1);
                 else if (delta < 0) ChangePage(-1);
             }
+        }
+
+        /// <summary>Mouse wheel on a percentage control (volume / brightness) adjusts it instead of flipping the wheel page.</summary>
+        private bool TryAdjustHovered(int steps)
+        {
+            try
+            {
+                WheelLayout layout = _form == null ? null : _form.CurrentLayout;
+                if (_form == null || layout == null || _page == null || _hoverIndex < 0 || _hoverIndex >= layout.Items.Count) return false;
+                int idx = layout.Items[_hoverIndex].ItemIndex;
+                if (idx < 0 || idx >= _page.Items.Count) return false;
+                WheelItem item = _page.Items[idx];
+                WheelExpansionItem expansionItem = item == null || item.Entry == null ? null : item.Entry.ExpansionItem;
+                if (expansionItem == null || !expansionItem.WheelAdjustable || _expansionTarget == null || _expansionTarget.Expansion == null) return false;
+                bool changed = _expansionTarget.Expansion.Adjust(_expansionTarget.Context, expansionItem, steps);
+                if (changed)
+                {
+                    _form.Invalidate();
+                    AppLog.Debug("Adjusted expansion control: " + (expansionItem.Data as string ?? "") );
+                }
+                return true;
+            }
+            catch (Exception ex) { AppLog.Error("Adjust expansion control failed", ex); return false; }
         }
 
         private void OnGlobalMouseDown(int x, int y)
@@ -760,7 +785,7 @@ namespace DesktopTurntable
                 lv = DesktopListView.Find();
                 if (lv == IntPtr.Zero || !DesktopListView.IsPointOnDesktop(lv, new Native.POINT(x, y))) onDesktop = false;
             }
-            bool advanced = onDesktop == false && AppSettings.IsAdvancedSpaceEnabled() && !AppSettings.IsGameModeOn();
+            bool advanced = onDesktop == false && AppSettings.IsSpaceEnabled() && AppSettings.IsAdvancedSpaceEnabled() && !AppSettings.IsGameModeOn();
             if (!onDesktop && !advanced) return;
             _pressed = true;
             _downX = x;
@@ -847,7 +872,7 @@ namespace DesktopTurntable
                 return;
             }
             // Blank desktop long-press opens the wheel space; let users switch that gesture off.
-            if (blank && !advancedSpace && !AppSettings.IsSpaceEnabled())
+            if (blank && !AppSettings.IsSpaceEnabled())
             {
                 CancelPress();
                 return;

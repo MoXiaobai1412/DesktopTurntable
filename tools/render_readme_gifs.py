@@ -26,15 +26,18 @@ WIDTHS = {
     "backdrop-effects.gif": 900,
     "control-panel.gif": 900,
 }
-PANEL_PAGES = ["overview", "space", "appearance", "plugins", "store", "icons", "update", "help"]
+PANEL_PAGES = ["general", "space-settings", "space-pins", "space-plugins", "space-store",
+               "appearance-settings", "backdrop-home", "backdrop-store", "icons", "help"]
 PANEL_HOLD_MS = {
-    "overview": 1250,
-    "space": 1500,
-    "appearance": 1500,
-    "plugins": 1550,
-    "store": 1900,
+    "general": 1700,
+    "space-settings": 1500,
+    "space-pins": 1400,
+    "space-plugins": 1350,
+    "space-store": 1500,
+    "appearance-settings": 1500,
+    "backdrop-home": 1400,
+    "backdrop-store": 1500,
     "icons": 1550,
-    "update": 1900,
     "help": 1400,
 }
 EFFECT_GROUP_SIZE = 16

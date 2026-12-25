@@ -75,6 +75,13 @@ namespace DesktopTurntable
             Arrage();
         }
 
+        /// <summary>Starts a visible update check even when the panel is currently on another page.
+        /// The result is shown with the regular toast; General settings is where the full status lives.</summary>
+        public void CheckForUpdatesNow()
+        {
+            StartCheck(false);
+        }
+
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
