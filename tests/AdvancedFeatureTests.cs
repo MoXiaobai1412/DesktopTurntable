@@ -196,6 +196,10 @@ internal static class AdvancedFeatureTests
             for (int i = 0; i < basic.Count; i++) if (object.Equals(basic[i].Data, "game")) hidden = false;
             Check(hidden, "ordinary mode hides the game-mode switch");
             Check(!settings.Adjust(ctx, new WheelExpansionItem { Data = "not-a-control" }, 1), "unknown settings item ignores wheel adjustment");
+            Check(SystemBrightness.NextPercent(100, -1) == 95, "brightness wheel down steps by 5%");
+            Check(SystemBrightness.NextPercent(50, 1) == 55, "brightness wheel up steps by 5%");
+            Check(SystemBrightness.NextPercent(0, -1) == 0, "brightness wheel clamps at 0%");
+            Check(SystemBrightness.NextPercent(100, 1) == 100, "brightness wheel clamps at 100%");
         }
         finally
         {

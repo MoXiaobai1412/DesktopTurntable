@@ -13,6 +13,11 @@ namespace DesktopTurntable
     {
         private const uint MONITOR_DEFAULTTOPRIMARY = 1;
         private static readonly object SyncRoot = new object();
+        private static int _cachedPercent = -1;
+        private static int _cacheStamp;
+        private static int _pendingPercent = -1;
+        private static int _requestVersion;
+        private static int _workerRunning;
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
         private struct POINT { public int X; public int Y; }
@@ -106,13 +111,16 @@ namespace DesktopTurntable
             catch { return ""; }
         }
 
-        public static bool TryGet(out int percent)
+        /// <summary>Returns the next 5% step, clamped to the usable 0..100 range.</summary>
+        internal static int NextPercent(int current, int steps)
         {
-            lock (SyncRoot)
-            {
-                if (Read(out percent, false, 0)) return true;
-            }
+            return Math.Max(0, Math.Min(100, current + steps * 5));
+        }
+
+        private static bool QueryPercent(out int percent)
+        {
             percent = 0;
+            if (Read(out percent, false, 0)) return true;
             try
             {
                 string output = RunWmi("(Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness | Sort-Object InstanceName | Select-Object -First 1).CurrentBrightness");
@@ -127,20 +135,114 @@ namespace DesktopTurntable
             return false;
         }
 
+        public static bool TryGet(out int percent)
+        {
+            int now = Environment.TickCount;
+            lock (SyncRoot)
+            {
+                // The WMI fallback starts a PowerShell process (~0.4 s on some
+                // laptops). Never make wheel input or repeated expansion wait for
+                // it: while a change is settling return the last known value.
+                if (_cachedPercent >= 0 && unchecked(now - _cacheStamp) < 15000)
+                {
+                    percent = _cachedPercent;
+                    return true;
+                }
+            }
+            int value;
+            if (!QueryPercent(out value))
+            {
+                lock (SyncRoot)
+                {
+                    if (_cachedPercent >= 0)
+                    {
+                        percent = _cachedPercent;
+                        return true;
+                    }
+                }
+                percent = 0;
+                return false;
+            }
+            lock (SyncRoot)
+            {
+                _cachedPercent = value;
+                _cacheStamp = Environment.TickCount;
+            }
+            percent = value;
+            return true;
+        }
+
         public static bool TrySet(int percent)
         {
+            int clamped = Math.Max(0, Math.Min(100, percent));
             lock (SyncRoot)
             {
                 int actual;
-                if (Read(out actual, true, percent)) return true;
+                if (Read(out actual, true, clamped)) return true;
             }
-            int clamped = Math.Max(0, Math.Min(100, percent));
             string script =
                 "$targets=Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods; " +
                 "$ok=$true; foreach($m in @($targets)){ " +
                 "$r=$m | Invoke-CimMethod -MethodName WmiSetBrightness -Arguments @{Timeout=[uint32]1; Brightness=[byte]" + clamped + "}; " +
                 "if($r.ReturnValue -ne 0){$ok=$false} }; if($ok){'DTSET|0'}else{'DTSET|1'}";
-            return RunWmi(script) == "DTSET|0";
+            RunWmi(script);
+            // Some WMI providers apply the brightness change correctly but
+            // return an unusable out parameter through PowerShell. Read back the
+            // real value instead of treating that as a failed write.
+            int actualNow;
+            return QueryPercent(out actualNow) && Math.Abs(actualNow - clamped) <= 1;
+        }
+
+        /// <summary>
+        /// Applies wheel brightness steps on a background worker. Rapid steps are
+        /// coalesced to the newest value; the caller can update its 0..1 progress
+        /// immediately for a responsive percentage label and arc.
+        /// </summary>
+        public static void RequestSet(int percent)
+        {
+            int clamped = Math.Max(0, Math.Min(100, percent));
+            lock (SyncRoot)
+            {
+                _pendingPercent = clamped;
+                _requestVersion++;
+                _cachedPercent = clamped;
+                _cacheStamp = Environment.TickCount;
+                if (_workerRunning != 0) return;
+                _workerRunning = 1;
+            }
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    while (true)
+                    {
+                        int target, version;
+                        lock (SyncRoot)
+                        {
+                            target = _pendingPercent;
+                            version = _requestVersion;
+                        }
+                        bool ok = false;
+                        try { ok = TrySet(target); } catch { }
+                        lock (SyncRoot)
+                        {
+                            // Keep the optimistic value only if the hardware
+                            // accepted it; a newer wheel step always wins.
+                            if (ok && version == _requestVersion) _cachedPercent = target;
+                            _cacheStamp = Environment.TickCount;
+                            if (version == _requestVersion)
+                            {
+                                _workerRunning = 0;
+                                return;
+                            }
+                        }
+                    }
+                }
+                catch
+                {
+                    lock (SyncRoot) { _workerRunning = 0; }
+                }
+            });
         }
     }
 

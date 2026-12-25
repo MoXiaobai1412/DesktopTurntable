@@ -7,8 +7,8 @@
 [![Windows 11](https://img.shields.io/badge/Windows-11-0078D4?logo=windows11&logoColor=white)](#)
 [![.NET Framework 4.8](https://img.shields.io/badge/.NET%20Framework-4.8-512BD4?logo=dotnet&logoColor=white)](#)
 [![C# 5.0](https://img.shields.io/badge/C%23-5.0-239120?logo=csharp&logoColor=white)](#)
-[![EXE 495 KB](https://img.shields.io/badge/EXE-495%20KB-22c55e)](#)
-[![Version 1.7.3](https://img.shields.io/badge/Version-1.7.3-6366f1)](#)
+[![EXE 496 KB](https://img.shields.io/badge/EXE-496%20KB-22c55e)](#)
+[![Version 1.7.4](https://img.shields.io/badge/Version-1.7.4-6366f1)](#)
 [![License MIT](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 [![AI Agent · DeepSeek Harness](https://img.shields.io/badge/AI%20Agent-DeepSeek%20Harness-4D6BFE?logo=deepseek&logoColor=white)](#)
 
@@ -19,7 +19,7 @@
 > 一个常驻系统托盘的 Windows 11 桌面小工具。
 > 在桌面**文件夹图标**（或指向文件夹的**快捷方式**）上按住鼠标左键 **0.5 秒**，全屏灰幕淡入，文件夹内容围绕该图标向外展开成 1–3 层环形转盘；**按住拖到某个项目上松开**即可启动，在空白处 / 原地松开，或按 Esc / 点右键即退出。
 > 转盘展开期间，把鼠标停在任意**子文件夹 / 文件夹快捷方式**上 0.5 秒，就会在鼠标所在位置展开下一层；在空白处停 1 秒则退回上一层，层数不限。
-> 在桌面**空白处**长按 0.5 秒则进入**转盘空间**：第一层是最多 6 个常用文件夹/应用/网址（网址松开即用默认浏览器或指定浏览器打开），可继续展开文件夹；第二层是当前已打开的应用窗口与常驻「设置」插件，拖上去松开即可切换；鼠标停在某个窗口上 0.5 秒会按软件展开**转盘拓展**的第二层。**v1.7.0 起**全部设置集中在托盘右键「打开控制面板…」：左侧改为分组导航，**通用设置**负责响应时间、总开关、开机自启与应用更新，**转盘空间**与**外观与灰幕**各自拆成「设置 / 内容页」，商店独立入口；**v1.7.1** 将左侧子项改为始终展开、重排通用设置并加入全界面悬停高光与更丝滑的层级返回动画；**v1.7.2** 将灰幕改为分层窗口绘制，不透明度只作用于灰幕，图标与文字保持 100% 不透明；**v1.7.3** 修复分层窗口不响应 `WM_PAINT` 导致转盘停在「正在读取…」的问题，加载完成后立即绘制转盘内容。
+> 在桌面**空白处**长按 0.5 秒则进入**转盘空间**：第一层是最多 6 个常用文件夹/应用/网址（网址松开即用默认浏览器或指定浏览器打开），可继续展开文件夹；第二层是当前已打开的应用窗口与常驻「设置」插件，拖上去松开即可切换；鼠标停在某个窗口上 0.5 秒会按软件展开**转盘拓展**的第二层。**v1.7.0 起**全部设置集中在托盘右键「打开控制面板…」：左侧改为分组导航，**通用设置**负责响应时间、总开关、开机自启与应用更新，**转盘空间**与**外观与灰幕**各自拆成「设置 / 内容页」，商店独立入口；**v1.7.1** 将左侧子项改为始终展开、重排通用设置并加入全界面悬停高光与更丝滑的层级返回动画；**v1.7.2** 将灰幕改为分层窗口绘制，不透明度只作用于灰幕，图标与文字保持 100% 不透明；**v1.7.3** 修复分层窗口不响应 `WM_PAINT` 导致转盘停在「正在读取…」的问题，加载完成后立即绘制转盘内容；**v1.7.4** 修复「设置」里亮度滚轮的百分比与卡顿问题，并在插件商店新增四款低内存动态特效（暮色山岚 / 霜花微光 / 碧渊水母 / 樱色晚风）。
 
 ## 🤖 AI Agent 一句话安装
 
@@ -46,8 +46,9 @@
 - **高级模式与网址打开方式**（转盘空间 → 设置）：长按响应时间已移至**通用设置**，作用于文件夹长按、空白处长按与双键长按。打开**高级模式**后，在任意非桌面窗口同时按住鼠标左右键超过响应时间，即以按下位置为圆心呼出转盘空间；松开右键不退出，只有松开左键才结束。开启**游戏模式**时高级模式自动暂停，普通桌面长按不受影响。该页还有**网址打开方式**，可选择系统默认浏览器或指定浏览器 exe。
 - **转盘空间 · 常用项**：内环最多 6 个文件夹 / 应用 / 网址，可添加、拖入、排序、移除，点「编辑」可改显示名称（≤32 字符）、上传 SVG 或从图标库选择；「添加网址」支持输入域名自动补 `https://`。常用项在右侧独立的「常用项」子页集中配置，不再和开关混排。
 - **转盘空间 · 插件拓展**：只管理已安装的**转盘拓展**——每项可启用/停用、删除、重新加载或打开文件夹；顶部显眼的**插件商店 →** 进入只展示转盘拓展的独立商店，可直接下载、更新、启用/停用、删除。商店已修复「更新失败 / 删除后重新下载失败」：更新会用新文件替换并使新版本立即生效，删除与重新下载均可循环操作。
-- **高级常驻插件「设置」（v1.7.0 增强）**：无论有没有窗口或常用项，转盘空间外环第一个槽位始终是「设置」；窗口多时它固定留在每一页，其余窗口按每页 17 个分页。停留 0.5 秒进入第二层，按本机能力动态显示/隐藏开关：**WLAN**、**飞行模式**（WinRT Radio，仅存在相应无线设备时显示）、**游戏模式**（仅高级模式开启时显示）、**节能模式**（切换 Windows 电源方案，可恢复原方案）、**夜间模式**（Windows 夜间护眼）、**亮度**、**音量**。亮度/音量项悬停时会略微放大，圆环显示当前百分比对应的加粗弧线，滚轮可调节；不支持的设备对应项自动隐藏。
-- **常驻插件位置与节能**：常驻设置项固定在转盘空间外环；亮度走 DDC/CI 或 WMI 回退探测，音量走 Core Audio，节能模式切换 Windows 节能电源方案，夜间模式写系统 Night Light 状态；没有相应能力的设备不显示对应条目。
+- **高级常驻插件「设置」（v1.7.0 增强，v1.7.4 亮度优化）**：无论有没有窗口或常用项，转盘空间外环第一个槽位始终是「设置」；窗口多时它固定留在每一页，其余窗口按每页 17 个分页。停留 0.5 秒进入第二层，按本机能力动态显示/隐藏开关：**WLAN**、**飞行模式**（WinRT Radio，仅存在相应无线设备时显示）、**游戏模式**（仅高级模式开启时显示）、**节能模式**（切换 Windows 电源方案，可恢复原方案）、**夜间模式**（Windows 夜间护眼）、**亮度**、**音量**。亮度/音量项悬停时会略微放大，圆环显示当前百分比对应的加粗弧线，滚轮可调节；不支持的设备对应项自动隐藏。
+- **亮度滚轮即时反馈（v1.7.4）**：滚一格先立即更新圆环百分比和加粗弧线，并直接调用分层窗口 `RenderLayered` 提交新帧，不再等慢速 WMI 回写；硬件写入交给后台工作线程串行合并（快速连滚只落盘最新目标值），亮度查询带 15 秒缓存，不再阻塞界面或造成卡顿。节能/夜间/WLAN 等其它设置项不变。
+- **常驻插件位置与节能**：常驻设置项固定在转盘空间外环；亮度优先走 dxva2 硬件接口，失败才回退 WMI；音量走 Core Audio，节能模式切换 Windows 节能电源方案，夜间模式写系统 Night Light 状态；没有相应能力的设备不显示对应条目。
 - **外观与灰幕 · 设置**：**隐藏快捷方式小箭头**开关（桌面、开始菜单、转盘快捷方式生效；切换时重启资源管理器刷新图标）与**灰幕外观**四个滑块都移到这里——**不透明度 15%–100%（默认 88%，数值越高灰幕越不透明）**、**亮度 20%–150%（默认 100%）**、**打开渐变 0–2000 ms（默认 260 ms）**、**关闭渐变 0–2000 ms（默认 260 ms）**；拖动即时生效并自动保存到 `HKCU\Software\DesktopTurntable`。
 - **灰幕不透明度不淡化图标（v1.7.2）**：转盘窗口使用 `WS_EX_LAYERED` + `UpdateLayeredWindow` 逐像素合成。滑块只缩放灰幕背景与辅助文字的 Alpha，转盘内的文件夹/文件图标与文字始终保持 100% 不透明；淡入淡出仅作用于整个窗口的显示系数，不再修改 WinForms 的 `Form.Opacity`。设置界面与提示统一使用「不透明度」，避免把 88% 误解为灰幕透明到只剩 12%。
 - **修复转盘卡在「正在读取…」（v1.7.3）**：分层窗口由 `UpdateLayeredWindow` 直接提供像素，Windows 不再为它可靠地派发 `WM_PAINT`。所有动画与数据加载完成后的刷新改为直接调用 `RenderLayered` 重绘并提交新帧，转盘内容、窗口切换和悬停动画都能即时出现；离屏测试与文档绘制仍走原 `RenderSurface` 路径。
@@ -303,7 +304,7 @@ $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 
 ![灰幕背景动态特效节选动图：星尘夜空、水波涟漪、透视网格、静谧夜雨依次演示](docs/gifs/backdrop-effects.gif)
 
-> 🎥 动态特效节选：**星尘夜空 → 水波涟漪 → 透视网格 → 静谧夜雨**，每段演示一轮后平滑切换。全部 8 种内置特效及切换方式见下表，仓库还附带 4 个可直接编译安装的示例特效插件；实际显示时特效只在转盘 / 转盘空间展开期间播放。
+> 🎥 动态特效节选：**星尘夜空 → 水波涟漪 → 透视网格 → 静谧夜雨**，每段演示一轮后平滑切换。全部 8 种内置特效及切换方式见下表，仓库还附带 8 个可直接编译安装的示例特效插件；实际显示时特效只在转盘 / 转盘空间展开期间播放。
 
 - 托盘右键 →「打开控制面板…」→「外观与灰幕 → 灰幕背景」页：
 
@@ -318,9 +319,11 @@ $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 | `rain` | 静谧夜雨 | 动态 | 90 条带轻微斜度的细雨丝下落 |
 | `bokeh` | 流光光斑 | 动态 | 14 个暖/冷色柔光光斑缓慢上浮、明暗呼吸 |
 
-**随仓库附带的 4 个示例特效插件**（效果预览为桌面转盘真实渲染器绘制的合成图）：
+**随仓库附带的 8 个示例特效插件**（效果预览为桌面转盘真实渲染器绘制的合成图）：
 
 ![四个示例特效插件预览：左上星云幻境、右上仲夏流萤、左下深海潮汐、右下太阳系仪](docs/screenshots/example-effects.png)
+
+![v1.7.4 新增四款低内存动态特效：左上暮色山岚、右上霜花微光、左下碧渊水母、右下樱色晚风](docs/screenshots/new-effects-v174.png)
 
 | 插件 Id | 名称 | 类型 | 效果 |
 | --- | --- | --- | --- |
@@ -328,15 +331,19 @@ $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 | `example-fireflies` | 仲夏流萤 | 动态 | 青黑夜色中数十只暖金、青绿萤火虫游走，明灭呼吸 |
 | `example-tides` | 深海潮汐 | 动态 | 月夜海面多层波浪起伏，月光倒影与潮水碎光缓缓流动 |
 | `example-orrery` | 太阳系仪 | 动态 | 脉动日冕的太阳、八大行星沿倾斜轨道公转、土星环、小行星带、地球的月亮与闪烁星空，带发光尾迹与渐隐轨道 |
+| `example-dusk-ridge` | 暮色山岚 | 动态 | 暮紫到橙金的落日天空，三层山脊倒映湖中，飞鸟、薄雾与波光微动 |
+| `example-frost-bloom` | 霜花微光 | 动态 | 极光下的雪山雪原，六角冰晶缓慢旋转，霜羽、雪尘与星点闪烁 |
+| `example-jellyfish-drift` | 碧渊水母 | 动态 | 深蓝碧海光柱中五只发光水母分层上浮，触须摆动、海草摇曳 |
+| `example-sakura-breeze` | 樱色晚风 | 动态 | 粉紫暮色天空、暖色花枝光斑，三十片花瓣随风旋转飘落 |
 
-四份源码都在 [`examples/effects/`](examples/effects/)，每个文件就是一个独立可编译的插件，既是现成特效也是编写教程；完整说明见 **[灰幕特效插件制作指南](docs/effects-guide.md)**（含从零模板、API 契约、性能技巧、排查 FAQ、发布与商店上架）。在仓库根目录构建并安装全部示例：
+八份源码都在 [`examples/effects/`](examples/effects/)，每个文件就是一个独立可编译的插件，既是现成特效也是编写教程；完整说明见 **[灰幕特效插件制作指南](docs/effects-guide.md)**（含从零模板、API 契约、性能技巧、排查 FAQ、发布与商店上架）。新增四款采用纯 GDI+ 矢量绘制：只在实例中缓存少量 Pen/Brush/点数组，不创建全屏位图、不逐像素操作、不加载贴图；DLL 本体 9–11 KB，1200×760 下每帧不足 1 ms（本机实测），内存占用极低。在仓库根目录构建并安装全部示例：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\examples\effects\build.ps1
 # 可指定输出目录：... -File .\examples\effects\build.ps1 -OutputDir D:\MyEffects
 ```
 
-脚本会先编译 `dist\DesktopTurntable.exe`（先运行 `build.ps1`），再调用系统 C# 编译器把四份源码分别编译成 `.dll` 并放入 `%LOCALAPPDATA%\DesktopTurntable\effects`。之后打开控制面板「外观与灰幕 → 灰幕背景」页点「重新加载」，或重启程序；新特效会出现在背景列表并标注为动态。更新已加载的插件前请先从托盘退出程序。示例源码只引用 `DesktopTurntable.BackdropEffect`、`System`、`System.Drawing` 与 `System.Drawing.Drawing2D`，可以直接作为你自己特效的起点。
+脚本会先编译 `dist\DesktopTurntable.exe`（先运行 `build.ps1`），再调用系统 C# 编译器把八份源码分别编译成 `.dll` 并放入 `%LOCALAPPDATA%\DesktopTurntable\effects`。之后打开控制面板「外观与灰幕 → 灰幕背景」页点「重新加载」，或重启程序；新特效会出现在背景列表并标注为动态。更新已加载的插件前请先从托盘退出程序。示例源码只引用 `DesktopTurntable.BackdropEffect`、`System`、`System.Drawing` 与 `System.Drawing.Drawing2D`，可以直接作为你自己特效的起点。
 
 - 当前选择保存在 `HKCU\Software\DesktopTurntable\BackdropEffect`；找不到已保存的 Id 时自动回退到 `gradient`。
 - **性能**：静态层（`PaintStatic`）只在窗口尺寸/DPI/特效变化时绘制一次并缓存为位图，之后每帧只是贴图；动态层（`PaintFrame`）仅对动态特效、仅在转盘展开期间约 30 fps 绘制，闭合灰幕后释放背景缓存。
@@ -473,9 +480,9 @@ DesktopTurntable/
 │  ├─ AppLog.cs / AppSettings.cs 日志与注册表设置（含灵敏度、高级/游戏模式、灰幕不透明度/亮度/渐变设置）
 │  └─ app.manifest              PerMonitorV2 DPI 感知、Win10/11 兼容标记
 ├─ examples/MyBackdropEffect.cs 最小特效插件示例（不参与构建）
-├─ examples/effects/            四个可直接编译的示例特效（星云幻境 / 仲夏流萤 / 深海潮汐 / 太阳系仪）、build.ps1 与开发指南
-├─ marketplace/catalog.json     GitHub 插件商店目录（DLL + SHA-256 + 版本；4 个特效 + 4 个拓展示例）
-├─ marketplace/effects/         商店内置的四个特效示例 DLL（与 examples/effects 源码对应）
+├─ examples/effects/            八个可直接编译的示例特效（星云幻境 / 仲夏流萤 / 深海潮汐 / 太阳系仪 / 暮色山岚 / 霜花微光 / 碧渊水母 / 樱色晚风）、build.ps1 与开发指南
+├─ marketplace/catalog.json     GitHub 插件商店目录（DLL + SHA-256 + 版本；8 个特效 + 4 个拓展示例）
+├─ marketplace/effects/         商店内置的八个特效示例 DLL（与 examples/effects 源码对应）
 ├─ marketplace/expansions/      商店内置的四个拓展示例 DLL（Chrome / Edge / 资源管理器 / QQ 音乐）
 ├─ examples/MyExpansion.cs      转盘拓展插件示例（资源管理器窗口 → 磁盘列表，不参与构建）
 ├─ examples/QqMusicExpansion.cs  QQ 音乐窗口 → 播放控制（5 个 SVG 按钮 + 歌词开关）
@@ -498,7 +505,7 @@ DesktopTurntable/
 | `tests\GestureTests.cs`（`/define:TESTHOOKS`） | 113 | 0.5 秒阈值、中心/角落容量、悬停高亮、鼠标移动/抬起放行与按键状态、拖到图标启动、原地/空白/右键/Esc 取消、滚轮/PgUp/PgDn 翻页、提前移动/释放取消、禁用开关、空文件夹、跨页启动、多层：悬停子文件夹/文件夹快捷方式 0.5 秒在鼠标位置展开、空白 1 秒退回、层内翻页、深层启动、层级栈清理 |
 | `tests\FeatureTests.cs` | 31 | SVG 渲染（矩形/圆/透明底/非法 XML/文件）、自定义图标存取与覆盖系统图标、名称去扩展名、.url 图标解析与回退 |
 | `tests\EffectTests.cs` | 13 | 8+ 个内置背景特效唯一 id/名称、最少数量的动态特效、默认/未知 id 回退、每个 PaintStatic 全屏不透明、动态帧随时间变化、异常/超大时间安全、损坏插件 DLL 不影响发现 |
-| `tests\ExampleEffectTests.cs` | 6 | 编译并验证 `examples/effects/` 的 4 个示例特效：Id/DisplayName 唯一且不与内置冲突、静态帧全屏不透明、动态帧随时间变化且仍铺满、超大时间参数不抛异常 |
+| `tests\ExampleEffectTests.cs` | 6 | 编译并验证 `examples/effects/` 的 8 个示例特效：Id/DisplayName 唯一且不与内置冲突、静态帧全屏不透明、动态帧随时间变化且仍铺满、超大时间参数不抛异常 |
 | `tests\SpaceTests.cs`（`/define:TESTHOOKS`） | 120 | 常用项存取/去重/上限 6/TryAdd、BuildSpace 两环（6 + 18）新半径与间距/避让/命中/空状态、边缘与角落可见槽位裁剪、第二层分页只切换窗口环而固定环不变、页面构建分类与精灵、空白长按以鼠标位置为圆心进入转盘空间、悬停常用文件夹展开、空白 1 秒退回、拖到窗口切换（测试记录句柄）、20 窗口情形下滚轮/PageUp/PageDown 翻页并在第 2 页切换窗口、拖到常用应用启动、角落第一层只显示部分前序常用项、悬停渐变动画进度与淡出、在展开后的新层级圆心处松开会直接打开该文件夹、离圆心远处松开仍取消、窗口图标左上角 × 命中与关闭、模拟浏览器标签页展开/选中/空白退回（TestWheelExpansion.TabMode，替掉已移除的内置 browser-tabs）、原地取消、空转盘空间、**转盘拓展全流程**（注册表解析/优先级去重、悬停窗口 0.5 秒展开第二层、IconPath 透传、拖到拓展项松开交给拓展 Activate 且不切窗不启动、空拓展退回空间且本手势不重试） |
 | `tests\ExpansionTests.cs` | 35 | 转盘拓展注册表：无内置项（初始为空）、按进程名匹配、Find 大小写不敏感、Resolve(null)、插件 DLL 发现（Source/名称/优先级/同 DLL 多类）、损坏 DLL 不影响发现、同 Id 只留第一个、优先级高者胜出、Expand 返回 Title/IconPath/Data、Activate 收到负载、Reload 不重复、Expandable/IconPng/ExpandItem 默认与子层展开 |
 | `tests\SvgTests.cs` | 27 | 根元素 fill/style 继承、currentColor 与 `color`、默认浅色填充、紧凑 arc 参数与后续子路径、CSS 优先级/后代/子选择器、带引号的渐变 url、symbol/use viewBox、clip-path、evenodd、嵌套 svg、data URI 图片、渐变缺失回退 |
@@ -506,7 +513,7 @@ DesktopTurntable/
 | `tests\DesktopIconTests.cs` | 60 | 多尺寸 ICO 结构、文件夹 desktop.ini 写入/替换/保留其余条目、只读属性、文件夹触碰刷新、原文件备份还原、快捷方式图标位置写入/恢复、重复应用只保留一份 IconResource、非法目标拒绝 |
 | `tests\ShortcutArrowTests.cs`（`/define:TESTHOOKS`） | 31 | 透明多尺寸 ICO 结构、隐藏/恢复快捷方式箭头注册表与备份（含缺失值、无关值、重复开启幂等）、失败重启提示，以及转盘在隐藏模式下解析 `.lnk` 并去除箭头叠加层（使用临时测试注册表键，不会改动真实系统设置） |
 | `tests\UpdateTests.cs` | 47 | 版本比较、Releases Atom 订阅源解析（标签/标题/说明/下载与校验地址/时间、首选标签与最新条目）、无 API 时按标签回退、网络错误描述；插件商店重名检测：同名/同 Id 已安装插件、目录内重复名称/重复 Id、同文件不算冲突、大小写不敏感、重复项不阻塞无关条目；更新助手脚本（轮询等待旧进程退出、重试替换、带工作目录重启、诊断日志与单引号路径转义） |
-| `tests\AdvancedFeatureTests.cs` | 52 | 长按响应时间/灰幕不透明度、亮度、淡入淡出时长的默认值、范围夹取与注册表往返；高级模式开关与游戏模式标记；常驻插件进入第二圈（含无窗口/混合槽位）的布局与旧重载兼容；太阳系仪/水波涟漪记录长按起点并可正常绘制；常驻「设置」插件按系统能力动态生成 WLAN / 飞行模式 / 节能模式 / 夜间模式 / 亮度 / 音量 / 游戏模式条目，能力探测与旧重载兼容 |
+| `tests\AdvancedFeatureTests.cs` | 56 | 长按响应时间/灰幕不透明度、亮度、淡入淡出时长的默认值、范围夹取与注册表往返；高级模式开关与游戏模式标记；常驻插件进入第二圈（含无窗口/混合槽位）的布局与旧重载兼容；太阳系仪/水波涟漪记录长按起点并可正常绘制；常驻「设置」插件按系统能力动态生成 WLAN / 飞行模式 / 节能模式 / 夜间模式 / 亮度 / 音量 / 游戏模式条目，能力探测与旧重载兼容；亮度滚轮每格 ±5%、0–100% 边界夹取（v1.7.4） |
 | `tests\VisualHarness.cs` | 截图 | 离屏反射绘制 2560×1600@150%、1920×1080@100%、角落、贴边、多页、加载/错误/空状态与展开动画帧 |
 | `tests\LoadProbe.cs` / `ShortcutProbe.cs` / `TestTool.cs` | — | 加载耗时探针、桌面快捷方式解析、桌面列表视图只读诊断/截图 |
 
@@ -537,8 +544,8 @@ $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 & $csc /nologo /target:exe /optimize+ /out:tests\bin\UpdateTests.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Xml.dll src\Native.cs src\AppLog.cs src\AppSettings.cs src\BackdropEffects.cs src\WheelExpansions.cs src\AppUpdate.cs tests\UpdateTests.cs
 .\tests\bin\UpdateTests.exe
 
-# 四个示例特效源码测试（直接编译 examples\effects\*.cs，不写入用户插件目录）
-& $csc /nologo /target:exe /optimize+ /debug- /out:tests\bin\ExampleEffectTests.exe /reference:System.dll /reference:System.Drawing.dll /reference:System.Xml.dll src\Native.cs src\AppLog.cs src\BackdropEffects.cs examples\effects\NebulaDriftEffect.cs examples\effects\FirefliesEffect.cs examples\effects\OceanTidesEffect.cs examples\effects\OrreryEffect.cs tests\ExampleEffectTests.cs
+# 八个示例特效源码测试（直接编译 examples\effects\*.cs，不写入用户插件目录）
+& $csc /nologo /target:exe /optimize+ /debug- /out:tests\bin\ExampleEffectTests.exe /reference:System.dll /reference:System.Drawing.dll /reference:System.Xml.dll src\Native.cs src\AppLog.cs src\BackdropEffects.cs examples\effects\NebulaDriftEffect.cs examples\effects\FirefliesEffect.cs examples\effects\OceanTidesEffect.cs examples\effects\OrreryEffect.cs examples\effects\DuskRidgeEffect.cs examples\effects\FrostBloomEffect.cs examples\effects\JellyfishDriftEffect.cs examples\effects\SakuraBreezeEffect.cs tests\ExampleEffectTests.cs
 .\tests\bin\ExampleEffectTests.exe
 
 # 快捷方式规则测试
@@ -578,7 +585,7 @@ $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 
 ## 🔒 隐私
 
-程序默认仅在启动时静默访问 GitHub Releases 检查主程序更新（可在「通用设置」的更新卡片关闭），并在你打开「转盘空间 → 插件商店」或「灰幕背景 → 特效商店」页面时拉取 GitHub 上的插件商店目录；只有点击更新、安装所选插件或主动点击外部链接时才会下载对应文件或交给浏览器，不启用 Token、不上传遥测或个人信息，下载的 DLL 会做 SHA-256 校验。四个示例特效本身不联网；除你主动选择上传的 SVG 或图片外不读取文件内容；只枚举项目名称/图标，读取 .url 的 IconFile 指向与文件夹快捷方式目标并按需启动；转盘空间会读取已打开窗口的标题与对应进程路径（仅用于显示图标、切换窗口，以及给转盘拓展提供 `ProcessName/ProcessPath/WindowTitle` 等上下文）；转盘空间的浏览器标签页通过 Windows UI Automation 读取打开的浏览器标签标题并在你选择时选中对应标签；仅在本机注册表保存「是否启用」「开机自启」「灰幕背景特效」「空白处长按转盘空间」「隐藏快捷方式小箭头」「启动时检查更新」「自动更新」等用户设置，小箭头隐藏的原值备份与临时透明图标保存在本地 `%LOCALAPPDATA%\DesktopTurntable\no-shortcut-arrow.ico`，以及当前用户下的「更改图标」和「固定到转盘」右键菜单；常用项路径/网址保存在本地 `%LOCALAPPDATA%\DesktopTurntable\space.txt`，常用项自定义显示名称与图标引用保存在同目录的 `space.txt.meta`；自定义图标保存在本地 `%LOCALAPPDATA%\DesktopTurntable\icons`，其中可复用的 SVG 图标仓库在 `icons\library`（同名索引 `names.tsv`）；特效插件从 `%LOCALAPPDATA%\DesktopTurntable\effects` 的 DLL 加载，转盘拓展插件从 `%LOCALAPPDATA%\DesktopTurntable\expansions` 的 DLL 加载（都仅在你主动放入并重载/下次进入转盘时）；仅在你点击「保存/恢复默认图标」或「自定义图标 → 绑定」时会改动对应文件夹的 `desktop.ini`（及只读属性）、对应 `.lnk` 的图标位置或 `.url` 的 `IconFile` / `IconIndex`；普通文件本身不会被修改，只会在你确认后创建桌面快捷方式；日志只写在 `%LOCALAPPDATA%\DesktopTurntable\log.txt`（设置环境变量 `DESKTOP_TURNTABLE_DEBUG=1` 时才会写入调试日志）。
+程序默认仅在启动时静默访问 GitHub Releases 检查主程序更新（可在「通用设置」的更新卡片关闭），并在你打开「转盘空间 → 插件商店」或「灰幕背景 → 特效商店」页面时拉取 GitHub 上的插件商店目录；只有点击更新、安装所选插件或主动点击外部链接时才会下载对应文件或交给浏览器，不启用 Token、不上传遥测或个人信息，下载的 DLL 会做 SHA-256 校验。示例特效本身不联网；除你主动选择上传的 SVG 或图片外不读取文件内容；只枚举项目名称/图标，读取 .url 的 IconFile 指向与文件夹快捷方式目标并按需启动；转盘空间会读取已打开窗口的标题与对应进程路径（仅用于显示图标、切换窗口，以及给转盘拓展提供 `ProcessName/ProcessPath/WindowTitle` 等上下文）；转盘空间的浏览器标签页通过 Windows UI Automation 读取打开的浏览器标签标题并在你选择时选中对应标签；仅在本机注册表保存「是否启用」「开机自启」「灰幕背景特效」「空白处长按转盘空间」「隐藏快捷方式小箭头」「启动时检查更新」「自动更新」等用户设置，小箭头隐藏的原值备份与临时透明图标保存在本地 `%LOCALAPPDATA%\DesktopTurntable\no-shortcut-arrow.ico`，以及当前用户下的「更改图标」和「固定到转盘」右键菜单；常用项路径/网址保存在本地 `%LOCALAPPDATA%\DesktopTurntable\space.txt`，常用项自定义显示名称与图标引用保存在同目录的 `space.txt.meta`；自定义图标保存在本地 `%LOCALAPPDATA%\DesktopTurntable\icons`，其中可复用的 SVG 图标仓库在 `icons\library`（同名索引 `names.tsv`）；特效插件从 `%LOCALAPPDATA%\DesktopTurntable\effects` 的 DLL 加载，转盘拓展插件从 `%LOCALAPPDATA%\DesktopTurntable\expansions` 的 DLL 加载（都仅在你主动放入并重载/下次进入转盘时）；仅在你点击「保存/恢复默认图标」或「自定义图标 → 绑定」时会改动对应文件夹的 `desktop.ini`（及只读属性）、对应 `.lnk` 的图标位置或 `.url` 的 `IconFile` / `IconIndex`；普通文件本身不会被修改，只会在你确认后创建桌面快捷方式；日志只写在 `%LOCALAPPDATA%\DesktopTurntable\log.txt`（设置环境变量 `DESKTOP_TURNTABLE_DEBUG=1` 时才会写入调试日志）。
 1.6.0 新增的灵敏度、高级模式、游戏模式、灰幕不透明度/亮度/渐变时长同样只保存在当前用户本机 HKCU\Software\DesktopTurntable；展开常驻「设置」插件时才通过系统 WinRT Radio 接口读取/切换本机 WLAN 与蓝牙无线电状态，不联网、不上传任何信息。
 
 > 隐私补充：网址常用项只有在你选中网址并松开左键时才交给系统默认浏览器或控制面板中指定的浏览器程序打开；程序本身不访问网络、不读取网页内容。指定的浏览器仅保存为本机注册表 `HKCU\Software\DesktopTurntable\PreferredBrowser`，可随时点「使用系统默认」清除。

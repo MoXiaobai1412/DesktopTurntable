@@ -1,10 +1,10 @@
 # 灰幕特效插件制作指南
 
-这份文档是 **灰幕特效（Backdrop Effect）插件** 的完整开发手册。它回答三件事：特效插件到底是什么、宿主程序如何调用它、怎样从零写出并调试一个能在转盘里运行的特效。目前仓库自带 4 个可直接运行的开源码例，读完本文再去改它们会很容易。
+这份文档是 **灰幕特效（Backdrop Effect）插件** 的完整开发手册。它回答三件事：特效插件到底是什么、宿主程序如何调用它、怎样从零写出并调试一个能在转盘里运行的特效。目前仓库自带 8 个可直接运行的开源码例，读完本文再去改它们会很容易。
 
 > 适用版本：桌面转盘 **1.5 及以上**，.NET Framework 4.8（Windows 10/11 自带，不需要安装 .NET SDK 或 Visual Studio）。
 >
-> 📚 这是特效插件的完整制作指南。只想安装现成特效：打开控制面板 →「插件商店」→「灰幕特效插件」组，勾选「仲夏流萤」「星云幻境」「深海潮汐」「太阳系仪」即可；想自己写：从[第 1 节](#1-原理特效插件是什么)读起，复制[最小模板](#41-最小可运行模板)就能编译出第一个 DLL。
+> 📚 这是特效插件的完整制作指南。只想安装现成特效：打开控制面板 →「外观与灰幕 → 灰幕背景 → 特效商店」，在「插件商店 · 灰幕特效」中下载、更新、启用/禁用或删除即可；仓库内置 8 个示例（仲夏流萤、星云幻境、深海潮汐、太阳系仪、暮色山岚、霜花微光、碧渊水母、樱色晚风），v1.7.4 起可在商店直接下载这 8 款。想自己写：从[第 1 节](#1-原理特效插件是什么)读起，复制[最小模板](#41-最小可运行模板)就能编译出第一个 DLL。
 
 ## 0. 先看效果和源码
 
@@ -14,8 +14,14 @@
 | `FirefliesEffect.cs` | `example-fireflies` | 仲夏流萤 | 深绿夏夜，34 只暖绿与青金色流萤起伏飘动，远处芦苇剪影与花粉微光 |
 | `OceanTidesEffect.cs` | `example-tides` | 深海潮汐 | 月下海面，四层前后起伏的蓝紫潮浪、碎月光、波峰亮线与上升气泡 |
 | `OrreryEffect.cs` | `example-orrery` | 太阳系仪 | 脉动日冕的太阳、八大行星沿倾斜轨道公转、土星环、小行星带、地球的月亮与闪烁星空，带发光尾迹与渐隐轨道 |
+| `DuskRidgeEffect.cs` | `example-dusk-ridge` | 暮色山岚 | 暮紫到橙金的落日、三层山脊与湖面倒影，飞鸟、薄雾和波光微动（纯矢量渐变，无位图） |
+| `FrostBloomEffect.cs` | `example-frost-bloom` | 霜花微光 | 极光、雪山雪原与旋转的六角冰晶，霜羽、雪尘和星点闪烁（纯矢量，无位图） |
+| `JellyfishDriftEffect.cs` | `example-jellyfish-drift` | 碧渊水母 | 深蓝碧海的光柱里五只水母分层上浮，触须轻摆、伞盖呼吸发光、海草摇曳（纯矢量） |
+| `SakuraBreezeEffect.cs` | `example-sakura-breeze` | 樱色晚风 | 粉紫暮色、暖色太阳光斑与花枝，三十片花瓣和前景虚化光斑随风旋转飘散（纯矢量） |
 
 ![四种示例特效的静态合并预览](screenshots/example-effects.png)
+
+![v1.7.4 新增四款低内存动态特效：暮色山岚、霜花微光、碧渊水母、樱色晚风](screenshots/new-effects-v174.png)
 
 > 上图为真实 `PaintStatic` + `PaintFrame` 输出；实际特效是持续运动的灰幕背景。
 
@@ -25,7 +31,13 @@
 | `FirefliesEffect.cs` | 确定性分布的 34 只带多层暖光晕的流萤，静态层含芦苇剪影 |
 | `OceanTidesEffect.cs` | 四层 `GraphicsPath` 渐变海浪、月光碎线与气泡 |
 | `OrreryEffect.cs` | 太阳与八大行星、倾斜轨道、土星环、小行星带、月亮与闪烁星空 |
+| `DuskRidgeEffect.cs` | 多段渐变色天空、程序化曲线山脊、湖面反光与飞鸟；只在静态层创建渐变对象 |
+| `FrostBloomEffect.cs` | 极光曲线、山与雪原、旋转六角冰晶；每帧用同一支 `Pen` 绘制节点和分形，无大位图 |
+| `JellyfishDriftEffect.cs` | 光柱、海草、五只水母（光晕、触须、伞盖）全部由 GDI+ 图元与缓存 `Brush/Pen` 绘制 |
+| `SakuraBreezeEffect.cs` | 渐变黄昏、程序化花枝与三十个花瓣多边形；复用同一 `SolidBrush` 和 8 点数组 |
 | `build.ps1` | 一条命令编译全部示例并安装到当前用户的特效目录 |
+
+> **内存友好做法（v1.7.4 四款新示例）**：不创建全屏 `Bitmap`、不加载贴图、不逐像素 `SetPixel`，也不在动画帧里反复 `new Pen/Brush/GraphicsPath`；几何点在栈上的短数组中复用，只有极少量 GDI 对象常驻。DLL 本体约 9–11 KB，1200×760 的单帧绘制约 0–1 ms，可作为低配机器 / 4K 屏写特效的模板。
 
 ---
 
@@ -336,8 +348,8 @@ class EffectPreview
 - [ ] 在 1280×720、1920×1080、2560×1440 与 150% DPI 下分别看过静态帧；测试 `seconds` 很大时无异常。
 - [ ] 关闭再打开转盘、点其他特效再切回，动画能重新运行且无 GDI 句柄持续增长。
 - [ ] 仅引用 `DesktopTurntable.exe` 与 .NET Framework 自带程序集，目标为 .NET Framework 4.8、C# 5 可编译。
-- [ ] 如果上架本仓库的 GitHub 特效目录：把 DLL 与说明/截图放进 `marketplace/effects/`，在 `marketplace/catalog.json` 里登记 `kind: "effect"`、Id、名称、版本、下载文件名、SHA-256 与大小；在控制面板「插件商店」→「灰幕特效插件」组中会自动拉取并显示；名称或 Id 不得与已有插件重名。
-- [ ] 运行仓库根目录的 `python tools/verify_marketplace.py`，确认登记的 DLL 存在、大小和 SHA-256 一致；再提交 PR，等待合并后所有用户就能在「插件商店 → 灰幕特效插件」看到并安装你的特效。
+- [ ] 如果上架本仓库的 GitHub 特效目录：把 DLL 放进 `marketplace/effects/`（可附说明/截图），在 `marketplace/catalog.json` 里登记 `kind: "effect"`、Id、名称、版本、下载文件名、SHA-256 与大小；在控制面板「外观与灰幕 → 灰幕背景 → 特效商店」（「插件商店 · 灰幕特效」）中会自动拉取并显示；名称或 Id 不得与已有插件重名。
+- [ ] 运行仓库根目录的 `python tools/verify_marketplace.py`，确认登记的 DLL 存在、大小和 SHA-256 一致；再提交 PR，等待合并后所有用户就能在「外观与灰幕 → 灰幕背景 → 特效商店」看到并下载你的特效。
 
 安装给普通用户时，把 DLL 放进 `%LOCALAPPDATA%\DesktopTurntable\effects` 后点「重新加载」。卸载时在「外观与灰幕 → 灰幕背景」删除该 DLL（被占用时会在下次启动删除），或退出程序后手动删文件。停用不会删除文件，只是不显示该 DLL 里的特效。
 
@@ -350,11 +362,11 @@ class EffectPreview
 | `src\BackdropEffects.cs` | `BackdropEffect` 抽象契约、8 个内置特效、加载器 `BackdropEffectRegistry`。 |
 | `src\WheelForm.cs` | 静态底图缓存、约 30fps 动画计时、`PaintStatic/PaintFrame` 调用点。 |
 | `src/PanelBackdropPage.cs`、`src/PanelPluginPages.cs`、`src/MarketStorePage.cs` | 灰幕背景页特效选择、已下载特效的启用/停用/删除 UI，以及特效商店。 |
-| `examples\effects\*.cs` | 四个完整可运行示例。 |
+| `examples\effects\*.cs` | 八个完整可运行示例（旧四款 + v1.7.4 新增暮色山岚 / 霜花微光 / 碧渊水母 / 樱色晚风）。 |
 | `examples\effects\build.ps1` | 批量编译并安装示例到当前用户目录。 |
-| `docs\screenshots\example-effects.png` | 四示例真实渲染预览。 |
+| `docs\screenshots\example-effects.png`、`docs\screenshots\new-effects-v174.png` | 八款示例真实渲染预览。 |
 | `docs\marketplace.md` | 上架到 GitHub 插件与特效商店时的目录格式、DLL 与 SHA-256 校验规则。 |
-| `examples\MyBackdropEffect.cs` | 旧版最小示例（建议以 `examples\effects\` 四个新示例为准）。 |
+| `examples\MyBackdropEffect.cs` | 旧版最小示例（建议以 `examples\effects\` 八个示例为准）。 |
 
 如果只是想快速修改：复制 `NebulaDriftEffect.cs` 为新文件名 → 改 `Id` 和 `DisplayName` → 运行 `examples\effects\build.ps1` → 在控制面板重新加载。祝做出漂亮的灰幕特效！
 
@@ -363,7 +375,7 @@ class EffectPreview
 ## 9. 常见问题（FAQ）
 
 **Q：必须先学 C# 或安装 Visual Studio 吗？**
-不用。记事本写一个 `.cs` 文件即可，系统自带的 `csc.exe` 会编译。示例工程 4 个文件全部不依赖 NuGet/第三方库。
+不用。记事本写一个 `.cs` 文件即可，系统自带的 `csc.exe` 会编译。示例工程 8 个文件全部不依赖 NuGet/第三方库。
 
 **Q：一个 DLL 只能有一个特效吗？**
 不是。一个 DLL 可以有多个 `public` 的 `BackdropEffect` 子类，各自实现不同 `Id`；在「外观与灰幕 → 灰幕背景」里按 DLL 统一启用/停用/删除，在「外观与灰幕」里每个类显示为一张卡片。

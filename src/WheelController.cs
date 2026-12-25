@@ -760,7 +760,9 @@ namespace DesktopTurntable
                 bool changed = _expansionTarget.Expansion.Adjust(_expansionTarget.Context, expansionItem, steps);
                 if (changed)
                 {
-                    _form.Invalidate();
+                    // UpdateLayeredWindow ignores WM_PAINT, so invalidating a
+                    // layered wheel leaves the old percentage on screen.
+                    _form.RequestRender();
                     AppLog.Debug("Adjusted expansion control: " + (expansionItem.Data as string ?? "") );
                 }
                 return true;

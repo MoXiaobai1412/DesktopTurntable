@@ -62,7 +62,7 @@ namespace DesktopTurntable
         private static int Main()
         {
             // ---------- version ----------
-            Check(AppVersion.Current == "1.7.3", "current version is 1.7.3");
+            Check(AppVersion.Current == "1.7.4", "current version is 1.7.4");
             Check(VersionMath.IsNewer("1.6.0", "1.5.0"), "1.6.0 is newer than 1.5.0");
             Check(!VersionMath.IsNewer("1.5.0", "1.5.0"), "equal versions are not newer");
             Check(VersionMath.IsNewer("v1.6", "1.5.9"), "v-prefixed minor bump is newer");
@@ -82,7 +82,7 @@ namespace DesktopTurntable
                 Check(info.ChecksumUrl == prefix + "v1.6.0/SHA256SUMS.txt", "atom: checksum url derived from tag");
                 Check(info.PageUrl == "https://github.com/MoXiaobai1412/DesktopTurntable/releases/tag/v1.6.0", "atom: page url from entry link");
                 Check(info.PublishedAt.Year == 2026, "atom: published date parsed");
-            Check(!info.IsNewer, "atom: v1.6.0 is not newer than current 1.7.3");
+            Check(!info.IsNewer, "atom: v1.6.0 is not newer than current 1.7.4");
             }
 
             UpdateInfo newest = UpdateService.ParseAtomRelease(AtomFeed, "", prefix);

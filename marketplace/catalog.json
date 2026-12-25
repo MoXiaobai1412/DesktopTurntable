@@ -47,6 +47,50 @@
       "size": 11264
     },
     {
+      "id": "example-dusk-ridge",
+      "kind": "effect",
+      "name": "暮色山岚",
+      "version": "1.0.0",
+      "description": "暮紫天空与橙金落日映照层叠山峦，飞鸟掠过湖面、薄雾缓动、波光微闪；纯程序化绘制，无全屏位图缓存，内存占用极低。",
+      "file": "DuskRidgeEffect.dll",
+      "path": "effects/DuskRidgeEffect.dll",
+      "sha256": "841a1f8d3200c5abf48dfb0541a44c8a5d3a4cb0b2f3edf5a665ed35d84c9875",
+      "size": 9216
+    },
+    {
+      "id": "example-frost-bloom",
+      "kind": "effect",
+      "name": "霜花微光",
+      "version": "1.0.0",
+      "description": "极光越过雪山与雪原，六角冰晶缓缓旋转，细小霜花与星点轻轻闪烁；轻量矢量绘制，几乎不占额外内存。",
+      "file": "FrostBloomEffect.dll",
+      "path": "effects/FrostBloomEffect.dll",
+      "sha256": "95c6441f7ab21a9d482c0b451a8d7949438b267498fdb52fc4dcd8b31fac6185",
+      "size": 11264
+    },
+    {
+      "id": "example-jellyfish-drift",
+      "kind": "effect",
+      "name": "碧渊水母",
+      "version": "1.0.0",
+      "description": "深蓝碧海里光柱斜落，发光水母缓缓上浮、伞盖呼吸明暗，触须随波轻摆，海草在海底摇曳；低成本矢量动画。",
+      "file": "JellyfishDriftEffect.dll",
+      "path": "effects/JellyfishDriftEffect.dll",
+      "sha256": "8bc89c1c99bf0d2451695273820fe2b157bfb28425cf663534a5b4421e26f0ff",
+      "size": 9728
+    },
+    {
+      "id": "example-sakura-breeze",
+      "kind": "effect",
+      "name": "樱色晚风",
+      "version": "1.0.0",
+      "description": "暮色粉紫的天空下，樱色光斑与飘落花瓣随风轻旋，远处花枝若隐若现；仅绘制少量矢量花瓣，低内存低负载。",
+      "file": "SakuraBreezeEffect.dll",
+      "path": "effects/SakuraBreezeEffect.dll",
+      "sha256": "76649b0e41121348f9686a20884024457d5223b72ac3fbf940ed533208a12435",
+      "size": 9216
+    },
+    {
       "id": "chrome-tabs-bookmarks",
       "kind": "expansion",
       "name": "Chrome · 标签页与收藏夹",

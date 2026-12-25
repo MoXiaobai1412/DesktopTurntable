@@ -742,7 +742,7 @@ namespace DesktopTurntable
         /// UpdateLayeredWindow; Windows doesn't turn its Invalidate() calls into WM_PAINT, so
         /// render the layered frame directly. Hidden harnesses keep using normal painting.
         /// </summary>
-        private void RequestRender()
+        internal void RequestRender()
         {
             if (Visible && IsHandleCreated && !SuppressWindow)
             {

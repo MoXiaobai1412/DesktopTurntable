@@ -889,13 +889,14 @@ namespace DesktopTurntable
             string key = item.Data as string;
             if (key == "brightness")
             {
-                int current;
-                if (!SystemBrightness.TryGet(out current)) return false;
-                int next = Math.Max(0, Math.Min(100, current + steps * 5));
-                if (!SystemBrightness.TrySet(next)) return false;
-                int actual;
-                if (!SystemBrightness.TryGet(out actual)) actual = next;
-                item.ArcProgress = actual / 100f;
+                // The brightness value on the arc is the source of truth while
+                // scrolling. Hardware writes are slow on WMI-only panels, so
+                // update the percentage immediately and coalesce writes on a
+                // worker instead of blocking the UI for every wheel notch.
+                int current = Math.Max(0, Math.Min(100, (int)Math.Round(item.ArcProgress * 100f)));
+                int next = SystemBrightness.NextPercent(current, steps);
+                item.ArcProgress = next / 100f;
+                SystemBrightness.RequestSet(next);
                 return true;
             }
             if (key == "volume")
