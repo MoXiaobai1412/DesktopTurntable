@@ -389,7 +389,7 @@ namespace DesktopTurntable
                     break;
                 case "appearance-settings":
                     _header.Title = "外观与灰幕 · 设置";
-                    _header.Subtitle = "快捷方式小箭头与灰幕透明感、亮度、渐变速度。";
+            _header.Subtitle = "快捷方式小箭头与灰幕不透明度、亮度、渐变速度。";
                     _appearanceSettingsPage.RefreshState();
                     break;
                 case "backdrop-home":

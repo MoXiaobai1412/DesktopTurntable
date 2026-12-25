@@ -429,6 +429,13 @@ namespace DesktopTurntable
         }
 
         [StructLayout(LayoutKind.Sequential)]
+        public struct SIZE
+        {
+            public int cx;
+            public int cy;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
         public struct COPYDATASTRUCT
         {
             public IntPtr dwData;
@@ -444,6 +451,17 @@ namespace DesktopTurntable
 
         [DllImport("gdi32.dll")]
         public static extern bool DeleteDC(IntPtr hdc);
+
+        [DllImport("user32.dll")]
+        public static extern IntPtr GetDC(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        public static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr hdcDst,
+            ref POINT pptDst, ref SIZE psize, IntPtr hdcSrc, ref POINT pptSrc,
+            uint crKey, ref BLENDFUNCTION pblend, uint dwFlags);
 
         [DllImport("gdi32.dll")]
         public static extern bool DeleteObject(IntPtr hobject);

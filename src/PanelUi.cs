@@ -1036,7 +1036,7 @@ namespace DesktopTurntable
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
                      ControlStyles.ResizeRedraw, true);
             BackColor = PanelTheme.PageBg;
-            OpacitySlider = Make("透明度", "opacity", 15, 100, 1, delegate(int v) { return v + "%"; });
+            OpacitySlider = Make("不透明度", "opacity", 15, 100, 1, delegate(int v) { return v + "%"; });
             BrightnessSlider = Make("亮度", "brightness", 20, 150, 1, delegate(int v) { return v + "%"; });
             FadeInSlider = Make("打开渐变", "fadein", 0, 2000, 20, FormatMs);
             FadeOutSlider = Make("关闭渐变", "fadeout", 0, 2000, 20, FormatMs);

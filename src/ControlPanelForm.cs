@@ -773,7 +773,7 @@ namespace DesktopTurntable
             try { _controller.ReloadBackdropSettings(); }
             catch (Exception ex) { AppLog.Error("Reload backdrop tuning failed", ex); }
             if (_notify == null) return;
-            if (key == "opacity") _notify("灰幕透明度已调整为 " + value + "%。", true);
+            if (key == "opacity") _notify("灰幕不透明度已调整为 " + value + "%。", true);
             else if (key == "brightness") _notify("灰幕亮度已调整为 " + value + "%。", true);
             else if (key == "fadein") _notify("灰幕打开渐变已调整。", true);
             else if (key == "fadeout") _notify("灰幕关闭渐变已调整。", true);

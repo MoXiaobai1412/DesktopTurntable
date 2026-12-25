@@ -3,6 +3,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Drawing.Text;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows.Forms;
 
@@ -31,6 +32,7 @@ namespace DesktopTurntable
         private const float DefaultTargetOpacity = 0.88f;
         private const int RevealDurationMs = 320;
         private float _targetOpacity = DefaultTargetOpacity;
+        private float _windowAlpha = 1f;
         private int _veilFadeMs = 260;
         private int _veilFadeOutMs = 260;
         private float _backdropBrightness = 1f;
@@ -39,6 +41,16 @@ namespace DesktopTurntable
         private float _backdropOriginX;
         private float _backdropOriginY;
         private Bitmap _backdropScratch;
+        // Per-pixel layered surface: only the veil is translucent, the wheel, icons and
+        // labels above it are composited with their own (normally fully opaque) alpha.
+        private Bitmap _layerBitmap;
+        private IntPtr _layerDib;
+        private IntPtr _layerMemDc;
+        private IntPtr _layerOldBitmap;
+        private IntPtr _layerBits;
+        private int _layerW;
+        private int _layerH;
+        private byte[] _layerBytes;
         private const float RingDelayStep = 0.10f;
         private const float RevealStartScale = 0.40f;
 
@@ -101,7 +113,6 @@ namespace DesktopTurntable
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
             TopMost = true;
-            Opacity = _targetOpacity;
             Text = "DesktopTurntable Overlay";
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.Opaque, true);
             UpdateStyles();
@@ -128,6 +139,7 @@ namespace DesktopTurntable
                     _labelHoverFont = null;
                 }
                 DisposeBackdropStatic();
+                DisposeLayerSurface();
             }
             base.Dispose(disposing);
         }
@@ -251,7 +263,7 @@ namespace DesktopTurntable
             _fadeOutStartTick = 0;
             _veilStartTick = Environment.TickCount;
             ResetEffectClock();
-            Opacity = 0.0;
+            _windowAlpha = 0f;
 
             ApplyMonitor(monitorBounds);
             Invalidate();
@@ -285,7 +297,7 @@ namespace DesktopTurntable
             _fadeOutStartTick = 0;
             _veilStartTick = Environment.TickCount;
             ResetEffectClock();
-            Opacity = 0.0;
+            _windowAlpha = 0f;
 
             ApplyMonitor(monitorBounds);
             Invalidate();
@@ -363,7 +375,7 @@ namespace DesktopTurntable
             _animating = _layout != null && _layout.Items.Count > 0;
             _animT = _animating ? 0f : 1f;
             _veilStartTick = 0;
-            if (Opacity != _targetOpacity) Opacity = _targetOpacity;
+            _windowAlpha = 1f;
             ApplyMonitor(monitorBounds);
             Invalidate();
         }
@@ -393,7 +405,7 @@ namespace DesktopTurntable
             _spacePinCount = 0;
             _spaceWindowCount = 0;
             _spaceResidentCount = 0;
-            if (Opacity != _targetOpacity) Opacity = _targetOpacity;
+            _windowAlpha = 1f;
 
             ApplyMonitor(monitorBounds);
             Invalidate();
@@ -428,7 +440,7 @@ namespace DesktopTurntable
             _spacePinCount = 0;
             _spaceWindowCount = 0;
             _spaceResidentCount = 0;
-            if (Opacity != _targetOpacity) Opacity = _targetOpacity;
+            _windowAlpha = 1f;
 
             ApplyMonitor(monitorBounds);
             Invalidate();
@@ -443,6 +455,10 @@ namespace DesktopTurntable
                 _lastTopMostTick = Environment.TickCount;
                 return;
             }
+            // Prime the layered surface before the window becomes visible: showing a
+            // WS_EX_LAYERED window without UpdateLayeredWindow can flash an opaque frame.
+            try { RenderLayered(ClientSize.Width, ClientSize.Height); }
+            catch (Exception ex) { AppLog.Error("Prime layered surface failed", ex); }
             if (!Visible) Show();
             Native.SetWindowPos(Handle, Native.HWND_TOPMOST, monitorBounds.Left, monitorBounds.Top, monitorBounds.Width, monitorBounds.Height, Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
             _lastTopMostTick = Environment.TickCount;
@@ -451,12 +467,12 @@ namespace DesktopTurntable
         public void HideOverlay()
         {
             if (_fadeOut) return;
-            if (Visible && Opacity > 0.01)
+            if (Visible && _windowAlpha > 0.01f)
             {
                 // Fade out: keep the current picture on screen and let AdvanceAnimation
                 // gradually lower the window opacity, so the veil brightens into the desktop.
                 _fadeOut = true;
-                _fadeOutFrom = (float)Opacity;
+                _fadeOutFrom = _windowAlpha;
                 _fadeOutStartTick = Environment.TickCount;
                 _hoverAnimStartTick = 0;
                 return;
@@ -625,7 +641,8 @@ namespace DesktopTurntable
                 }
                 float fo = _fadeOutFrom * (1f - EaseOutCubic(ft));
                 if (fo < 0.01f) fo = 0.01f;
-                Opacity = fo;
+                _windowAlpha = fo;
+                PresentLayer();
                 return;
             }
             if (_veilStartTick != 0)
@@ -633,7 +650,7 @@ namespace DesktopTurntable
                 float vt = (float)unchecked(nowTick - _veilStartTick) / Math.Max(1, _veilFadeMs);
                 if (vt >= 1f)
                 {
-                    if (Opacity != _targetOpacity) Opacity = _targetOpacity;
+                    _windowAlpha = 1f;
                     _veilStartTick = 0;
                 }
                 else
@@ -641,7 +658,8 @@ namespace DesktopTurntable
                     if (vt < 0f) vt = 0f;
                     float o = _targetOpacity * EaseOutCubic(vt);
                     if (o < 0.01f) o = 0.01f;
-                    Opacity = o;
+                    _windowAlpha = o;
+                    PresentLayer();
                 }
             }
             if (_animating)
@@ -731,15 +749,36 @@ namespace DesktopTurntable
             int h = ClientSize.Height;
             if (w <= 0 || h <= 0) return;
 
+            // The real overlay is composed on a per-pixel layered DIB. The test and
+            // documentation harnesses call OnPaint on a hidden form with their own
+            // Graphics, so that path keeps rendering straight into the supplied surface.
+            if (Visible && IsHandleCreated && !SuppressWindow)
+            {
+                RenderLayered(w, h);
+                return;
+            }
+            RenderSurface(g, w, h, true);
+        }
+
+        private static void PrepareSurface(Graphics g)
+        {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.InterpolationMode = InterpolationMode.Bilinear;
             g.PixelOffsetMode = PixelOffsetMode.Half;
             g.CompositingQuality = CompositingQuality.HighSpeed;
             g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+        }
 
+        private void RenderSurface(Graphics g, int w, int h, bool allowFastBackdrop)
+        {
+            PrepareSurface(g);
             // Backdrop ("灰幕") effect: cached static layer plus an optional animated layer.
-            DrawBackdrop(g, w, h);
+            DrawBackdrop(g, w, h, allowFastBackdrop);
+            DrawForeground(g, w, h);
+        }
 
+        private void DrawForeground(Graphics g, int w, int h)
+        {
             float cx = _layout != null ? _layout.CenterX : _centerX;
             float cy = _layout != null ? _layout.CenterY : _centerY;
 
@@ -753,6 +792,137 @@ namespace DesktopTurntable
             }
             DrawTitle(g, w);
             DrawHint(g, w, h);
+        }
+
+        private void DisposeLayerSurface()
+        {
+            if (_layerBitmap != null)
+            {
+                try { _layerBitmap.Dispose(); } catch { }
+                _layerBitmap = null;
+            }
+            if (_layerMemDc != IntPtr.Zero)
+            {
+                try
+                {
+                    if (_layerOldBitmap != IntPtr.Zero) Native.SelectObject(_layerMemDc, _layerOldBitmap);
+                    if (_layerDib != IntPtr.Zero) Native.DeleteObject(_layerDib);
+                    Native.DeleteDC(_layerMemDc);
+                }
+                catch { }
+            }
+            _layerDib = IntPtr.Zero;
+            _layerMemDc = IntPtr.Zero;
+            _layerOldBitmap = IntPtr.Zero;
+            _layerBits = IntPtr.Zero;
+            _layerW = 0;
+            _layerH = 0;
+            _layerBytes = null;
+        }
+
+        private void EnsureLayerSurface(int w, int h)
+        {
+            if (w <= 0 || h <= 0) return;
+            if (_layerBitmap != null && _layerW == w && _layerH == h) return;
+            DisposeLayerSurface();
+            IntPtr screen = Native.GetDC(IntPtr.Zero);
+            try
+            {
+                _layerMemDc = Native.CreateCompatibleDC(screen);
+                Native.BITMAPINFOHEADER bmi = new Native.BITMAPINFOHEADER();
+                bmi.biSize = (uint)Marshal.SizeOf(typeof(Native.BITMAPINFOHEADER));
+                bmi.biWidth = w;
+                bmi.biHeight = -h; // top-down DIB, so the managed wrapper can share the bits
+                bmi.biPlanes = 1;
+                bmi.biBitCount = 32;
+                bmi.biCompression = 0;
+                IntPtr bits;
+                _layerDib = Native.CreateDIBSection(screen, ref bmi, 0, out bits, IntPtr.Zero, 0);
+                if (_layerDib == IntPtr.Zero) throw new InvalidOperationException("CreateDIBSection failed");
+                _layerBits = bits;
+                _layerOldBitmap = Native.SelectObject(_layerMemDc, _layerDib);
+                _layerBitmap = new Bitmap(w, h, w * 4, PixelFormat.Format32bppPArgb, bits);
+                _layerW = w;
+                _layerH = h;
+                _layerBytes = new byte[w * h * 4];
+            }
+            finally { Native.ReleaseDC(IntPtr.Zero, screen); }
+        }
+
+        /// <summary>Makes the veil translucent at the pixel level before the opaque controls are drawn.</summary>
+        private void ApplyVeilAlpha()
+        {
+            if (_layerBitmap == null || _layerBits == IntPtr.Zero) return;
+            int a = (int)Math.Round(Math.Max(0f, Math.Min(1f, _targetOpacity)) * 255f);
+            if (a >= 255) return;
+            int len = _layerW * _layerH * 4;
+            Marshal.Copy(_layerBits, _layerBytes, 0, len);
+            for (int i = 0; i < len; i += 4)
+            {
+                _layerBytes[i] = (byte)((_layerBytes[i] * a + 127) / 255);
+                _layerBytes[i + 1] = (byte)((_layerBytes[i + 1] * a + 127) / 255);
+                _layerBytes[i + 2] = (byte)((_layerBytes[i + 2] * a + 127) / 255);
+                _layerBytes[i + 3] = (byte)a;
+            }
+            Marshal.Copy(_layerBytes, 0, _layerBits, len);
+        }
+
+        private void RenderLayered(int w, int h)
+        {
+            if (w <= 0 || h <= 0 || !IsHandleCreated || SuppressWindow) return;
+            try
+            {
+                EnsureLayerSurface(w, h);
+                // Pass 1: the whole backdrop (static or animated) is composed opaque.
+                using (Graphics g = Graphics.FromImage(_layerBitmap))
+                {
+                    PrepareSurface(g);
+                    DrawBackdrop(g, w, h, false);
+                }
+                // Pass 2: turn only the backdrop pixels translucent.
+                ApplyVeilAlpha();
+                // Pass 3: wheel, icons, titles and hints keep their own full opacity.
+                using (Graphics g = Graphics.FromImage(_layerBitmap))
+                {
+                    PrepareSurface(g);
+                    DrawForeground(g, w, h);
+                }
+                PresentLayer();
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("Render layered overlay failed", ex);
+            }
+        }
+
+        private void PresentLayer()
+        {
+            if (!IsHandleCreated || SuppressWindow || _layerBitmap == null) return;
+            IntPtr screen = Native.GetDC(IntPtr.Zero);
+            try
+            {
+                Native.POINT dst = new Native.POINT(Bounds.Left, Bounds.Top);
+                Native.POINT src = new Native.POINT(0, 0);
+                Native.SIZE size = new Native.SIZE();
+                size.cx = _layerW;
+                size.cy = _layerH;
+                float wa = Math.Max(0f, Math.Min(1f, _windowAlpha));
+                Native.BLENDFUNCTION blend = new Native.BLENDFUNCTION();
+                blend.BlendOp = 0; // AC_SRC_OVER
+                blend.BlendFlags = 0;
+                // SourceConstantAlpha fades the composed frame without touching the
+                // per-pixel veil alpha (0 means "use the mask unchanged" to the API).
+                blend.SourceConstantAlpha = (byte)Math.Max(1, (int)Math.Round(wa * 255f));
+                blend.AlphaFormat = 1; // AC_SRC_ALPHA
+                bool ok = Native.UpdateLayeredWindow(Handle, screen, ref dst, ref size, _layerMemDc, ref src, 0, ref blend, 2);
+                if (!ok)
+                {
+                    int err = Marshal.GetLastWin32Error();
+                    AppLog.Error("UpdateLayeredWindow failed (" + err + ")", null);
+                }
+            }
+            catch (Exception ex) { AppLog.Error("Present layered overlay failed", ex); }
+            finally { Native.ReleaseDC(IntPtr.Zero, screen); }
         }
 
         private void DrawWheel(Graphics g, float cx, float cy)
@@ -944,7 +1114,7 @@ namespace DesktopTurntable
             }
         }
 
-        private void DrawBackdrop(Graphics g, int w, int h)
+        private void DrawBackdrop(Graphics g, int w, int h, bool allowFastBackdrop)
         {
             BackdropEffect fx = _effect;
             if (fx == null)
@@ -1003,7 +1173,7 @@ namespace DesktopTurntable
                 if (_backdropStatic != null)
                 {
                     bool blitted = false;
-                    if (_backdropHBitmap != IntPtr.Zero && naturalBrightness)
+                    if (_backdropHBitmap != IntPtr.Zero && naturalBrightness && allowFastBackdrop)
                     {
                         try
                         {
