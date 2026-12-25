@@ -181,7 +181,7 @@ namespace DesktopTurntable
             _effectId = id;
             if (fx != null) fx.SetOrigin(_effectOriginX, _effectOriginY);
             DisposeBackdropStatic();
-            if (Visible) Invalidate();
+            RequestRender();
         }
 
         /// <summary>Reloads veil opacity, brightness and fade timing from the control-panel settings.</summary>
@@ -203,7 +203,7 @@ namespace DesktopTurntable
             _effectOriginY = y;
             if (_effect != null) _effect.SetOrigin(x, y);
             DisposeBackdropStatic();
-            if (Visible) Invalidate();
+            RequestRender();
         }
 
         public void ResetEffectClock()
@@ -266,7 +266,7 @@ namespace DesktopTurntable
             _windowAlpha = 0f;
 
             ApplyMonitor(monitorBounds);
-            Invalidate();
+            RequestRender();
         }
 
         /// <summary>Shows the wheel space opened by a long press on blank desktop.</summary>
@@ -300,7 +300,7 @@ namespace DesktopTurntable
             _windowAlpha = 0f;
 
             ApplyMonitor(monitorBounds);
-            Invalidate();
+            RequestRender();
         }
 
         /// <summary>Sets the loaded content of the wheel space (pins + open windows).</summary>
@@ -324,7 +324,7 @@ namespace DesktopTurntable
             _animStartTick = Environment.TickCount;
             _animating = animate && _state == OverlayState.Ready && _layout != null && _layout.Items.Count > 0;
             _animT = _animating ? 0f : 1f;
-            Invalidate();
+            RequestRender();
         }
 
         /// <summary>Switches the wheel space page (only the second ring, the open windows, changes).</summary>
@@ -335,7 +335,7 @@ namespace DesktopTurntable
             ApplySpaceLayout(_page, _spacePinCount, _spaceWindowCount, _spaceResidentCount, pageIndex);
             _animating = false;
             _animT = 1f;
-            Invalidate();
+            RequestRender();
         }
 
         private void ApplySpaceLayout(LoadedPage page, int pinCount, int windowCount, int residentCount, int pageIndex)
@@ -377,7 +377,7 @@ namespace DesktopTurntable
             _veilStartTick = 0;
             _windowAlpha = 1f;
             ApplyMonitor(monitorBounds);
-            Invalidate();
+            RequestRender();
         }
 
         /// <summary>
@@ -408,7 +408,7 @@ namespace DesktopTurntable
             _windowAlpha = 1f;
 
             ApplyMonitor(monitorBounds);
-            Invalidate();
+            RequestRender();
         }
 
         /// <summary>
@@ -443,7 +443,7 @@ namespace DesktopTurntable
             _windowAlpha = 1f;
 
             ApplyMonitor(monitorBounds);
-            Invalidate();
+            RequestRender();
         }
 
         private void ApplyMonitor(Rectangle monitorBounds)
@@ -522,7 +522,7 @@ namespace DesktopTurntable
             _animStartTick = Environment.TickCount;
             _animating = animate && _state == OverlayState.Ready && _layout != null && _layout.Items.Count > 0;
             _animT = _animating ? 0f : 1f;
-            Invalidate();
+            RequestRender();
         }
 
         public void SetPageLoading(FolderCatalog catalog, int pageIndex)
@@ -535,7 +535,7 @@ namespace DesktopTurntable
             _animating = false;
             _animT = 1f;
             _state = OverlayState.PageLoading;
-            Invalidate();
+            RequestRender();
         }
 
         public void SetError(string folderName)
@@ -548,7 +548,7 @@ namespace DesktopTurntable
             _animating = false;
             _animT = 1f;
             _state = OverlayState.Error;
-            Invalidate();
+            RequestRender();
         }
 
         private const int HoverFadeMs = 170;
@@ -572,7 +572,7 @@ namespace DesktopTurntable
         {
             if (hot == _closeHot) return;
             _closeHot = hot;
-            if (Visible || SuppressWindow) Invalidate();
+            RequestRender();
         }
 
         /// <summary>True when the monitor-local point is inside the close badge of the hovered window item.</summary>
@@ -612,7 +612,7 @@ namespace DesktopTurntable
             _hoverIndex = index;
             _hoverProgress = 0f;
             _hoverAnimStartTick = Environment.TickCount;
-            Invalidate();
+            RequestRender();
         }
 
         private static float EaseOutCubic(float t)
@@ -668,7 +668,7 @@ namespace DesktopTurntable
                 if (t < 0f) t = 0f;
                 _animT = t >= 1f ? 1f : t;
                 if (_animT >= 1f) _animating = false;
-                Invalidate();
+                RequestRender();
             }
             if (_effect != null && _effect.Animated && Visible)
             {
@@ -680,7 +680,7 @@ namespace DesktopTurntable
                 if (unchecked(nowTick - _lastEffectInvalidate) >= 33)
                 {
                     _lastEffectInvalidate = nowTick;
-                    Invalidate();
+                    RequestRender();
                 }
             }
             else
@@ -718,7 +718,7 @@ namespace DesktopTurntable
                     _hoverAnimStartTick = 0;
                 }
             }
-            if (hoverAnimating) Invalidate();
+            if (hoverAnimating) RequestRender();
             if (Visible && unchecked(nowTick - _lastTopMostTick) >= 400)
             {
                 _lastTopMostTick = nowTick;
@@ -735,6 +735,21 @@ namespace DesktopTurntable
             if (t >= 1f) return 1f;
             float delay = ring * RingDelayStep;
             return EaseOutCubic((t - delay) / (1f - delay));
+        }
+
+        /// <summary>
+        /// Requests an overlay repaint. The real window is a per-pixel layered window driven by
+        /// UpdateLayeredWindow; Windows doesn't turn its Invalidate() calls into WM_PAINT, so
+        /// render the layered frame directly. Hidden harnesses keep using normal painting.
+        /// </summary>
+        private void RequestRender()
+        {
+            if (Visible && IsHandleCreated && !SuppressWindow)
+            {
+                RenderLayered(ClientSize.Width, ClientSize.Height);
+                return;
+            }
+            Invalidate();
         }
 
         protected override void OnPaintBackground(PaintEventArgs e)
