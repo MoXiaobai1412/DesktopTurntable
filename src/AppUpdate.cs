@@ -16,7 +16,7 @@ namespace DesktopTurntable
     /// <summary>Version of the desktop application itself (plugins and effects have their own versions).</summary>
     internal static class AppVersion
     {
-        public const string Current = "1.9.2";
+        public const string Current = "1.9.3";
         public static readonly string GitHubOwner = "MoXiaobai1412";
         public static readonly string GitHubRepo = "DesktopTurntable";
         public static string ReleasesPage { get { return "https://github.com/" + GitHubOwner + "/" + GitHubRepo + "/releases"; } }
@@ -661,9 +661,18 @@ namespace DesktopTurntable
         /// <summary>Writes a small hidden PowerShell helper that waits for this process to exit, swaps the exe and restarts it.</summary>
         public static string WriteApplyScript(string sourceExe, string targetExe, int waitingProcessId)
         {
-            Directory.CreateDirectory(UpdateService.UpdatesDirectory);
-            string script = Path.Combine(UpdateService.UpdatesDirectory, "apply-update.ps1");
-            File.WriteAllText(script, BuildApplyScript(sourceExe, targetExe, waitingProcessId), new UTF8Encoding(false));
+            return WriteApplyScript(sourceExe, targetExe, waitingProcessId, UpdateService.UpdatesDirectory);
+        }
+
+        internal static string WriteApplyScript(string sourceExe, string targetExe, int waitingProcessId, string directory)
+        {
+            Directory.CreateDirectory(directory);
+            string script = Path.Combine(directory, "apply-update.ps1");
+            // Windows PowerShell 5.1 reads BOM-less scripts as the system ANSI code page.
+            // Without the UTF-8 BOM, installation paths such as D:\...\桌面插件\dist are
+            // corrupted when the helper reads the script, so every retry targets a path
+            // that does not exist and the update can never be installed.
+            File.WriteAllText(script, BuildApplyScript(sourceExe, targetExe, waitingProcessId), new UTF8Encoding(true));
             return script;
         }
 

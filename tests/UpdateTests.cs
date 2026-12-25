@@ -62,7 +62,7 @@ namespace DesktopTurntable
         private static int Main()
         {
             // ---------- version ----------
-            Check(AppVersion.Current == "1.9.2", "current version is 1.9.2");
+            Check(AppVersion.Current == "1.9.3", "current version is 1.9.3");
             Check(VersionMath.IsNewer("1.6.0", "1.5.0"), "1.6.0 is newer than 1.5.0");
             Check(!VersionMath.IsNewer("1.5.0", "1.5.0"), "equal versions are not newer");
             Check(VersionMath.IsNewer("v1.6", "1.5.9"), "v-prefixed minor bump is newer");
@@ -82,7 +82,7 @@ namespace DesktopTurntable
                 Check(info.ChecksumUrl == prefix + "v1.6.0/SHA256SUMS.txt", "atom: checksum url derived from tag");
                 Check(info.PageUrl == "https://github.com/MoXiaobai1412/DesktopTurntable/releases/tag/v1.6.0", "atom: page url from entry link");
                 Check(info.PublishedAt.Year == 2026, "atom: published date parsed");
-            Check(!info.IsNewer, "atom: v1.6.0 is not newer than current 1.9.2");
+            Check(!info.IsNewer, "atom: v1.6.0 is not newer than current 1.9.3");
             }
 
             UpdateInfo newest = UpdateService.ParseAtomRelease(AtomFeed, "", prefix);
@@ -190,6 +190,25 @@ namespace DesktopTurntable
             Check(script.IndexOf("Start-Process -FilePath $target -WorkingDirectory $dir", StringComparison.Ordinal) >= 0, "helper: restarts with working directory");
             Check(script.IndexOf("apply-update.log", StringComparison.Ordinal) >= 0, "helper: writes diagnostics log");
             Check(script.IndexOf("Wait-Process", StringComparison.Ordinal) < 0, "helper: no fixed short Wait-Process timeout");
+
+            // Windows PowerShell 5.1 decodes BOM-less scripts with the ANSI code page.
+            // The shipped helper must carry a UTF-8 BOM so Chinese install paths survive.
+            string helperDir = Path.Combine(Path.GetTempPath(), "DesktopTurntable-更新助手-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                string helper = UpdateInstaller.WriteApplyScript(@"C:\stage\DesktopTurntable-1.9.3.exe",
+                    @"D:\work\AI\桌面插件\dist\DesktopTurntable.exe", 4321, helperDir);
+                byte[] bytes = File.ReadAllBytes(helper);
+                Check(bytes.Length > 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF,
+                    "helper: apply script starts with a UTF-8 BOM");
+                string decoded = Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3);
+                Check(decoded.IndexOf(@"D:\work\AI\桌面插件\dist\DesktopTurntable.exe", StringComparison.Ordinal) >= 0,
+                    "helper: Chinese target path survives UTF-8 decoding");
+            }
+            finally
+            {
+                try { if (Directory.Exists(helperDir)) Directory.Delete(helperDir, true); } catch { }
+            }
 
             Console.WriteLine("Passed: " + _pass + ", Failed: " + _fail);
             return _fail == 0 ? 0 : 1;
