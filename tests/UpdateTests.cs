@@ -62,7 +62,7 @@ namespace DesktopTurntable
         private static int Main()
         {
             // ---------- version ----------
-            Check(AppVersion.Current == "1.9.0", "current version is 1.9.0");
+            Check(AppVersion.Current == "1.9.1", "current version is 1.9.1");
             Check(VersionMath.IsNewer("1.6.0", "1.5.0"), "1.6.0 is newer than 1.5.0");
             Check(!VersionMath.IsNewer("1.5.0", "1.5.0"), "equal versions are not newer");
             Check(VersionMath.IsNewer("v1.6", "1.5.9"), "v-prefixed minor bump is newer");
@@ -82,7 +82,7 @@ namespace DesktopTurntable
                 Check(info.ChecksumUrl == prefix + "v1.6.0/SHA256SUMS.txt", "atom: checksum url derived from tag");
                 Check(info.PageUrl == "https://github.com/MoXiaobai1412/DesktopTurntable/releases/tag/v1.6.0", "atom: page url from entry link");
                 Check(info.PublishedAt.Year == 2026, "atom: published date parsed");
-            Check(!info.IsNewer, "atom: v1.6.0 is not newer than current 1.9.0");
+            Check(!info.IsNewer, "atom: v1.6.0 is not newer than current 1.9.1");
             }
 
             UpdateInfo newest = UpdateService.ParseAtomRelease(AtomFeed, "", prefix);
@@ -109,6 +109,29 @@ namespace DesktopTurntable
 
             // ---------- network error description ----------
             Check(UpdateService.DescribeNetworkError(new WebException("timeout")).IndexOf("timeout", StringComparison.Ordinal) >= 0, "error description: falls back to exception message");
+
+            // ---------- marketplace transport: live GitHub contents, not the stale @main CDN ----------
+            string apiBase = MarketService.ContentsBaseUrl;
+            Check(apiBase == "https://api.github.com/repos/MoXiaobai1412/DesktopTurntable/contents/marketplace/", "store: contents API base URL");
+            string apiAsset = UpdateService.GitHubContentsUrl("marketplace/effects/GalaxyEffect.dll");
+            Check(UpdateService.IsGitHubContentsUrl(apiAsset), "store: API asset URL is recognized");
+            Check(!UpdateService.IsGitHubContentsUrl(UpdateService.CatalogUrl), "store: legacy raw URL is not an API URL");
+            Check(!UpdateService.IsGitHubContentsUrl("https://api.github.com.example.test/repos/MoXiaobai1412/DesktopTurntable/contents/marketplace/catalog.json"), "store: lookalike host rejected");
+            string apiRequest = UpdateService.GitHubContentsRequestUrl(MarketService.CatalogContentsUrl);
+            Check(apiRequest.StartsWith(MarketService.CatalogContentsUrl + "?", StringComparison.Ordinal), "store: API request keeps contents endpoint");
+            Check(apiRequest.IndexOf("ref=main", StringComparison.Ordinal) > 0, "store: API request pins branch name");
+            Check(apiRequest.IndexOf("&t=", StringComparison.Ordinal) > 0, "store: API request includes cache buster");
+            string alreadyPinned = UpdateService.GitHubContentsRequestUrl(apiAsset + "?ref=23f86ab");
+            Check(alreadyPinned.StartsWith(apiAsset + "?ref=23f86ab&t=", StringComparison.Ordinal), "store: explicit ref kept, cache buster appended");
+
+            const string ContentsCatalogJson =
+                "{\"schema\":1,\"name\":\"store\",\"items\":[{\"id\":\"example-galaxy\",\"kind\":\"effect\",\"name\":\"银河\",\"version\":\"1.0.0\",\"description\":\"紫蓝旋臂\",\"file\":\"GalaxyEffect.dll\",\"path\":\"effects/GalaxyEffect.dll\",\"sha256\":\"" +
+                "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" +
+                "\",\"size\":15872}]}";
+            List<MarketItem> apiItems = MarketService.ParseCatalog(ContentsCatalogJson, apiBase);
+            Check(apiItems.Count == 1 && apiItems[0].Id == "example-galaxy" && apiItems[0].Name == "银河", "store: live catalog fields parsed");
+            Check(apiItems.Count == 1 && apiItems[0].Url == apiAsset, "store: catalogue items use the API asset URL");
+            Check(apiItems.Count == 1 && apiItems[0].Size == 15872 && apiItems[0].Sha256 == "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "store: live catalog size and hash parsed");
 
             // ---------- marketplace duplicate detection ----------
             string effectsDir = BackdropEffectRegistry.EffectsDirectory;

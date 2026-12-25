@@ -16,7 +16,7 @@ namespace DesktopTurntable
     /// <summary>Version of the desktop application itself (plugins and effects have their own versions).</summary>
     internal static class AppVersion
     {
-        public const string Current = "1.9.0";
+        public const string Current = "1.9.1";
         public static readonly string GitHubOwner = "MoXiaobai1412";
         public static readonly string GitHubRepo = "DesktopTurntable";
         public static string ReleasesPage { get { return "https://github.com/" + GitHubOwner + "/" + GitHubRepo + "/releases"; } }
@@ -216,6 +216,88 @@ namespace DesktopTurntable
                 }
             }
             if (last != null) throw new WebException("下载失败：" + last.Message, last);
+        }
+
+        /// <summary>
+        /// Live, API-backed URL for a file in this repository. The raw host and
+        /// jsDelivr's mutable @main alias can disagree for hours after a push (and
+        /// raw is unreliable from .NET Framework on some networks), so the store
+        /// reads the current contents through the GitHub API instead.
+        /// </summary>
+        public static string GitHubContentsUrl(string repositoryPath)
+        {
+            return "https://api.github.com/repos/" + AppVersion.GitHubOwner + "/" + AppVersion.GitHubRepo +
+                "/contents/" + (repositoryPath ?? "").TrimStart('/');
+        }
+
+        public static bool IsGitHubContentsUrl(string url)
+        {
+            if (string.IsNullOrEmpty(url)) return false;
+            try
+            {
+                Uri uri = new Uri(url);
+                if (!string.Equals(uri.Host, "api.github.com", StringComparison.OrdinalIgnoreCase)) return false;
+                string prefix = "/repos/" + AppVersion.GitHubOwner + "/" + AppVersion.GitHubRepo + "/contents/";
+                return uri.AbsolutePath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+            }
+            catch { return false; }
+        }
+
+        /// <summary>Adds the branch and a per-request cache-buster; exposed for offline tests.</summary>
+        public static string GitHubContentsRequestUrl(string url)
+        {
+            string request = (url ?? "").Trim();
+            bool hasQuery = request.IndexOf('?') >= 0;
+            string separator = hasQuery ? "&" : "?";
+            if (request.IndexOf("ref=", StringComparison.OrdinalIgnoreCase) < 0)
+            {
+                request += separator + "ref=main";
+                separator = "&";
+            }
+            return request + separator + "t=" + DateTime.UtcNow.Ticks.ToString(CultureInfo.InvariantCulture);
+        }
+
+        private static void PrepareGitHubContentsClient(TimeoutWebClient wc)
+        {
+            wc.Encoding = Encoding.UTF8;
+            wc.Headers[HttpRequestHeader.UserAgent] = "DesktopTurntable/" + AppVersion.Current;
+            wc.Headers[HttpRequestHeader.Accept] = "application/vnd.github.raw+json";
+            wc.Headers["X-GitHub-Api-Version"] = "2022-11-28";
+        }
+
+        /// <summary>Reads a UTF-8 file through the GitHub contents API (never the stale CDN alias).</summary>
+        public static string DownloadGitHubContentsString(string url)
+        {
+            try
+            {
+                using (TimeoutWebClient wc = new TimeoutWebClient(15000))
+                {
+                    PrepareGitHubContentsClient(wc);
+                    return wc.DownloadString(GitHubContentsRequestUrl(url));
+                }
+            }
+            catch (Exception ex)
+            {
+                throw new WebException("读取 GitHub 仓库内容失败：" + ex.Message, ex);
+            }
+        }
+
+        /// <summary>Downloads a repository file through the GitHub contents API.</summary>
+        public static void DownloadGitHubContentsToFile(string url, string path)
+        {
+            try
+            {
+                using (TimeoutWebClient wc = new TimeoutWebClient(30000))
+                {
+                    PrepareGitHubContentsClient(wc);
+                    wc.DownloadFile(GitHubContentsRequestUrl(url), path);
+                }
+            }
+            catch (Exception ex)
+            {
+                try { if (File.Exists(path)) File.Delete(path); } catch { }
+                throw new WebException("读取 GitHub 仓库文件失败：" + ex.Message, ex);
+            }
         }
 
         /// <summary>Maps a GitHub raw file URL to its jsDelivr CDN equivalent, or returns "".</summary>
@@ -616,11 +698,44 @@ namespace DesktopTurntable
 
     internal static class MarketService
     {
+        public static string ContentsBaseUrl
+        {
+            get { return UpdateService.GitHubContentsUrl("marketplace/"); }
+        }
+
+        public static string CatalogContentsUrl
+        {
+            get { return UpdateService.GitHubContentsUrl("marketplace/catalog.json"); }
+        }
+
+        /// <summary>
+        /// Fetches the live catalogue from the GitHub API. Keep the old CDN path only
+        /// as a last-resort availability fallback: jsDelivr may serve an older @main
+        /// snapshot for many hours, which is exactly what hid newly released items.
+        /// </summary>
         public static List<MarketItem> Fetch()
         {
-            string json = UpdateService.DownloadString(UpdateService.CatalogUrl);
-            string baseUrl = UpdateService.CatalogUrl.Substring(0, UpdateService.CatalogUrl.LastIndexOf('/') + 1);
-            return ParseCatalog(json, baseUrl);
+            Exception apiError = null;
+            try
+            {
+                string freshJson = UpdateService.DownloadGitHubContentsString(CatalogContentsUrl);
+                List<MarketItem> fresh = ParseCatalog(freshJson, ContentsBaseUrl);
+                if (fresh.Count > 0) return fresh;
+                apiError = new InvalidDataException("GitHub API 返回了空目录");
+            }
+            catch (Exception ex) { apiError = ex; }
+
+            try
+            {
+                string legacyJson = UpdateService.DownloadString(UpdateService.CatalogUrl);
+                string legacyBase = UpdateService.CatalogUrl.Substring(0, UpdateService.CatalogUrl.LastIndexOf('/') + 1);
+                return ParseCatalog(legacyJson, legacyBase);
+            }
+            catch (Exception legacyError)
+            {
+                string message = apiError == null ? legacyError.Message : apiError.Message + "；备用线路：" + legacyError.Message;
+                throw new WebException("商店目录拉取失败：" + message, legacyError);
+            }
         }
 
         /// <summary>Minimal deterministic parser for marketplace/catalog.json (no external JSON dependency).</summary>
@@ -839,7 +954,8 @@ namespace DesktopTurntable
                     return "本机已有同名插件，已跳过下载";
                 Directory.CreateDirectory(Path.GetDirectoryName(item.InstallPath));
                 if (File.Exists(temp)) File.Delete(temp);
-                UpdateService.DownloadToFile(item.Url, temp);
+                if (UpdateService.IsGitHubContentsUrl(item.Url)) UpdateService.DownloadGitHubContentsToFile(item.Url, temp);
+                else UpdateService.DownloadToFile(item.Url, temp);
                 FileInfo fi = new FileInfo(temp);
                 if (item.Size > 0 && fi.Length != item.Size) { try { File.Delete(temp); } catch { } return "大小校验失败"; }
                 string actual = UpdateService.ComputeSha256(temp);
