@@ -16,7 +16,7 @@ namespace DesktopTurntable
     /// <summary>Version of the desktop application itself (plugins and effects have their own versions).</summary>
     internal static class AppVersion
     {
-        public const string Current = "1.5.3";
+        public const string Current = "1.6.0";
         public static readonly string GitHubOwner = "MoXiaobai1412";
         public static readonly string GitHubRepo = "DesktopTurntable";
         public static string ReleasesPage { get { return "https://github.com/" + GitHubOwner + "/" + GitHubRepo + "/releases"; } }

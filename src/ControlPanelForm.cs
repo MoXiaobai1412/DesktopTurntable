@@ -490,6 +490,14 @@ namespace DesktopTurntable
             _wheelCard.Toggle.Checked = AppSettings.IsEnabled();
             _startupCard.Toggle.Checked = AppSettings.IsAutoStart();
             _arrowsCard.Toggle.Checked = AppSettings.IsShortcutArrowsHidden();
+            double delaySeconds = Math.Round(AppSettings.GetPressDelayMs() / 100.0) / 10.0;
+            string wheelSubtitle = "在桌面文件夹上按住鼠标左键约 "
+                + delaySeconds.ToString("0.0#", System.Globalization.CultureInfo.InvariantCulture) + " 秒，展开转盘。";
+            if (!string.Equals(_wheelCard.Subtitle, wheelSubtitle, StringComparison.Ordinal))
+            {
+                _wheelCard.Subtitle = wheelSubtitle;
+                _wheelCard.Invalidate();
+            }
 
             BackdropEffectEntry effect = BackdropEffectRegistry.Find(AppSettings.GetBackdropEffect());
             if (effect == null) effect = BackdropEffectRegistry.Find(BackdropEffectRegistry.DefaultId);
@@ -541,6 +549,8 @@ namespace DesktopTurntable
     internal sealed class SpacePage : Panel
     {
         private readonly SettingCard _spaceCard;
+        private readonly SliderCard _sensitivityCard;
+        private readonly SettingCard _advancedCard;
         private readonly PinsEditorCard _pinsCard;
         private readonly Action<string, bool> _notify;
         private readonly Action _refreshAll;
@@ -555,8 +565,19 @@ namespace DesktopTurntable
 
             _spaceCard = new SettingCard("启用空白处长按 - 转盘空间", "在桌面空白处按住鼠标左键约 0.5 秒即可唤出转盘空间。关闭后空白处长按不再触发，桌面文件夹长按与托盘功能不受影响。",
                 GlyphKind.Wheel, Color.FromArgb(37, 99, 235), Color.FromArgb(219, 234, 254));
+            _sensitivityCard = new SliderCard("长按响应时间", "桌面文件夹或空白处长按后，等待多久展开转盘。",
+                GlyphKind.Clock, Color.FromArgb(217, 119, 6), Color.FromArgb(254, 243, 199),
+                AppSettings.MinPressDelayMs, AppSettings.MaxPressDelayMs, 10, AppSettings.GetPressDelayMs(),
+                delegate(int ms)
+                {
+                    return (ms / 1000.0).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) + " 秒";
+                });
+            _advancedCard = new SettingCard("高级模式 · 任意页面长按", AdvancedSubtitle(),
+                GlyphKind.Power, Color.FromArgb(124, 58, 237), Color.FromArgb(245, 243, 255));
             _pinsCard = new PinsEditorCard();
             Controls.Add(_spaceCard);
+            Controls.Add(_sensitivityCard);
+            Controls.Add(_advancedCard);
             Controls.Add(_pinsCard);
 
             _spaceCard.Toggle.CheckedChanged += delegate
@@ -568,6 +589,26 @@ namespace DesktopTurntable
             };
             _pinsCard.Notify += delegate(string m, bool ok) { if (_notify != null) _notify(m, ok); };
             _pinsCard.PinsChanged += delegate { if (_refreshAll != null) _refreshAll(); };
+            _sensitivityCard.ValueChanged += delegate
+            {
+                AppSettings.SetPressDelayMs(_sensitivityCard.Value);
+                if (_notify != null)
+                {
+                    string text = (_sensitivityCard.Value / 1000.0).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+                    _notify("长按响应时间已调整为 " + text + " 秒，立即生效。", true);
+                }
+                if (_refreshAll != null) _refreshAll();
+            };
+            _advancedCard.Toggle.CheckedChanged += delegate
+            {
+                bool next = _advancedCard.Toggle.Checked;
+                AppSettings.SetAdvancedSpaceEnabled(next);
+                _advancedCard.Subtitle = AdvancedSubtitle();
+                _advancedCard.Invalidate();
+                if (_notify != null)
+                    _notify(next ? "已开启高级模式：非桌面页面同时按住左右键，达到响应时间即可进入转盘空间。" : "已关闭高级模式；桌面长按与空白处长按仍可用。", true);
+                if (_refreshAll != null) _refreshAll();
+            };
             _pinsCard.DefaultBrowserRequested += delegate
             {
                 AppSettings.SetPreferredBrowser("");
@@ -600,7 +641,29 @@ namespace DesktopTurntable
         public void RefreshState()
         {
             _spaceCard.Toggle.Checked = AppSettings.IsSpaceEnabled();
+            string delayText = (AppSettings.GetPressDelayMs() / 1000.0).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+            string spaceSubtitle = "在桌面空白处按住鼠标左键约 " + delayText + " 秒即可唤出转盘空间。关闭后空白处长按不再触发，桌面文件夹长按与托盘功能不受影响。";
+            if (!string.Equals(_spaceCard.Subtitle, spaceSubtitle, StringComparison.Ordinal))
+            {
+                _spaceCard.Subtitle = spaceSubtitle;
+                _spaceCard.Invalidate();
+            }
+            _sensitivityCard.Value = AppSettings.GetPressDelayMs();
+            _advancedCard.Toggle.Checked = AppSettings.IsAdvancedSpaceEnabled();
+            string advancedSubtitle = AdvancedSubtitle();
+            if (!string.Equals(_advancedCard.Subtitle, advancedSubtitle, StringComparison.Ordinal))
+            {
+                _advancedCard.Subtitle = advancedSubtitle;
+                _advancedCard.Invalidate();
+            }
             _pinsCard.BrowserPath = AppSettings.GetPreferredBrowser();
+        }
+
+        private static string AdvancedSubtitle()
+        {
+            if (AppSettings.IsGameModeOn())
+                return "游戏模式已开启，高级模式已暂停。在转盘空间第二圈的「设置」中关闭游戏模式即可恢复。";
+            return "任意页面同时按住左右键进入转盘空间；松右键不退出，松左键才退出。";
         }
 
         public void ReloadPins()
@@ -625,6 +688,10 @@ namespace DesktopTurntable
                 int top = PanelTheme.P(2);
                 _spaceCard.SetBounds(x, top, w, PanelTheme.P(92));
                 int listTop = top + PanelTheme.P(102);
+                int colW = (w - PanelTheme.P(16)) / 2;
+                _sensitivityCard.SetBounds(x, listTop, colW, PanelTheme.P(112));
+                _advancedCard.SetBounds(x + colW + PanelTheme.P(16), listTop, w - colW - PanelTheme.P(16), PanelTheme.P(112));
+                listTop += PanelTheme.P(112) + PanelTheme.P(10);
                 int listHeight = Math.Max(PanelTheme.P(460), Height - listTop - PanelTheme.P(4));
                 _pinsCard.SetBounds(x, listTop, w, listHeight);
                 int contentBottom = listTop + listHeight + PanelTheme.P(4);
@@ -647,6 +714,8 @@ namespace DesktopTurntable
         private readonly Action _refreshAll;
 
         private readonly SettingCard _arrowsCard;
+        private readonly SectionLabel _tuningCaption;
+        private readonly BackdropSettingsCard _tuningCard;
         private readonly SectionLabel _effectsCaption;
         private readonly PillButton _reloadButton;
         private readonly PillButton _openButton;
@@ -664,10 +733,14 @@ namespace DesktopTurntable
 
             _arrowsCard = new SettingCard("隐藏快捷方式小箭头", "隐藏桌面、开始菜单和转盘快捷方式的小箭头；切换时会重启资源管理器（已打开的文件窗口会关闭）。",
                 GlyphKind.ShortcutArrow, Color.FromArgb(124, 58, 237), Color.FromArgb(245, 243, 255));
+            _tuningCaption = new SectionLabel("灰幕外观", "拖动滑块即可调节 · 即时生效并自动保存", false);
+            _tuningCard = new BackdropSettingsCard();
             _effectsCaption = new SectionLabel("灰幕背景特效", "", false);
             _reloadButton = new PillButton("重新加载特效", PillButtonStyle.Secondary);
             _openButton = new PillButton("打开特效文件夹", PillButtonStyle.Secondary);
             Controls.Add(_arrowsCard);
+            Controls.Add(_tuningCaption);
+            Controls.Add(_tuningCard);
             Controls.Add(_effectsCaption);
             Controls.Add(_reloadButton);
             Controls.Add(_openButton);
@@ -678,11 +751,13 @@ namespace DesktopTurntable
             };
             _reloadButton.Click += OnReloadEffects;
             _openButton.Click += OnOpenEffectsFolder;
+            _tuningCard.ValueChanged += OnBackdropTuningChanged;
         }
 
         public void RefreshState()
         {
             _arrowsCard.Toggle.Checked = AppSettings.IsShortcutArrowsHidden();
+            _tuningCard.RefreshFromSettings();
             List<BackdropEffectEntry> all = EnabledEffects(BackdropEffectRegistry.All());
             string sig = BuildSignature(all);
             if (sig != _builtSignature) RebuildCards(all);
@@ -691,6 +766,17 @@ namespace DesktopTurntable
                 _cards[i].Selected = string.Equals(_cards[i].EffectId, current, StringComparison.OrdinalIgnoreCase);
             _effectsCaption.Trailing = "共 " + all.Count + " 种 · 点击卡片立即切换";
             _effectsCaption.Invalidate();
+        }
+
+        private void OnBackdropTuningChanged(string key, int value)
+        {
+            try { _controller.ReloadBackdropSettings(); }
+            catch (Exception ex) { AppLog.Error("Reload backdrop tuning failed", ex); }
+            if (_notify == null) return;
+            if (key == "opacity") _notify("灰幕透明度已调整为 " + value + "%。", true);
+            else if (key == "brightness") _notify("灰幕亮度已调整为 " + value + "%。", true);
+            else if (key == "fadein") _notify("灰幕打开渐变已调整。", true);
+            else if (key == "fadeout") _notify("灰幕关闭渐变已调整。", true);
         }
 
         private static string BuildSignature(List<BackdropEffectEntry> all)
@@ -805,7 +891,11 @@ namespace DesktopTurntable
             int w = Math.Max(PanelTheme.P(200), ClientSize.Width - PanelTheme.P(48));
             int top = PanelTheme.P(2);
             _arrowsCard.SetBounds(x, top, w, PanelTheme.P(92));
-            int captionY = top + PanelTheme.P(100);
+            int tuningCaptionY = top + PanelTheme.P(99);
+            _tuningCaption.SetBounds(x, tuningCaptionY, w, PanelTheme.P(20));
+            int tuningTop = tuningCaptionY + PanelTheme.P(23);
+            _tuningCard.SetBounds(x, tuningTop, w, PanelTheme.P(130));
+            int captionY = tuningTop + PanelTheme.P(130) + PanelTheme.P(12);
             int captionH = PanelTheme.P(20);
             int reloadW = PanelTheme.P(108), openW = PanelTheme.P(112);
             int buttonH = PanelTheme.P(32);

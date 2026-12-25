@@ -7,7 +7,7 @@
 [![Windows 11](https://img.shields.io/badge/Windows-11-0078D4?logo=windows11&logoColor=white)](#)
 [![.NET Framework 4.8](https://img.shields.io/badge/.NET%20Framework-4.8-512BD4?logo=dotnet&logoColor=white)](#)
 [![C# 5.0](https://img.shields.io/badge/C%23-5.0-239120?logo=csharp&logoColor=white)](#)
-[![EXE 400 KB](https://img.shields.io/badge/EXE-400%20KB-22c55e)](#)
+[![EXE 432 KB](https://img.shields.io/badge/EXE-432%20KB-22c55e)](#)
 [![License MIT](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 [![AI Agent · DeepSeek Harness](https://img.shields.io/badge/AI%20Agent-DeepSeek%20Harness-4D6BFE?logo=deepseek&logoColor=white)](#)
 
@@ -40,6 +40,11 @@
 
 ## ✨ 特性
 
+- **灵敏度可调（v1.6.0 新增）**：长按响应时间可在控制面板「转盘空间」页拖动滑块调整，范围 **150–2000 ms**，默认 **0.50 秒**；同时作用于桌面文件夹/空白处长按与高级模式的双键长按。移动取消阈值仍约为 4 像素，设置保存在 `HKCU\Software\DesktopTurntable\PressDelayMs`。
+- **高级模式 · 任意页面双键长按（v1.6.0 新增）**：在控制面板「转盘空间」页打开「高级模式 · 任意页面长按」后，在**非桌面窗口**（浏览器、编辑器、游戏等）里同时按住鼠标左键与右键超过灵敏度时间，即可在该应用上方呼出转盘空间（圆心为鼠标按下位置）。松开右键不会退出，只有松开左键才结束手势；右键菜单不会弹出。开启 **游戏模式** 时高级模式自动失效，普通桌面长按不受影响。设置在 `HKCU\Software\DesktopTurntable\AdvancedSpaceMode` / `GameMode`。
+- **常驻插件「设置」（v1.6.0 新增）**：它是转盘空间第二层的常驻插件，即使没有任何常用项或已打开窗口，第二圈也会始终显示「设置」图标（位于外环首个槽位，不随窗口翻页消失）。停留 0.5 秒展开三个开关：**WLAN 开/关**、**飞行模式 开/关**（通过 Windows 系统无线电接口切换 WLAN 与蓝牙）、**游戏模式 开/关**（开启时禁用高级模式）。状态图标会实时显示当前开关状态。源码入口为 `SettingsExpansion` 与 `ResidentPlugins`（[src/WheelSpace.cs](src/WheelSpace.cs)）。
+- **灰幕外观可调（v1.6.0 新增）**：控制面板「外观与灰幕」页新增「灰幕外观」滑块组：**透明度 15%–100%（默认 88%）**、**亮度 20%–150%（默认 100%）**、**打开渐变 0–2000 ms（默认 0.26 秒）**、**关闭渐变 0–2000 ms（默认 0.26 秒）**。拖动即生效并自动保存，对应注册表值 `BackdropOpacity`、`BackdropBrightness`、`BackdropFadeInMs`、`BackdropFadeOutMs`。
+- **位置感知特效（v1.6.0 调整）**：**太阳系仪** 与内置 **水波涟漪** 的中心点改为当前鼠标长按的位置（在显示器局部坐标中记录），并**不跟随后续鼠标移动**；每次新的手势会重新取起点。其他特效默认仍以屏幕中心绘制。特效作者可用 `BackdropEffect.SetOrigin(x, y)` / `HasOrigin` / `OriginX` / `OriginY` 接入同一能力。
 - **长按触发，圆心跟随**：0.5 秒长按判定，转盘圆心就是当前文件夹图标在桌面上的位置，而不是屏幕中心。
 - **多层深入（不限层数）**：第 1 层里把鼠标停在子文件夹或指向文件夹的快捷方式上 0.5 秒 → 以当前鼠标位置为圆心展开该文件夹，上一层自动隐入灰幕之下；在空白处停 1 秒退回上一层；每层都能独立翻页。
 - **位置自适应**：圆心在屏幕中心时每页最多 **48** 个槽位（8 + 16 + 24）；贴边约剩一半（约 27），角落约剩 1/4（约 16），自动裁掉会出屏或压住标题/提示的槽位。
@@ -61,8 +66,8 @@
 
 ![插件管理页面：按插件文件分组展示已安装的转盘拓展与灰幕特效插件](docs/screenshots/plugins.png)
 - **隐藏快捷方式小箭头**：在控制面板「概览」或「外观与灰幕」开启后，桌面、开始菜单和转盘内的快捷方式左下角小箭头都会隐藏；关闭即恢复系统原来的样式。切换时会短暂重启资源管理器以刷新图标（已打开的文件窗口会被关闭）；隐藏期间若自动重启失败，面板会提示手动重启资源管理器或注销后生效。
-- **丝滑简约**：灰幕约 0.26 秒淡入（逐渐变暗），退出时整个覆盖层约 0.26 秒淡出（逐渐变亮回桌面）；项目从文件夹图标中心由内环到外环依次扩散到位（约 0.32 秒缓出）；背景静态层只绘制缓存一次并通过 GDI 快速贴图，动态特效使用 GDI 合成，仅在转盘展开时约 30 fps 播放；灰幕与转盘始终保持最顶层并每 0.4 秒重申一次置顶。动态特效热路径复用画笔/画刷与渐变、避免逐帧分配大对象；按当前显示器边界绘制，避免额外创建整屏离屏位图。
-- **极轻量**：单文件 exe 约 **400 KB**，只依赖系统自带的 .NET Framework 4.8；空闲常驻内存约 **34 MB**，转盘只在按住期间显示，退出或退回上一层即释放相应图标位图与背景缓存。
+- **丝滑简约**：灰幕默认约 0.26 秒淡入（逐渐变暗），退出时整个覆盖层约 0.26 秒淡出（逐渐变亮回桌面），淡入/淡出时长与透明度、亮度均可在「外观与灰幕」页调整；项目从文件夹图标中心由内环到外环依次扩散到位（约 0.32 秒缓出）；背景静态层只绘制缓存一次并通过 GDI 快速贴图，动态特效使用 GDI 合成，仅在转盘展开时约 30 fps 播放；灰幕与转盘始终保持最顶层并每 0.4 秒重申一次置顶。动态特效热路径复用画笔/画刷与渐变、避免逐帧分配大对象；按当前显示器边界绘制，避免额外创建整屏离屏位图。
+- **极轻量**：单文件 exe 约 **432 KB**，只依赖系统自带的 .NET Framework 4.8；空闲常驻内存约 **34 MB**，转盘只在按住期间显示，退出或退回上一层即释放相应图标位图与背景缓存。
 - **安全克制**：不安装驱动、不需要管理员权限。应用默认会在启动时静默访问 GitHub Releases 检查新版本（可在「更新与下载」关闭），也只在打开「插件商店」页或点击更新/浏览器链接时联网；不启用 Token 或上传任何遥测数据。插件下载后校验 SHA-256、不自动执行 DLL，请只安装可信仓库内容；读取或启动失败只写本地日志并气泡提示，不崩溃。
 
 ## 🎛️ 控制面板
@@ -100,6 +105,8 @@
    - **关闭窗口**：鼠标停在某个窗口图标上时，图标左上角会出现一个小 ×（悬停高亮为红色）；把鼠标移到 × 上松开左键即可关闭该应用窗口（发送 WM_CLOSE，应用可能弹出保存确认）。
    - **转盘拓展（第二层，按软件定制）**：把鼠标停在任意窗口图标上 **0.5 秒**，程序会询问所有拓展“是否负责这个窗口”（按进程名/路径/窗口标题等）并选用优先级最高的一个，在鼠标位置展开它的**第二层项目**；拖到某一项上松开即执行该拓展的选中动作，在圆心处松开会切回原来的窗口，空白处停 1 秒退回转盘空间。如果某个软件的拓展返回了空列表，会直接退回转盘空间而不显示空环。**Chrome / Edge 插件**（`chrome-tabs-bookmarks` / `edge-tabs-bookmarks`）：展开该浏览器的全部**标签页**（汇总同一浏览器所有已打开窗口的标签，标题取自 UI Automation）以及一个可继续展开的「**收藏夹**」——收藏夹栏、其他收藏夹、同步的收藏以及每个书签文件夹都能逐层下钻（鼠标停在上面 0.5 秒），文件夹与网页都按真实书签树显示，超过一页用滚轮 / PageUp / PageDown 翻页；标签页与书签项优先显示网页 favicon（取自浏览器 Favicons 缓存），取不到时回退到 Edge / Chrome 的默认图标。**资源管理器插件**（`explorer-folders`）：第二层列出本机所有已打开的文件资源管理器窗口，之后每层是该文件夹的子目录，可无限多层展开与翻页；松开文件夹项会切回对应窗口或在资源管理器中打开该路径。**QQ 音乐插件**（`qqmusic-control`）提供歌词开关、上一首、播放/暂停、下一首等控制。想加自己的软件：把 DLL 放进 `%LOCALAPPDATA%\DesktopTurntable\expansions`，再在控制面板「插件管理」页点「重新加载拓展」即可，详见 [docs/expansions.md](docs/expansions.md) 与示例 `examples\MyExpansion.cs`。
 9. **灰幕背景特效**：托盘右键「打开控制面板…」→「外观与灰幕」页选择喜欢的背景（静态或动态）。动态特效只在转盘/转盘空间展开期间播放，不影响平时桌面。想自己写特效见下方「灰幕背景特效与插件扩展」。
+10. **灵敏度与灰幕外观**：控制面板「转盘空间」页顶部可拖动「长按响应时间」滑块（0.15–2.00 秒，默认 0.50 秒）；「外观与灰幕」页的「灰幕外观」卡片可拖动透明度、亮度、打开渐变、关闭渐变四个滑块，改动实时生效并保存到当前用户注册表。
+11. **高级模式（任意页面双键长按）**：在「转盘空间」页打开高级模式后，把鼠标放在任意非桌面应用窗口上，同时按住**左键 + 右键**超过当前灵敏度时间，松着右键也能继续操作转盘空间，直到松开左键才退出。开启「设置 → 游戏模式」时高级模式暂时失效。
 
 | 操作 | 效果 |
 | --- | --- |
@@ -233,6 +240,8 @@
   - 中心不显示圆形图标（保持空心，视觉更通透）；两层半径都按「相邻槽位弦长 = 一个完整占位宽度（图标 + 名称标签，150% 缩放下约 140px）」计算：内环 6 个常用项相隔 60°，半径就是 140px；外环 18 个窗口槽位相隔 20°，半径 = 140 / (2·sin10°) ≈ 403px（约为内环的 2.88 倍），窗口之间、外环与内环之间都不再挤在一起。鼠标移到图标上时圆框、图标与名称在约 0.17 秒内平滑渐变高亮；移开后旧项淡出而不是瞬间消失。
 - **边角时的第一层**：常用项在空间不足时改用固定的 6 个槽位，把能放下的前几个常用项摆上去（例如角落只剩 1 个可见槽时只显示第 1 个常用项），不会因为某个常用项的等分位置被裁掉就整环消失。标题胶囊在需要翻页时显示「第 p/P 页 · 常用 N 个 · 运行中 M 个」；没有常用项也没有打开窗口时显示空状态提示。
 - 转盘空间与普通转盘共用同一手势：按住不放 → 拖动 → 松开；Esc / 右键 / 原地或空白处松开均取消。
+- **高级模式**：默认关闭。开启后适用于任意非桌面页面：同时按住左右键达到灵敏度时间（默认 0.5 秒，可在同页滑块调整）进入；若先按左键再按右键，右键按下事件会被拦截；若先按右键再按左键，则会接管随后的右键松开事件。进入后松手右键不会退出，只有松开左键才退出（拖到项目上松开左键仍会执行该项）。游戏模式打开时不会触发高级模式；桌面文件夹与桌面空白的普通触发逻辑不受影响。
+- **常驻插件「设置」**：无论是否有窗口或常用项，转盘空间第二圈都会显示蓝色齿轮/滑杆图标的「设置」。悬停 0.5 秒在该位置展开三个开关：**WLAN 开/关**（切换本机 Wi-Fi 无线电）、**飞行模式 开/关**（同时关闭/打开本机 WLAN 与蓝牙无线电）、**游戏模式 开/关**（仅影响高级模式）。关闭态图标会加斜杠并变灰；状态来自 Windows 无线电接口。游戏模式状态保存在 `HKCU\Software\DesktopTurntable\GameMode`，开启时高级模式候选会被取消并在超时后保持关闭。
 
 ## 🧩 转盘拓展（按软件定制第二层）
 
@@ -415,9 +424,9 @@ DesktopTurntable/
 │  ├─ ShortcutResolver.cs       解析 .lnk 目标：仅目标本身是文件夹（含链式）时返回该文件夹
 │  ├─ WheelLayout.cs            纯几何：圆心、1–3 环、按位置裁剪槽位、分页容量、命中测试
 │  ├─ FolderLoader.cs           目录枚举/排序、名称去扩展名、.url 图标解析、自定义图标优先、系统 JUMBO 图标与精灵缓存
-│  ├─ WheelForm.cs              GDI+ 渲染：灰幕、引导环、精灵、展开动画、多层切换、悬停高亮、标题/提示胶囊
+│  ├─ WheelForm.cs              GDI+ 渲染：灰幕（透明度/亮度/渐变时长可调）、引导环、精灵、展开动画、多层切换、悬停高亮、标题/提示胶囊
 │  ├─ BackdropEffects.cs        灰幕背景特效基类/注册表/插件加载 + 8 个内置静态/动态特效
-│  ├─ WheelSpace.cs             转盘空间：常用项存储、已打开窗口枚举、页面构建、窗口切换
+│  ├─ WheelSpace.cs             转盘空间：常用项存储、已打开窗口枚举、页面构建、窗口切换、常驻「设置」插件（WLAN/飞行模式/游戏模式）与系统无线电控制
 │  ├─ PinCustomization.cs       常用项名称与图标 sidecar、可复用 SVG 图标库、图标仓库聚合并支持桌面图标绑定/删除
 │  ├─ PinEditDialog.cs          「自定义常用项」窗口（改名、上传/预览 SVG、从图标库选择）与绑定/选择弹窗
 │  ├─ BrowserTabs.cs            浏览器标签页枚举与切换（Windows UI Automation）
@@ -437,7 +446,7 @@ DesktopTurntable/
 │  ├─ IconDialog.cs             现代「更改图标」窗口：渐变头图、分栏 SVG 编辑器与大图实时预览、保存/恢复默认，任务栏可见
 │  ├─ ShellIntegration.cs       写入 HKCU 文件夹与 .lnk 的「更改图标」上下文菜单
 │  ├─ Native.cs                 Win32 P/Invoke、ExtractIconEx、COM 图像列表接口、结构体
-│  ├─ AppLog.cs / AppSettings.cs 日志与注册表设置
+│  ├─ AppLog.cs / AppSettings.cs 日志与注册表设置（含灵敏度、高级/游戏模式、灰幕透明度/亮度/渐变设置）
 │  └─ app.manifest              PerMonitorV2 DPI 感知、Win10/11 兼容标记
 ├─ examples/MyBackdropEffect.cs 最小特效插件示例（不参与构建）
 ├─ examples/effects/            四个可直接编译的示例特效（星云幻境 / 仲夏流萤 / 深海潮汐 / 太阳系仪）、build.ps1 与开发指南
@@ -462,7 +471,7 @@ DesktopTurntable/
 | `tests\WebLinksTests.cs` | 53 | 网址规范化（裸域补 https、路径/查询/锚点保留、默认端口、非法协议与无效地址拒绝）、域名标签、常用项混排与去重/上限/排序、地球图标渲染、指定浏览器可用性校验与参数转义、缺失时回退系统默认、转盘空间构建后的网址分类/标题/图标 |
 | `tests\PinCustomizationTests.cs` | 66 | 常用项显示名称/图标 sidecar 的读写、清理与默认回退；SVG 图标库按内容去重、友好名称、大小/非法输入拒绝、渲染与删除；图标仓库聚合仓库与桌面自定义图标并统计使用次数；桌面图标卡片同样可绑定/删除，绑定自动收录原始 SVG 为可复用副本，删除只还原桌面图标并保留库副本与绑定；孤儿桌面图标及残留 `.ico`/`.restore` 清理；绑定/解除绑定并删除使用中的仓库图标（保留显示名称、回退默认图标）；教程入口链接；转盘空间构建优先使用自定义名称/SVG、图标缺失时回退默认；恢复默认与移除常用项后的元数据清理；仓库图标绑定到文件夹、`.lnk`、`.url` 与普通文件（确认后创建桌面快捷方式，成功后原目标不变），以及各目标类型的还原与拒绝路径 |
 | `tests\LayoutTests.cs` | 804 | 环数阈值、槽位分配（含 5 项取四个正方向 + 左上槽位）、中心/四角/四边可见容量、不越界、命中测试、标题/提示避让、精灵尺寸 |
-| `tests\GestureTests.cs`（`/define:TESTHOOKS`） | 102 | 0.5 秒阈值、中心/角落容量、悬停高亮、鼠标移动/抬起放行与按键状态、拖到图标启动、原地/空白/右键/Esc 取消、滚轮/PgUp/PgDn 翻页、提前移动/释放取消、禁用开关、空文件夹、跨页启动、多层：悬停子文件夹/文件夹快捷方式 0.5 秒在鼠标位置展开、空白 1 秒退回、层内翻页、深层启动、层级栈清理 |
+| `tests\GestureTests.cs`（`/define:TESTHOOKS`） | 113 | 0.5 秒阈值、中心/角落容量、悬停高亮、鼠标移动/抬起放行与按键状态、拖到图标启动、原地/空白/右键/Esc 取消、滚轮/PgUp/PgDn 翻页、提前移动/释放取消、禁用开关、空文件夹、跨页启动、多层：悬停子文件夹/文件夹快捷方式 0.5 秒在鼠标位置展开、空白 1 秒退回、层内翻页、深层启动、层级栈清理 |
 | `tests\FeatureTests.cs` | 31 | SVG 渲染（矩形/圆/透明底/非法 XML/文件）、自定义图标存取与覆盖系统图标、名称去扩展名、.url 图标解析与回退 |
 | `tests\EffectTests.cs` | 13 | 8+ 个内置背景特效唯一 id/名称、最少数量的动态特效、默认/未知 id 回退、每个 PaintStatic 全屏不透明、动态帧随时间变化、异常/超大时间安全、损坏插件 DLL 不影响发现 |
 | `tests\ExampleEffectTests.cs` | 6 | 编译并验证 `examples/effects/` 的 4 个示例特效：Id/DisplayName 唯一且不与内置冲突、静态帧全屏不透明、动态帧随时间变化且仍铺满、超大时间参数不抛异常 |
@@ -473,6 +482,7 @@ DesktopTurntable/
 | `tests\DesktopIconTests.cs` | 60 | 多尺寸 ICO 结构、文件夹 desktop.ini 写入/替换/保留其余条目、只读属性、文件夹触碰刷新、原文件备份还原、快捷方式图标位置写入/恢复、重复应用只保留一份 IconResource、非法目标拒绝 |
 | `tests\ShortcutArrowTests.cs`（`/define:TESTHOOKS`） | 31 | 透明多尺寸 ICO 结构、隐藏/恢复快捷方式箭头注册表与备份（含缺失值、无关值、重复开启幂等）、失败重启提示，以及转盘在隐藏模式下解析 `.lnk` 并去除箭头叠加层（使用临时测试注册表键，不会改动真实系统设置） |
 | `tests\UpdateTests.cs` | 47 | 版本比较、Releases Atom 订阅源解析（标签/标题/说明/下载与校验地址/时间、首选标签与最新条目）、无 API 时按标签回退、网络错误描述；插件商店重名检测：同名/同 Id 已安装插件、目录内重复名称/重复 Id、同文件不算冲突、大小写不敏感、重复项不阻塞无关条目；更新助手脚本（轮询等待旧进程退出、重试替换、带工作目录重启、诊断日志与单引号路径转义） |
+| `tests\AdvancedFeatureTests.cs` | 44 | 长按响应时间/灰幕透明度、亮度、淡入淡出时长的默认值、范围夹取与注册表往返；高级模式开关与游戏模式标记；常驻插件进入第二圈（含无窗口/混合槽位）的布局与旧重载兼容；太阳系仪/水波涟漪记录长按起点并可正常绘制；常驻「设置」插件的 WLAN / 飞行模式 / 游戏模式三个条目与游戏模式切换 |
 | `tests\VisualHarness.cs` | 截图 | 离屏反射绘制 2560×1600@150%、1920×1080@100%、角落、贴边、多页、加载/错误/空状态与展开动画帧 |
 | `tests\LoadProbe.cs` / `ShortcutProbe.cs` / `TestTool.cs` | — | 加载耗时探针、桌面快捷方式解析、桌面列表视图只读诊断/截图 |
 
@@ -520,20 +530,24 @@ $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 .\tests\bin\ShortcutArrowTests.exe
 
 # 手势与多层测试（会短暂在真实屏幕显示灰色覆盖层，但不安装真实钩子；建议空闲时运行）
-& $csc /nologo /target:exe /optimize+ /debug- /win32manifest:src\app.manifest /define:TESTHOOKS /out:tests\bin\GestureTests.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Xml.dll src\Native.cs src\AppLog.cs src\AppSettings.cs src\DesktopListView.cs src\ShortcutResolver.cs src\CustomIcons.cs src\SvgRenderer.cs src\BackdropEffects.cs src\WheelLayout.cs src\FolderLoader.cs src\BrowserTabs.cs src\WheelSpace.cs src\PinCustomization.cs src\WheelExpansions.cs src\WheelForm.cs src\WheelController.cs /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationClient.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationTypes.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\WindowsBase.dll" tests\GestureTests.cs
+& $csc /nologo /target:exe /optimize+ /debug- /win32manifest:src\app.manifest /define:TESTHOOKS /out:tests\bin\GestureTests.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Xml.dll src\Native.cs src\AppLog.cs src\AppSettings.cs src\DesktopListView.cs src\ShortcutResolver.cs src\CustomIcons.cs src\SvgRenderer.cs src\BackdropEffects.cs src\WheelLayout.cs src\FolderLoader.cs src\BrowserTabs.cs src\WheelSpace.cs src\PinCustomization.cs src\WheelExpansions.cs src\WheelForm.cs src\WheelController.cs src\DesktopIconApplier.cs /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationClient.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationTypes.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\WindowsBase.dll" tests\GestureTests.cs
 .\tests\bin\GestureTests.exe
 
 # 转盘空间测试（TESTHOOKS；同样会短暂显示覆盖层）
-& $csc /nologo /target:exe /optimize+ /debug- /win32manifest:src\app.manifest /define:TESTHOOKS /out:tests\bin\SpaceTests.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Xml.dll src\Native.cs src\AppLog.cs src\AppSettings.cs src\DesktopListView.cs src\ShortcutResolver.cs src\CustomIcons.cs src\SvgRenderer.cs src\BackdropEffects.cs src\WheelLayout.cs src\FolderLoader.cs src\BrowserTabs.cs src\WheelSpace.cs src\PinCustomization.cs src\WheelExpansions.cs src\WheelForm.cs src\WheelController.cs /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationClient.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationTypes.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\WindowsBase.dll" tests\SpaceTests.cs
+& $csc /nologo /target:exe /optimize+ /debug- /win32manifest:src\app.manifest /define:TESTHOOKS /out:tests\bin\SpaceTests.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Xml.dll src\Native.cs src\AppLog.cs src\AppSettings.cs src\DesktopListView.cs src\ShortcutResolver.cs src\CustomIcons.cs src\SvgRenderer.cs src\BackdropEffects.cs src\WheelLayout.cs src\FolderLoader.cs src\BrowserTabs.cs src\WheelSpace.cs src\PinCustomization.cs src\WheelExpansions.cs src\WheelForm.cs src\WheelController.cs src\DesktopIconApplier.cs /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationClient.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationTypes.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\WindowsBase.dll" tests\SpaceTests.cs
 .\tests\bin\SpaceTests.exe
 
 # 网址常用项、默认/指定浏览器与图标测试
-& $csc /nologo /target:exe /optimize+ /debug- /win32manifest:src\app.manifest /define:TESTHOOKS /out:tests\bin\WebLinksTests.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Xml.dll /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationClient.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationTypes.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\WindowsBase.dll" src\Native.cs src\AppLog.cs src\AppSettings.cs src\DesktopListView.cs src\ShortcutResolver.cs src\CustomIcons.cs src\SvgRenderer.cs src\BackdropEffects.cs src\WheelLayout.cs src\FolderLoader.cs src\BrowserTabs.cs src\WheelSpace.cs src\PinCustomization.cs src\WheelExpansions.cs src\WheelForm.cs src\WheelController.cs tests\WebLinksTests.cs
+& $csc /nologo /target:exe /optimize+ /debug- /win32manifest:src\app.manifest /define:TESTHOOKS /out:tests\bin\WebLinksTests.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Xml.dll /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationClient.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationTypes.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\WindowsBase.dll" src\Native.cs src\AppLog.cs src\AppSettings.cs src\DesktopListView.cs src\ShortcutResolver.cs src\CustomIcons.cs src\SvgRenderer.cs src\BackdropEffects.cs src\WheelLayout.cs src\FolderLoader.cs src\BrowserTabs.cs src\WheelSpace.cs src\PinCustomization.cs src\WheelExpansions.cs src\WheelForm.cs src\WheelController.cs src\DesktopIconApplier.cs tests\WebLinksTests.cs
 .\tests\bin\WebLinksTests.exe
 
 # 常用项自定义名称/图标、SVG 图标库与图标仓库测试
 & $csc /nologo /target:exe /optimize+ /debug- /win32manifest:src\app.manifest /define:TESTHOOKS /out:tests\bin\PinCustomizationTests.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Xml.dll /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationClient.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationTypes.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\WindowsBase.dll" src\Native.cs src\AppLog.cs src\AppSettings.cs src\DesktopListView.cs src\ShortcutResolver.cs src\CustomIcons.cs src\SvgRenderer.cs src\BackdropEffects.cs src\WheelLayout.cs src\FolderLoader.cs src\BrowserTabs.cs src\WheelSpace.cs src\PinCustomization.cs src\WheelExpansions.cs src\WheelForm.cs src\WheelController.cs src\DesktopIconApplier.cs tests\PinCustomizationTests.cs
 .\tests\bin\PinCustomizationTests.exe
+
+# v1.6.0 新功能测试（灵敏度、高级模式、常驻设置插件、特效起点、灰幕外观）
+& $csc /nologo /target:exe /optimize+ /debug- /out:tests\bin\AdvancedFeatureTests.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Xml.dll /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationClient.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationTypes.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\WindowsBase.dll" src\Native.cs src\AppLog.cs src\AppSettings.cs src\DesktopListView.cs src\ShortcutResolver.cs src\CustomIcons.cs src\SvgRenderer.cs src\BackdropEffects.cs src\WheelLayout.cs src\FolderLoader.cs src\BrowserTabs.cs src\WheelSpace.cs src\PinCustomization.cs src\WheelExpansions.cs src\WheelForm.cs src\WheelController.cs src\DesktopIconApplier.cs examples\effects\OrreryEffect.cs tests\AdvancedFeatureTests.cs
+.\tests\bin\AdvancedFeatureTests.exe
 ```
 
 > `tests\fixtures` 包含 `many`（125 项）、`small9`（9 项）、`empty`（空目录）测试夹具，均为普通测试文件，可删除或重建。多层手势测试会在系统临时目录动态创建嵌套文件夹与 .lnk 并在结束后清理。
@@ -541,6 +555,7 @@ $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 ## 🔒 隐私
 
 程序默认仅在启动时静默访问 GitHub Releases 检查主程序更新（可在「更新与下载」关闭），并在你打开「插件商店」页时拉取 GitHub 上的插件商店目录；只有点击更新、安装所选插件或主动点击外部链接时才会下载对应文件或交给浏览器，不启用 Token、不上传遥测或个人信息，下载的 DLL 会做 SHA-256 校验。四个示例特效本身不联网；除你主动选择上传的 SVG 或图片外不读取文件内容；只枚举项目名称/图标，读取 .url 的 IconFile 指向与文件夹快捷方式目标并按需启动；转盘空间会读取已打开窗口的标题与对应进程路径（仅用于显示图标、切换窗口，以及给转盘拓展提供 `ProcessName/ProcessPath/WindowTitle` 等上下文）；转盘空间的浏览器标签页通过 Windows UI Automation 读取打开的浏览器标签标题并在你选择时选中对应标签；仅在本机注册表保存「是否启用」「开机自启」「灰幕背景特效」「空白处长按转盘空间」「隐藏快捷方式小箭头」「启动时检查更新」「自动更新」等用户设置，小箭头隐藏的原值备份与临时透明图标保存在本地 `%LOCALAPPDATA%\DesktopTurntable\no-shortcut-arrow.ico`，以及当前用户下的「更改图标」和「固定到转盘」右键菜单；常用项路径/网址保存在本地 `%LOCALAPPDATA%\DesktopTurntable\space.txt`，常用项自定义显示名称与图标引用保存在同目录的 `space.txt.meta`；自定义图标保存在本地 `%LOCALAPPDATA%\DesktopTurntable\icons`，其中可复用的 SVG 图标仓库在 `icons\library`（同名索引 `names.tsv`）；特效插件从 `%LOCALAPPDATA%\DesktopTurntable\effects` 的 DLL 加载，转盘拓展插件从 `%LOCALAPPDATA%\DesktopTurntable\expansions` 的 DLL 加载（都仅在你主动放入并重载/下次进入转盘时）；仅在你点击「保存/恢复默认图标」或「自定义图标 → 绑定」时会改动对应文件夹的 `desktop.ini`（及只读属性）、对应 `.lnk` 的图标位置或 `.url` 的 `IconFile` / `IconIndex`；普通文件本身不会被修改，只会在你确认后创建桌面快捷方式；日志只写在 `%LOCALAPPDATA%\DesktopTurntable\log.txt`（设置环境变量 `DESKTOP_TURNTABLE_DEBUG=1` 时才会写入调试日志）。
+1.6.0 新增的灵敏度、高级模式、游戏模式、灰幕透明度/亮度/渐变时长同样只保存在当前用户本机 HKCU\Software\DesktopTurntable；展开常驻「设置」插件时才通过系统 WinRT Radio 接口读取/切换本机 WLAN 与蓝牙无线电状态，不联网、不上传任何信息。
 
 > 隐私补充：网址常用项只有在你选中网址并松开左键时才交给系统默认浏览器或控制面板中指定的浏览器程序打开；程序本身不访问网络、不读取网页内容。指定的浏览器仅保存为本机注册表 `HKCU\Software\DesktopTurntable\PreferredBrowser`，可随时点「使用系统默认」清除。
 

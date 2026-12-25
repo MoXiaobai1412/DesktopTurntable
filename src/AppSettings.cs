@@ -15,6 +15,18 @@ namespace DesktopTurntable
         private const string ShortcutArrowsValue = "HideShortcutArrows";
         private const string CheckUpdatesValue = "CheckUpdatesOnStartup";
         private const string AutoUpdateValue = "AutoUpdate";
+        private const string PressDelayValue = "PressDelayMs";
+        private const string AdvancedSpaceValue = "AdvancedSpaceMode";
+        private const string GameModeValue = "GameMode";
+        private const string BackdropOpacityValue = "BackdropOpacity";
+        private const string BackdropBrightnessValue = "BackdropBrightness";
+        private const string BackdropFadeInValue = "BackdropFadeInMs";
+        private const string BackdropFadeOutValue = "BackdropFadeOutMs";
+        public const int DefaultPressDelayMs = 500;
+        public const int MinPressDelayMs = 150;
+        public const int MaxPressDelayMs = 2000;
+        public const int DefaultBackdropFadeInMs = 260;
+        public const int DefaultBackdropFadeOutMs = 260;
         private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string RunValue = "DesktopTurntable";
 
@@ -223,6 +235,93 @@ namespace DesktopTurntable
             }
             catch (Exception ex) { AppLog.Error("Save auto-update setting failed", ex); }
         }
+
+        private static int ReadInt(string name, int fallback)
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(SettingsKey))
+                {
+                    if (key != null)
+                    {
+                        object value = key.GetValue(name);
+                        if (value is int) return (int)value;
+                    }
+                }
+            }
+            catch { }
+            return fallback;
+        }
+
+        private static bool ReadBool(string name, bool fallback)
+        {
+            return ReadInt(name, fallback ? 1 : 0) != 0;
+        }
+
+        private static void WriteValue(string name, object value, RegistryValueKind kind)
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(SettingsKey))
+                {
+                    if (key != null) key.SetValue(name, value, kind);
+                }
+            }
+            catch (Exception ex) { AppLog.Error("Save setting " + name + " failed", ex); }
+        }
+
+        /// <summary>Long-press delay before the wheel opens, in milliseconds.</summary>
+        public static int GetPressDelayMs()
+        {
+            return Math.Max(MinPressDelayMs, Math.Min(MaxPressDelayMs, ReadInt(PressDelayValue, DefaultPressDelayMs)));
+        }
+
+        public static void SetPressDelayMs(int ms)
+        {
+            WriteValue(PressDelayValue, Math.Max(MinPressDelayMs, Math.Min(MaxPressDelayMs, ms)), RegistryValueKind.DWord);
+        }
+
+        /// <summary>Advanced space mode: hold both mouse buttons on a non-desktop page to open wheel space.</summary>
+        public static bool IsAdvancedSpaceEnabled() { return ReadBool(AdvancedSpaceValue, false); }
+
+        public static void SetAdvancedSpaceEnabled(bool enabled) { WriteValue(AdvancedSpaceValue, enabled ? 1 : 0, RegistryValueKind.DWord); }
+
+        /// <summary>Game mode temporarily disables advanced space mode.</summary>
+        public static bool IsGameModeOn() { return ReadBool(GameModeValue, false); }
+
+        public static void SetGameModeOn(bool enabled) { WriteValue(GameModeValue, enabled ? 1 : 0, RegistryValueKind.DWord); }
+
+        /// <summary>Opacity of the wheel veil backdrop, 0.15..1.0 (default 0.88).</summary>
+        public static float GetBackdropOpacity()
+        {
+            int value = ReadInt(BackdropOpacityValue, 88);
+            return Math.Max(15, Math.Min(100, value)) / 100f;
+        }
+
+        public static void SetBackdropOpacity(float opacity)
+        {
+            WriteValue(BackdropOpacityValue, (int)Math.Round(Math.Max(15f, Math.Min(100f, opacity * 100f))), RegistryValueKind.DWord);
+        }
+
+        /// <summary>Brightness multiplier applied to the backdrop effect, 0.2..1.5 (default 1.0).</summary>
+        public static float GetBackdropBrightness()
+        {
+            int value = ReadInt(BackdropBrightnessValue, 100);
+            return Math.Max(20, Math.Min(150, value)) / 100f;
+        }
+
+        public static void SetBackdropBrightness(float brightness)
+        {
+            WriteValue(BackdropBrightnessValue, (int)Math.Round(Math.Max(20f, Math.Min(150f, brightness * 100f))), RegistryValueKind.DWord);
+        }
+
+        public static int GetBackdropFadeInMs() { return Math.Max(0, Math.Min(2000, ReadInt(BackdropFadeInValue, DefaultBackdropFadeInMs))); }
+
+        public static void SetBackdropFadeInMs(int ms) { WriteValue(BackdropFadeInValue, Math.Max(0, Math.Min(2000, ms)), RegistryValueKind.DWord); }
+
+        public static int GetBackdropFadeOutMs() { return Math.Max(0, Math.Min(2000, ReadInt(BackdropFadeOutValue, DefaultBackdropFadeOutMs))); }
+
+        public static void SetBackdropFadeOutMs(int ms) { WriteValue(BackdropFadeOutValue, Math.Max(0, Math.Min(2000, ms)), RegistryValueKind.DWord); }
 
         public static bool IsAutoStart()
         {

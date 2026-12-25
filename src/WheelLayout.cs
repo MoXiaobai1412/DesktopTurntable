@@ -478,6 +478,12 @@ namespace DesktopTurntable
         /// </summary>
         public static WheelLayout BuildSpace(Rectangle bounds, float dpiScale, float centerX, float centerY, int pinCount, int windowCount, int pageIndex)
         {
+            return BuildSpace(bounds, dpiScale, centerX, centerY, pinCount, windowCount, pageIndex, 0);
+        }
+
+        /// <summary>Builds a wheel-space page. Resident plugins always occupy the first outer-ring slots and never page.</summary>
+        public static WheelLayout BuildSpace(Rectangle bounds, float dpiScale, float centerX, float centerY, int pinCount, int windowCount, int pageIndex, int residentCount)
+        {
             WheelLayout layout = new WheelLayout();
             layout.IsSpace = true;
             layout.Bounds = bounds;
@@ -489,7 +495,9 @@ namespace DesktopTurntable
             if (windowCount < 0) windowCount = 0;
             // SpaceWindowCap is the number of slots on the window ring; windows beyond it page.
             if (windowCount > 48) windowCount = 48;
-            layout.TotalCount = pinCount + windowCount;
+            if (residentCount < 0) residentCount = 0;
+            if (residentCount > SpaceWindowCap) residentCount = SpaceWindowCap;
+            layout.TotalCount = pinCount + residentCount + windowCount;
             layout.PageIndex = 0;
             layout.PageCount = 1;
             if (bounds.Width <= 0 || bounds.Height <= 0)
@@ -564,7 +572,7 @@ namespace DesktopTurntable
             // Ring 1 candidate slots (open windows): 18 evenly spaced slots, filtered for visibility;
             // only these visible slots take part in paging.
             List<Slot> windowSlots = new List<Slot>();
-            if (windowCount > 0)
+            if (windowCount > 0 || residentCount > 0)
             {
                 for (int i = 0; i < SpaceWindowCap; i++)
                 {
@@ -580,7 +588,8 @@ namespace DesktopTurntable
                     windowSlots.Add(slot);
                 }
             }
-            int perPage = windowSlots.Count;
+            int residentShown = Math.Min(residentCount, windowSlots.Count);
+            int perPage = windowSlots.Count - residentShown;
             int pageCount = 1;
             if (windowCount > 0)
             {
@@ -592,8 +601,9 @@ namespace DesktopTurntable
             if (pageIndex >= pageCount) pageIndex = pageCount - 1;
             layout.PageIndex = pageIndex;
             layout.PageCount = pageCount;
-            layout.RingCount = windowCount > 0 ? 2 : (pinCount > 0 ? 1 : 0);
-            if (pinCount + windowCount == 0)
+            bool hasOuterRing = residentCount > 0 || windowCount > 0;
+            layout.RingCount = hasOuterRing ? 2 : (pinCount > 0 ? 1 : 0);
+            if (pinCount + residentCount + windowCount == 0)
             {
                 layout.RingCount = 0;
                 layout.HubRadius = 0f;
@@ -613,25 +623,36 @@ namespace DesktopTurntable
                 layout.Items.Add(pi);
                 idx++;
             }
+            for (int i = 0; i < residentShown; i++)
+            {
+                Slot slot = windowSlots[i];
+                PlacedItem pi = new PlacedItem();
+                pi.X = slot.X;
+                pi.Y = slot.Y;
+                pi.Ring = 1;
+                pi.RingIndex = slot.SlotIndex;
+                pi.ItemIndex = pinCount + i;
+                layout.Items.Add(pi);
+            }
             if (windowCount > 0 && perPage > 0)
             {
                 int startIndex = pageIndex * perPage;
                 int count = windowCount - startIndex;
                 if (count > perPage) count = perPage;
-                for (int i = 0; i < count && i < windowSlots.Count; i++)
+                for (int i = 0; i < count && residentShown + i < windowSlots.Count; i++)
                 {
-                    Slot slot = windowSlots[i];
+                    Slot slot = windowSlots[residentShown + i];
                     PlacedItem pi = new PlacedItem();
                     pi.X = slot.X;
                     pi.Y = slot.Y;
                     pi.Ring = 1;
                     pi.RingIndex = slot.SlotIndex;
-                    pi.ItemIndex = pinCount + startIndex + i;
+                    pi.ItemIndex = pinCount + residentCount + startIndex + i;
                     layout.Items.Add(pi);
                 }
             }
 
-            float innerR = pinCount > 0 ? r0 : r1;
+            float innerR = (pinCount > 0 || residentCount > 0) ? r0 : r1;
             float tileR = TileRadius(iconPx);
             float hub = innerR - tileR - 14f * dpi;
             float minHub = 30f * dpi;

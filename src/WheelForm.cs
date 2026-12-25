@@ -28,10 +28,17 @@ namespace DesktopTurntable
         private const int WS_EX_TOOLWINDOW = 0x00000080;
         private const int WS_EX_LAYERED = 0x00080000;
         private const int WS_EX_TRANSPARENT = 0x00000020;
-        private const float TargetOpacity = 0.88f;
+        private const float DefaultTargetOpacity = 0.88f;
         private const int RevealDurationMs = 320;
-        private const int VeilFadeMs = 260;
-        private const int VeilFadeOutMs = 260;
+        private float _targetOpacity = DefaultTargetOpacity;
+        private int _veilFadeMs = 260;
+        private int _veilFadeOutMs = 260;
+        private float _backdropBrightness = 1f;
+        private float _effectOriginX;
+        private float _effectOriginY;
+        private float _backdropOriginX;
+        private float _backdropOriginY;
+        private Bitmap _backdropScratch;
         private const float RingDelayStep = 0.10f;
         private const float RevealStartScale = 0.40f;
 
@@ -84,6 +91,7 @@ namespace DesktopTurntable
         private bool _spaceMode;
         private int _spacePinCount;
         private int _spaceWindowCount;
+        private int _spaceResidentCount;
 
         public WheelForm()
         {
@@ -93,7 +101,7 @@ namespace DesktopTurntable
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
             TopMost = true;
-            Opacity = TargetOpacity;
+            Opacity = _targetOpacity;
             Text = "DesktopTurntable Overlay";
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.Opaque, true);
             UpdateStyles();
@@ -159,6 +167,29 @@ namespace DesktopTurntable
             if (_effect == fx && string.Equals(_effectId, id, StringComparison.OrdinalIgnoreCase)) return;
             _effect = fx;
             _effectId = id;
+            if (fx != null) fx.SetOrigin(_effectOriginX, _effectOriginY);
+            DisposeBackdropStatic();
+            if (Visible) Invalidate();
+        }
+
+        /// <summary>Reloads veil opacity, brightness and fade timing from the control-panel settings.</summary>
+        public void ReloadBackdropSettings()
+        {
+            _targetOpacity = AppSettings.GetBackdropOpacity();
+            _veilFadeMs = AppSettings.GetBackdropFadeInMs();
+            _veilFadeOutMs = AppSettings.GetBackdropFadeOutMs();
+            _backdropBrightness = AppSettings.GetBackdropBrightness();
+            DisposeBackdropStatic();
+            if (_effect != null) _effect.SetOrigin(_effectOriginX, _effectOriginY);
+        }
+
+        /// <summary>Centres position-aware effects (solar system, ripples) on the long-press point in monitor coordinates.</summary>
+        public void SetEffectOrigin(float x, float y)
+        {
+            if (Math.Abs(_effectOriginX - x) < 0.01f && Math.Abs(_effectOriginY - y) < 0.01f) return;
+            _effectOriginX = x;
+            _effectOriginY = y;
+            if (_effect != null) _effect.SetOrigin(x, y);
             DisposeBackdropStatic();
             if (Visible) Invalidate();
         }
@@ -181,6 +212,11 @@ namespace DesktopTurntable
             {
                 try { _backdropStatic.Dispose(); } catch { }
                 _backdropStatic = null;
+            }
+            if (_backdropScratch != null)
+            {
+                try { _backdropScratch.Dispose(); } catch { }
+                _backdropScratch = null;
             }
             _backdropOwner = null;
             _backdropWidth = 0;
@@ -206,6 +242,10 @@ namespace DesktopTurntable
             _spaceMode = false;
             _spacePinCount = 0;
             _spaceWindowCount = 0;
+            _spaceResidentCount = 0;
+            _effectOriginX = centerX;
+            _effectOriginY = centerY;
+            ReloadBackdropSettings();
             _fadeOut = false;
             _fadeOutFrom = 0f;
             _fadeOutStartTick = 0;
@@ -234,6 +274,10 @@ namespace DesktopTurntable
             _spaceMode = true;
             _spacePinCount = 0;
             _spaceWindowCount = 0;
+            _spaceResidentCount = 0;
+            _effectOriginX = centerX;
+            _effectOriginY = centerY;
+            ReloadBackdropSettings();
             _animating = false;
             _animT = 1f;
             _fadeOut = false;
@@ -250,14 +294,21 @@ namespace DesktopTurntable
         /// <summary>Sets the loaded content of the wheel space (pins + open windows).</summary>
         public void SetSpacePage(LoadedPage page, int pinCount, int windowCount, int pageIndex, bool animate)
         {
+            SetSpacePage(page, pinCount, windowCount, 0, pageIndex, animate);
+        }
+
+        /// <summary>Sets the loaded content of the wheel space including resident plugin slots.</summary>
+        public void SetSpacePage(LoadedPage page, int pinCount, int windowCount, int residentCount, int pageIndex, bool animate)
+        {
             _catalog = null;
             _page = page;
             _spaceMode = true;
             _spacePinCount = pinCount;
             _spaceWindowCount = windowCount;
+            _spaceResidentCount = residentCount;
             _pageIndex = 0;
             _hoverIndex = -1; ResetHoverFields();
-            ApplySpaceLayout(page, pinCount, windowCount, pageIndex);
+            ApplySpaceLayout(page, pinCount, windowCount, residentCount, pageIndex);
             _animStartTick = Environment.TickCount;
             _animating = animate && _state == OverlayState.Ready && _layout != null && _layout.Items.Count > 0;
             _animT = _animating ? 0f : 1f;
@@ -269,22 +320,27 @@ namespace DesktopTurntable
         {
             if (!_spaceMode || _page == null) return;
             _hoverIndex = -1; ResetHoverFields();
-            ApplySpaceLayout(_page, _spacePinCount, _spaceWindowCount, pageIndex);
+            ApplySpaceLayout(_page, _spacePinCount, _spaceWindowCount, _spaceResidentCount, pageIndex);
             _animating = false;
             _animT = 1f;
             Invalidate();
         }
 
-        private void ApplySpaceLayout(LoadedPage page, int pinCount, int windowCount, int pageIndex)
+        private void ApplySpaceLayout(LoadedPage page, int pinCount, int windowCount, int residentCount, int pageIndex)
         {
             Rectangle bounds = new Rectangle(0, 0, Math.Max(1, _monitorBounds.Width), Math.Max(1, _monitorBounds.Height));
-            _layout = WheelLayout.BuildSpace(bounds, _dpi, _centerX, _centerY, pinCount, windowCount, pageIndex);
+            _layout = WheelLayout.BuildSpace(bounds, _dpi, _centerX, _centerY, pinCount, windowCount, pageIndex, residentCount);
             _spacePageIndex = _layout.PageIndex;
-            _state = (pinCount + windowCount) == 0 ? OverlayState.Empty : OverlayState.Ready;
+            _state = (pinCount + windowCount + residentCount) == 0 ? OverlayState.Empty : OverlayState.Ready;
         }
 
         /// <summary>Restores the wheel space after a child folder level was popped.</summary>
         public void RestoreSpaceLevel(Rectangle monitorBounds, float dpiScale, float centerX, float centerY, LoadedPage page, int pinCount, int windowCount, int pageIndex)
+        {
+            RestoreSpaceLevel(monitorBounds, dpiScale, centerX, centerY, page, pinCount, windowCount, 0, pageIndex);
+        }
+
+        public void RestoreSpaceLevel(Rectangle monitorBounds, float dpiScale, float centerX, float centerY, LoadedPage page, int pinCount, int windowCount, int residentCount, int pageIndex)
         {
             _monitorBounds = monitorBounds;
             _dpi = dpiScale <= 0f ? 1f : dpiScale;
@@ -299,11 +355,12 @@ namespace DesktopTurntable
             _spaceMode = true;
             _spacePinCount = pinCount;
             _spaceWindowCount = windowCount;
-            ApplySpaceLayout(page, pinCount, windowCount, pageIndex);
+            _spaceResidentCount = residentCount;
+            ApplySpaceLayout(page, pinCount, windowCount, residentCount, pageIndex);
             _animating = false;
             _animT = 1f;
             _veilStartTick = 0;
-            if (Opacity != TargetOpacity) Opacity = TargetOpacity;
+            if (Opacity != _targetOpacity) Opacity = _targetOpacity;
             ApplyMonitor(monitorBounds);
             Invalidate();
         }
@@ -332,7 +389,8 @@ namespace DesktopTurntable
             _spaceMode = false;
             _spacePinCount = 0;
             _spaceWindowCount = 0;
-            if (Opacity != TargetOpacity) Opacity = TargetOpacity;
+            _spaceResidentCount = 0;
+            if (Opacity != _targetOpacity) Opacity = _targetOpacity;
 
             ApplyMonitor(monitorBounds);
             Invalidate();
@@ -364,7 +422,8 @@ namespace DesktopTurntable
             _spaceMode = false;
             _spacePinCount = 0;
             _spaceWindowCount = 0;
-            if (Opacity != TargetOpacity) Opacity = TargetOpacity;
+            _spaceResidentCount = 0;
+            if (Opacity != _targetOpacity) Opacity = _targetOpacity;
 
             ApplyMonitor(monitorBounds);
             Invalidate();
@@ -418,6 +477,7 @@ namespace DesktopTurntable
             _spaceMode = false;
             _spacePinCount = 0;
             _spaceWindowCount = 0;
+            _spaceResidentCount = 0;
             _effectSeconds = 0.0;
             DisposeBackdropStatic();
         }
@@ -551,7 +611,7 @@ namespace DesktopTurntable
         {
             if (_fadeOut)
             {
-                float ft = (float)unchecked(nowTick - _fadeOutStartTick) / VeilFadeOutMs;
+                float ft = (float)unchecked(nowTick - _fadeOutStartTick) / Math.Max(1, _veilFadeOutMs);
                 if (ft < 0f) ft = 0f;
                 if (ft >= 1f)
                 {
@@ -565,16 +625,16 @@ namespace DesktopTurntable
             }
             if (_veilStartTick != 0)
             {
-                float vt = (float)unchecked(nowTick - _veilStartTick) / VeilFadeMs;
+                float vt = (float)unchecked(nowTick - _veilStartTick) / Math.Max(1, _veilFadeMs);
                 if (vt >= 1f)
                 {
-                    if (Opacity != TargetOpacity) Opacity = TargetOpacity;
+                    if (Opacity != _targetOpacity) Opacity = _targetOpacity;
                     _veilStartTick = 0;
                 }
                 else
                 {
                     if (vt < 0f) vt = 0f;
-                    float o = TargetOpacity * EaseOutCubic(vt);
+                    float o = _targetOpacity * EaseOutCubic(vt);
                     if (o < 0.01f) o = 0.01f;
                     Opacity = o;
                 }
@@ -866,7 +926,9 @@ namespace DesktopTurntable
                 g.Clear(BackColor);
                 return;
             }
-            if (_backdropStatic == null || _backdropOwner != fx || _backdropWidth != w || _backdropHeight != h || Math.Abs(_backdropDpi - _dpi) > 0.001f)
+            fx.SetOrigin(_effectOriginX, _effectOriginY);
+            if (_backdropStatic == null || _backdropOwner != fx || _backdropWidth != w || _backdropHeight != h ||
+                Math.Abs(_backdropDpi - _dpi) > 0.001f || _backdropOriginX != _effectOriginX || _backdropOriginY != _effectOriginY)
             {
                 DisposeBackdropStatic();
                 try
@@ -888,6 +950,8 @@ namespace DesktopTurntable
                     _backdropWidth = w;
                     _backdropHeight = h;
                     _backdropDpi = _dpi;
+                    _backdropOriginX = _effectOriginX;
+                    _backdropOriginY = _effectOriginY;
                 }
                 catch (Exception ex)
                 {
@@ -895,45 +959,89 @@ namespace DesktopTurntable
                     _backdropStatic = null;
                 }
             }
-            if (_backdropStatic != null)
+            bool naturalBrightness = Math.Abs(_backdropBrightness - 1f) < 0.005f;
+            ColorMatrix brightnessMatrix = new ColorMatrix();
+            brightnessMatrix.Matrix00 = _backdropBrightness;
+            brightnessMatrix.Matrix11 = _backdropBrightness;
+            brightnessMatrix.Matrix22 = _backdropBrightness;
+            brightnessMatrix.Matrix33 = 1f;
+            brightnessMatrix.Matrix44 = 1f;
+            ImageAttributes brightnessAttributes = null;
+            if (!naturalBrightness)
             {
-                bool blitted = false;
-                if (_backdropHBitmap != IntPtr.Zero)
+                brightnessAttributes = new ImageAttributes();
+                brightnessAttributes.SetColorMatrix(brightnessMatrix, ColorMatrixFlag.Default, ColorAdjustType.Bitmap);
+            }
+            try
+            {
+                if (_backdropStatic != null)
                 {
-                    try
+                    bool blitted = false;
+                    if (_backdropHBitmap != IntPtr.Zero && naturalBrightness)
                     {
-                        RectangleF vis = g.VisibleClipBounds;
-                        if (vis.Width >= w - 1f && vis.Height >= h - 1f)
+                        try
                         {
-                            IntPtr hdc = g.GetHdc();
-                            try
+                            RectangleF vis = g.VisibleClipBounds;
+                            if (vis.Width >= w - 1f && vis.Height >= h - 1f)
                             {
-                                IntPtr mem = Native.CreateCompatibleDC(hdc);
-                                IntPtr old = Native.SelectObject(mem, _backdropHBitmap);
-                                Native.BitBlt(hdc, 0, 0, w, h, mem, 0, 0, Native.SRCCOPY);
-                                Native.SelectObject(mem, old);
-                                Native.DeleteDC(mem);
-                                blitted = true;
+                                IntPtr hdc = g.GetHdc();
+                                try
+                                {
+                                    IntPtr mem = Native.CreateCompatibleDC(hdc);
+                                    IntPtr old = Native.SelectObject(mem, _backdropHBitmap);
+                                    Native.BitBlt(hdc, 0, 0, w, h, mem, 0, 0, Native.SRCCOPY);
+                                    Native.SelectObject(mem, old);
+                                    Native.DeleteDC(mem);
+                                    blitted = true;
+                                }
+                                finally { g.ReleaseHdc(hdc); }
                             }
-                            finally { g.ReleaseHdc(hdc); }
                         }
+                        catch { blitted = false; }
                     }
-                    catch { blitted = false; }
+                    if (!blitted)
+                    {
+                        if (brightnessAttributes == null)
+                            g.DrawImage(_backdropStatic, new Rectangle(0, 0, w, h), 0, 0, _backdropStatic.Width, _backdropStatic.Height, GraphicsUnit.Pixel);
+                        else
+                            g.DrawImage(_backdropStatic, new Rectangle(0, 0, w, h), 0, 0, _backdropStatic.Width, _backdropStatic.Height, GraphicsUnit.Pixel, brightnessAttributes);
+                    }
                 }
-                if (!blitted) g.DrawImage(_backdropStatic, new Rectangle(0, 0, w, h), 0, 0, _backdropStatic.Width, _backdropStatic.Height, GraphicsUnit.Pixel);
-            }
-            else g.Clear(BackColor);
-            if (fx.Animated && _effectSeconds > 0.0001)
-            {
-                GraphicsState saved = g.Save();
-                try
+                else g.Clear(BackColor);
+                if (fx.Animated && _effectSeconds > 0.0001)
                 {
-                    g.SmoothingMode = SmoothingMode.AntiAlias;
-                    fx.PaintFrame(g, new Rectangle(0, 0, w, h), _dpi, _effectSeconds);
+                    if (brightnessAttributes == null)
+                    {
+                        GraphicsState saved = g.Save();
+                        try
+                        {
+                            g.SmoothingMode = SmoothingMode.AntiAlias;
+                            fx.PaintFrame(g, new Rectangle(0, 0, w, h), _dpi, _effectSeconds);
+                        }
+                        finally { g.Restore(saved); }
+                    }
+                    else
+                    {
+                        if (_backdropScratch == null || _backdropScratch.Width != w || _backdropScratch.Height != h)
+                        {
+                            if (_backdropScratch != null) { try { _backdropScratch.Dispose(); } catch { } }
+                            _backdropScratch = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
+                            _backdropScratch.SetResolution(96f, 96f);
+                        }
+                        using (Graphics sg = Graphics.FromImage(_backdropScratch))
+                        {
+                            sg.Clear(Color.Transparent);
+                            sg.SmoothingMode = SmoothingMode.AntiAlias;
+                            sg.PixelOffsetMode = PixelOffsetMode.Half;
+                            sg.CompositingQuality = CompositingQuality.HighSpeed;
+                            fx.PaintFrame(sg, new Rectangle(0, 0, w, h), _dpi, _effectSeconds);
+                        }
+                        g.DrawImage(_backdropScratch, new Rectangle(0, 0, w, h), 0, 0, w, h, GraphicsUnit.Pixel, brightnessAttributes);
+                    }
                 }
-                catch (Exception ex) { AppLog.Error("Paint backdrop frame failed", ex); }
-                finally { g.Restore(saved); }
             }
+            catch (Exception ex) { AppLog.Error("Paint backdrop frame failed", ex); }
+            finally { if (brightnessAttributes != null) brightnessAttributes.Dispose(); }
         }
 
         private void EnsureLabelFonts()
@@ -1171,6 +1279,7 @@ namespace DesktopTurntable
                 if (_layout != null && _layout.PageCount > 1)
                     space.Append("第 ").Append(_layout.PageIndex + 1).Append("/").Append(_layout.PageCount).Append(" 页  ·  ");
                 space.Append("常用 ").Append(_spacePinCount).Append(" 个");
+                if (_spaceResidentCount > 0) space.Append("  ·  常驻 ").Append(_spaceResidentCount).Append(" 个");
                 space.Append("  ·  运行中 ").Append(_spaceWindowCount).Append(" 个");
                 return space.ToString();
             }
@@ -1249,7 +1358,7 @@ namespace DesktopTurntable
                     case OverlayState.Error: return "无法读取转盘空间，松开退出";
                     case OverlayState.Empty: return "转盘空间还没有内容  ·  在托盘「打开控制面板…」的「转盘空间」页添加";
                     case OverlayState.Ready:
-                        if (_spacePinCount + _spaceWindowCount == 0) return "转盘空间还没有内容  ·  在托盘「打开控制面板…」的「转盘空间」页添加";
+                        if (_spacePinCount + _spaceWindowCount + _spaceResidentCount == 0) return "转盘空间还没有内容  ·  在托盘「打开控制面板…」的「转盘空间」页添加";
                         if (_layout != null && _layout.PageCount > 1)
                             return "拖到文件夹可展开  ·  拖到应用或窗口松开启动/切换  ·  其他位置松开退出  ·  滚轮翻页";
                         return "拖到文件夹可展开  ·  拖到应用或窗口松开启动/切换  ·  其他位置松开退出";
@@ -1305,6 +1414,8 @@ namespace DesktopTurntable
                     else
                         line2 = "松开切换到该窗口  ·  左上角 × 退出应用  ·  拖到其他位置取消";
                 }
+                else if (hovered.SpaceKind == WheelItem.KindSpaceResident)
+                    line2 = "停留 0.5 秒展开快速设置  ·  拖到其他位置取消";
                 else
                     line2 = (_catalog != null && _catalog.PageCount > 1)
                         ? "松开启动  ·  拖到其他位置取消  ·  滚轮翻页"

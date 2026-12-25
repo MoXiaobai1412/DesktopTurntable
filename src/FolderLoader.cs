@@ -92,6 +92,8 @@ namespace DesktopTurntable
         public const int KindSpaceApp = 2;
         public const int KindSpaceWindow = 3;
         public const int KindSpaceUrl = 4;
+        /// <summary>Always-present wheel-space plugin (not a pinned item, not a window).</summary>
+        public const int KindSpaceResident = 5;
 
         public FolderEntry Entry;
         public Bitmap Icon;

@@ -24,6 +24,16 @@ namespace DesktopTurntable
         public abstract string Id { get; }
         public abstract string DisplayName { get; }
         public virtual bool Animated { get { return false; } }
+        /// <summary>Centre of the current long-press gesture; effects may centre on this point instead of the screen centre.</summary>
+        public float OriginX { get; private set; }
+        public float OriginY { get; private set; }
+        public bool HasOrigin { get; private set; }
+        public void SetOrigin(float x, float y)
+        {
+            OriginX = x;
+            OriginY = y;
+            HasOrigin = true;
+        }
         public abstract void PaintStatic(Graphics g, Rectangle bounds, float dpiScale);
         public virtual void PaintFrame(Graphics g, Rectangle bounds, float dpiScale, double seconds) { }
     }
@@ -726,13 +736,18 @@ namespace DesktopTurntable
             BackdropPaint.FillGradient(g, bounds, Color.FromArgb(255, 16, 24, 32), Color.FromArgb(255, 8, 11, 16));
             float w = bounds.Width, h = bounds.Height;
             float min = Math.Min(w, h);
-            BackdropPaint.DrawEllipseGlow(g, bounds, w * 0.5f, h * 0.5f, min * 0.30f, min * 0.24f, Color.FromArgb(24, 66, 150, 170));
+            float gx = HasOrigin ? OriginX : w * 0.5f;
+            float gy = HasOrigin ? OriginY : h * 0.5f;
+            BackdropPaint.DrawEllipseGlow(g, bounds, gx, gy, min * 0.30f, min * 0.24f, Color.FromArgb(24, 66, 150, 170));
         }
         public override void PaintFrame(Graphics g, Rectangle bounds, float dpiScale, double seconds)
         {
             float w = bounds.Width, h = bounds.Height;
-            float cx = w * 0.5f, cy = h * 0.5f;
-            float maxR = (float)Math.Sqrt(w * w + h * h) * 0.5f;
+            float cx = HasOrigin ? OriginX : w * 0.5f;
+            float cy = HasOrigin ? OriginY : h * 0.5f;
+            float farX = Math.Max(Math.Abs(cx), Math.Abs(w - cx));
+            float farY = Math.Max(Math.Abs(cy), Math.Abs(h - cy));
+            float maxR = (float)Math.Sqrt(farX * farX + farY * farY);
             float t = (float)seconds;
             int count = 5;
             using (Pen pen = new Pen(Color.White, Math.Max(1f, dpiScale)))

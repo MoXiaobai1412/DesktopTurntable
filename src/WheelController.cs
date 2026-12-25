@@ -55,6 +55,15 @@ namespace DesktopTurntable
         private int _hoverIndex = -1;
         private IntPtr _pressLv = IntPtr.Zero;
         private bool _hookLeftDown;
+        private bool _hookRightDown;
+        private int _pressDelayMs = LongPressMs;
+        // Advanced wheel-space mode: left+right held together on a non-desktop window.
+        private bool _advancedCandidate;
+        private bool _advancedArmed;
+        private bool _advancedRightOwned;
+        private int _advancedHoldTick;
+        private bool _advancedActive;
+        private const int VkRButton = 0x02;
         private Rectangle _monitorRect;
         private bool _swallowEsc;
         private bool _swallowPgUp;
@@ -81,6 +90,7 @@ namespace DesktopTurntable
         private bool _spaceMode;
         private int _spacePinCount;
         private int _spaceWindowCount;
+        private int _spaceResidentCount;
         private int _spacePageIndex;
         private string _openedFromPath;
         // Second-layer window expansion (built-in browser tabs or a plugin WheelExpansion).
@@ -120,6 +130,7 @@ namespace DesktopTurntable
             public bool IsSpace;
             public int SpacePinCount;
             public int SpaceWindowCount;
+            public int SpaceResidentCount;
             public int SpacePageIndex;
             public string OpenedFromPath;
             public bool ExpansionMode;
@@ -155,6 +166,9 @@ namespace DesktopTurntable
         internal bool TestSpaceMode { get { return _spaceMode; } }
         internal int TestSpacePinCount { get { return _spacePinCount; } }
         internal int TestSpaceWindowCount { get { return _spaceWindowCount; } }
+        internal bool TestAdvancedMode { get { return _advancedActive; } }
+        internal bool TestAdvancedCandidate { get { return _advancedCandidate; } }
+        internal bool TestNonDesktopPress;
         internal bool TestExpansionMode { get { return _expansionMode; } }
         internal WheelExpansionTarget TestExpansionTarget { get { return _expansionTarget; } }
         internal IntPtr TestClosedHwnd;
@@ -291,6 +305,25 @@ namespace DesktopTurntable
                     form.BeginInvoke(new Action(delegate
                     {
                         try { if (_form != null) _form.SetBackdropEffect(_backdropEffectId); }
+                        catch { }
+                    }));
+                }
+            }
+            catch { }
+        }
+
+        /// <summary>Re-reads veil opacity, brightness and fade timings after the user moves a slider.</summary>
+        public void ReloadBackdropSettings()
+        {
+            WheelForm form = _form;
+            if (form == null) return;
+            try
+            {
+                if (form.IsHandleCreated && !form.IsDisposed)
+                {
+                    form.BeginInvoke(new Action(delegate
+                    {
+                        try { if (_form != null) _form.ReloadBackdropSettings(); }
                         catch { }
                     }));
                 }
@@ -509,10 +542,20 @@ namespace DesktopTurntable
                 int dy = cur.Y - _downY;
                 if (dx * dx + dy * dy > threshold * threshold) { CancelPress(); return; }
 
-                if (unchecked(now - _downTick) >= LongPressMs)
+                if (_advancedCandidate)
+                {
+                    // Advanced mode waits until both buttons have been held for the sensitivity delay.
+                    if (!_advancedArmed || !_hookRightDown) return;
+                    if (unchecked(now - _advancedHoldTick) < _pressDelayMs) return;
+                    if (!_enabled) { CancelPress(); return; }
+                    if (!AppSettings.IsAdvancedSpaceEnabled() || AppSettings.IsGameModeOn()) { CancelPress(); return; }
+                    TryEnterWheel(cur, true);
+                    return;
+                }
+                if (unchecked(now - _downTick) >= _pressDelayMs)
                 {
                     if (!_enabled) { CancelPress(); return; }
-                    TryEnterWheel(cur);
+                    TryEnterWheel(cur, false);
                 }
             }
             catch (Exception ex)
@@ -539,6 +582,8 @@ namespace DesktopTurntable
 
                     if (msg == Native.WM_LBUTTONDOWN || msg == Native.WM_LBUTTONDBLCLK) _hookLeftDown = true;
                     else if (msg == Native.WM_LBUTTONUP) _hookLeftDown = false;
+                    if (msg == Native.WM_RBUTTONDOWN) _hookRightDown = true;
+                    else if (msg == Native.WM_RBUTTONUP) _hookRightDown = false;
 
                     if (_active)
                     {
@@ -547,9 +592,32 @@ namespace DesktopTurntable
                         // the pointer, and blocking the up leaves Windows thinking the button is
                         // still held (which breaks later long presses). Input is redirected to
                         // the overlay window by SetCapture, so the desktop never sees these events.
-                        if (msg == Native.WM_MOUSEMOVE || msg == Native.WM_LBUTTONUP)
+                        if (msg == Native.WM_MOUSEMOVE || msg == Native.WM_LBUTTONUP ||
+                            (msg == Native.WM_RBUTTONUP && _advancedActive && !_advancedRightOwned))
                             return Native.CallNextHookEx(IntPtr.Zero, nCode, wParam, lParam);
                         return new IntPtr(1);
+                    }
+
+                    if (_pressed && _advancedCandidate)
+                    {
+                        if (msg == Native.WM_RBUTTONDOWN || msg == Native.WM_RBUTTONDBLCLK)
+                        {
+                            if (!_advancedArmed || _advancedRightOwned)
+                            {
+                                _advancedArmed = true;
+                                _advancedRightOwned = true;
+                                _advancedHoldTick = Environment.TickCount;
+                            }
+                            return new IntPtr(1);
+                        }
+                        if (msg == Native.WM_RBUTTONUP)
+                        {
+                            // Right released before the wheel opened: cancel the gesture and keep
+                            // the app from seeing a dangling right-button release.
+                            if (!_advancedRightOwned) return Native.CallNextHookEx(IntPtr.Zero, nCode, wParam, lParam);
+                            CancelPress();
+                            return new IntPtr(1);
+                        }
                     }
 
                     if (msg == Native.WM_LBUTTONDOWN || msg == Native.WM_LBUTTONDBLCLK)
@@ -659,7 +727,7 @@ namespace DesktopTurntable
             }
             else if (msg == Native.WM_RBUTTONDOWN)
             {
-                EndWheel(null);
+                if (!_advancedActive) EndWheel(null);
             }
             else if (msg == Native.WM_MOUSEWHEEL)
             {
@@ -678,28 +746,46 @@ namespace DesktopTurntable
         private void OnGlobalMouseDown(int x, int y)
         {
             if (!_enabled || _active || _pressed) return;
-            IntPtr lv;
+            IntPtr lv = IntPtr.Zero;
+            bool onDesktop = true;
+#if TESTHOOKS
+            if (TestMode && TestNonDesktopPress) onDesktop = false;
+#endif
             if (TestMode)
             {
-                lv = new IntPtr(1);
+                if (onDesktop) lv = new IntPtr(1);
             }
             else
             {
                 lv = DesktopListView.Find();
-                if (lv == IntPtr.Zero) return;
-                if (!DesktopListView.IsPointOnDesktop(lv, new Native.POINT(x, y))) return;
+                if (lv == IntPtr.Zero || !DesktopListView.IsPointOnDesktop(lv, new Native.POINT(x, y))) onDesktop = false;
             }
+            bool advanced = onDesktop == false && AppSettings.IsAdvancedSpaceEnabled() && !AppSettings.IsGameModeOn();
+            if (!onDesktop && !advanced) return;
             _pressed = true;
             _downX = x;
             _downY = y;
             _downTick = Environment.TickCount;
             _pressLv = lv;
+            _pressDelayMs = AppSettings.GetPressDelayMs();
+            _advancedCandidate = advanced;
+            _advancedArmed = advanced && _hookRightDown;
+            // If the right button was already down before our left press, the target window saw that
+            // initial button-down. Claim its matching button-up so releasing right cannot pop up a
+            // context menu over the advanced wheel space.
+            _advancedRightOwned = _advancedArmed;
+            _advancedHoldTick = _advancedArmed ? _downTick : 0;
+            _advancedActive = false;
             EnsureTimer();
         }
 
         private void CancelPress()
         {
             _pressed = false;
+            _advancedCandidate = false;
+            _advancedArmed = false;
+            _advancedRightOwned = false;
+            _advancedHoldTick = 0;
             // Keep the timer alive while the closing fade still needs animation ticks.
             if (!_active && (_form == null || !_form.IsFadingOut)) StopTimer();
         }
@@ -710,6 +796,11 @@ namespace DesktopTurntable
 
         private void TryEnterWheel(Native.POINT pt)
         {
+            TryEnterWheel(pt, false);
+        }
+
+        private void TryEnterWheel(Native.POINT pt, bool advancedSpace)
+        {
             if (!_enabled) { CancelPress(); return; }
             if (!IsLeftButtonDown()) { CancelPress(); return; }
 
@@ -718,6 +809,15 @@ namespace DesktopTurntable
             Native.POINT iconCenter = pt;
             bool found;
             bool blank = false;
+            if (advancedSpace)
+            {
+                // Advanced mode opens the wheel space above the active app, ignoring what is under the cursor.
+                folder = null;
+                sourcePath = null;
+                found = false;
+                blank = true;
+            }
+            else
 #if TESTHOOKS
             if (TestMode)
             {
@@ -747,13 +847,21 @@ namespace DesktopTurntable
                 return;
             }
             // Blank desktop long-press opens the wheel space; let users switch that gesture off.
-            if (blank && !AppSettings.IsSpaceEnabled())
+            if (blank && !advancedSpace && !AppSettings.IsSpaceEnabled())
             {
                 CancelPress();
                 return;
             }
 
+            bool ownedRightRelease = _advancedRightOwned;
             _pressed = false;
+            _advancedCandidate = false;
+            _advancedArmed = false;
+            // Keep ownership across the hand-off from "candidate" to "active": when the right
+            // button went down after our left press (or before it), the matching button-up
+            // must still be swallowed so the app below never opens a context menu.
+            _advancedRightOwned = advancedSpace && ownedRightRelease;
+            _advancedActive = advancedSpace;
             _active = true;
             _levels.Clear();
             ResetDwell();
@@ -767,6 +875,7 @@ namespace DesktopTurntable
             _spaceMode = blank;
             _spacePinCount = 0;
             _spaceWindowCount = 0;
+            _spaceResidentCount = 0;
             _openedFromPath = null;
             _expansionMode = false;
             _expansionTarget = null;
@@ -809,6 +918,7 @@ namespace DesktopTurntable
                     if (_pressLv != IntPtr.Zero && Native.IsWindow(_pressLv))
                         Native.PostMessage(_pressLv, Native.WM_CANCELMODE, IntPtr.Zero, IntPtr.Zero);
                     _form.ShowSpaceOverlay(_monitorRect, _dpi, _centerX, _centerY);
+                    if (!TestMode) _form.SetEffectOrigin(_downX - _monitorRect.Left, _downY - _monitorRect.Top);
                     try { Native.SetCapture(_form.Handle); } catch { }
                     AppLog.Debug("Enter wheel space");
                     BeginLoadSpace();
@@ -838,6 +948,7 @@ namespace DesktopTurntable
                     Native.PostMessage(_pressLv, Native.WM_CANCELMODE, IntPtr.Zero, IntPtr.Zero);
 
                 _form.ShowOverlay(_monitorRect, _dpi, _folderName, _centerX, _centerY);
+                if (!TestMode) _form.SetEffectOrigin(_downX - _monitorRect.Left, _downY - _monitorRect.Top);
                 // Redirect mouse input to the overlay while the wheel is open, so the desktop
                 // list view never sees moves/releases from this gesture.
                 try { Native.SetCapture(_form.Handle); } catch { }
@@ -930,11 +1041,12 @@ namespace DesktopTurntable
                 LoadedPage page = null;
                 int pins = 0;
                 int windows = 0;
+                int residents = 0;
                 string error = null;
                 try
                 {
                     if (request == Volatile.Read(ref _loadRequest))
-                        page = WheelSpaceBuilder.Build(geometry, out pins, out windows);
+                        page = WheelSpaceBuilder.Build(geometry, out pins, out windows, out residents);
                 }
                 catch (Exception ex)
                 {
@@ -959,11 +1071,12 @@ namespace DesktopTurntable
                     }
                     _spacePinCount = pins;
                     _spaceWindowCount = windows;
+                    _spaceResidentCount = residents;
                     _page = page;
                     _spacePageIndex = 0;
-                    _form.SetSpacePage(page, pins, windows, 0, true);
+                    _form.SetSpacePage(page, pins, windows, residents, 0, true);
                     if (old != null && old != page) old.Dispose();
-                    AppLog.Debug("Space loaded: pins=" + pins + ", windows=" + windows);
+                    AppLog.Debug("Space loaded: pins=" + pins + ", windows=" + windows + ", residents=" + residents);
                     UpdateHoverToCursor();
                 });
             });
@@ -994,6 +1107,7 @@ namespace DesktopTurntable
             parent.IsSpace = _spaceMode;
             parent.SpacePinCount = _spacePinCount;
             parent.SpaceWindowCount = _spaceWindowCount;
+            parent.SpaceResidentCount = _spaceResidentCount;
             parent.SpacePageIndex = _spacePageIndex;
             parent.OpenedFromPath = _openedFromPath;
             parent.ExpansionMode = _expansionMode;
@@ -1012,6 +1126,7 @@ namespace DesktopTurntable
             _spaceMode = false;
             _spacePinCount = 0;
             _spaceWindowCount = 0;
+            _spaceResidentCount = 0;
             _spacePageIndex = 0;
             _openedFromPath = null;
             _expansionMode = true;
@@ -1325,7 +1440,8 @@ namespace DesktopTurntable
                 // Hovering a window in the wheel space that has an expansion (built-in browser
                 // tabs or a plugin-provided WheelExpansion) opens it after 0.5s.
                 WheelItem hoveredItem = GetHoveredItem();
-                if (_spaceMode && hoveredItem != null && hoveredItem.SpaceKind == WheelItem.KindSpaceWindow
+                if (_spaceMode && hoveredItem != null &&
+                    (hoveredItem.SpaceKind == WheelItem.KindSpaceWindow || hoveredItem.SpaceKind == WheelItem.KindSpaceResident)
                     && hoveredItem.Expansion != null && hoveredItem.WindowHandle != _noExpansionHwnd)
                 {
                     if (_dwellKind != 3 || _dwellIndex != _hoverIndex || _dwellRequest != _loadRequest)
@@ -1443,6 +1559,7 @@ namespace DesktopTurntable
             parent.IsSpace = _spaceMode;
             parent.SpacePinCount = _spacePinCount;
             parent.SpaceWindowCount = _spaceWindowCount;
+            parent.SpaceResidentCount = _spaceResidentCount;
             parent.SpacePageIndex = _spacePageIndex;
             parent.OpenedFromPath = _openedFromPath;
             parent.ExpansionMode = _expansionMode;
@@ -1464,6 +1581,7 @@ namespace DesktopTurntable
             _spaceMode = false;
             _spacePinCount = 0;
             _spaceWindowCount = 0;
+            _spaceResidentCount = 0;
             _spacePageIndex = 0;
             _expansionMode = false;
             _expansionTarget = null;
@@ -1514,6 +1632,7 @@ namespace DesktopTurntable
             parent.IsSpace = _spaceMode;
             parent.SpacePinCount = _spacePinCount;
             parent.SpaceWindowCount = _spaceWindowCount;
+            parent.SpaceResidentCount = _spaceResidentCount;
             parent.SpacePageIndex = _spacePageIndex;
             parent.OpenedFromPath = _openedFromPath;
             parent.ExpansionMode = _expansionMode;
@@ -1532,6 +1651,7 @@ namespace DesktopTurntable
             _spaceMode = false;
             _spacePinCount = 0;
             _spaceWindowCount = 0;
+            _spaceResidentCount = 0;
             _spacePageIndex = 0;
             _openedFromPath = null;
             _monitorRect = rect;
@@ -1574,6 +1694,7 @@ namespace DesktopTurntable
             _spaceMode = level.IsSpace;
             _spacePinCount = level.SpacePinCount;
             _spaceWindowCount = level.SpaceWindowCount;
+            _spaceResidentCount = level.SpaceResidentCount;
             _spacePageIndex = level.SpacePageIndex;
             _openedFromPath = level.OpenedFromPath;
             _expansionMode = level.ExpansionMode;
@@ -1583,7 +1704,7 @@ namespace DesktopTurntable
             if (_spaceMode)
             {
                 if (string.IsNullOrEmpty(_folderName)) _folderName = "转盘空间";
-                _form.RestoreSpaceLevel(_monitorRect, _dpi, _centerX, _centerY, _page, _spacePinCount, _spaceWindowCount, _spacePageIndex);
+                _form.RestoreSpaceLevel(_monitorRect, _dpi, _centerX, _centerY, _page, _spacePinCount, _spaceWindowCount, _spaceResidentCount, _spacePageIndex);
             }
             else
             {
@@ -1709,6 +1830,11 @@ namespace DesktopTurntable
             bool wasActive = _active;
             _active = false;
             _pressed = false;
+            _advancedCandidate = false;
+            _advancedArmed = false;
+            _advancedRightOwned = false;
+            _advancedActive = false;
+            _advancedHoldTick = 0;
             _dragArmed = false;
             _hoverIndex = -1;
             _repeatPgUp = false;
@@ -1731,6 +1857,7 @@ namespace DesktopTurntable
                 _spaceMode = false;
                 _spacePinCount = 0;
                 _spaceWindowCount = 0;
+                _spaceResidentCount = 0;
                 _spacePageIndex = 0;
                 _openedFromPath = null;
                 _expansionMode = false;

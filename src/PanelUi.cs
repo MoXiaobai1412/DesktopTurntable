@@ -589,6 +589,440 @@ namespace DesktopTurntable
         protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
     }
 
+    /// <summary>A rounded settings card with an icon, a large current value and a draggable horizontal slider.</summary>
+    internal sealed class SliderCard : Control
+    {
+        public readonly string Title;
+        public string Subtitle;
+        public GlyphKind Glyph;
+        public Color IconForeground;
+        public Color IconBackground;
+        public readonly int MinValue;
+        public readonly int MaxValue;
+        public readonly int Step;
+        public Func<int, string> Formatter;
+        public event EventHandler ValueChanged;
+
+        private int _value;
+        private bool _hover;
+        private bool _dragging;
+
+        public SliderCard(string title, string subtitle, GlyphKind glyph, Color foreground, Color background,
+            int min, int max, int step, int value, Func<int, string> formatter)
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+            BackColor = PanelTheme.Card;
+            Title = title ?? "";
+            Subtitle = subtitle ?? "";
+            Glyph = glyph;
+            IconForeground = foreground;
+            IconBackground = background;
+            MaxValue = Math.Max(min, max);
+            MinValue = min;
+            Step = Math.Max(1, step);
+            Formatter = formatter;
+            _value = Snap(value);
+            Cursor = Cursors.Hand;
+            TabStop = true;
+            AccessibleRole = AccessibleRole.Slider;
+            AccessibleName = Title;
+        }
+
+        public int Value
+        {
+            get { return _value; }
+            set { ChangeValue(value, false); }
+        }
+
+        private int Snap(int value)
+        {
+            if (value < MinValue) value = MinValue;
+            if (value > MaxValue) value = MaxValue;
+            if (Step > 1)
+            {
+                int steps = (int)Math.Round((value - MinValue) / (double)Step);
+                value = MinValue + steps * Step;
+                if (value < MinValue) value = MinValue;
+                if (value > MaxValue) value = MaxValue;
+            }
+            return value;
+        }
+
+        private void ChangeValue(int value, bool raise)
+        {
+            int next = Snap(value);
+            if (next == _value) return;
+            _value = next;
+            Invalidate();
+            if (raise && ValueChanged != null) ValueChanged(this, EventArgs.Empty);
+        }
+
+        private float TrackLeft { get { return 76f; } }
+        private float TrackRight(float logicalWidth) { return Math.Max(100f, logicalWidth - 26f); }
+        private float TrackY(float logicalHeight) { return logicalHeight - 25f; }
+
+        private void SetFromMouse(int px)
+        {
+            float s = PanelTheme.UiScale;
+            float lx = px / s;
+            float w = Width / s;
+            float left = TrackLeft, right = TrackRight(w);
+            float ratio = (lx - left) / Math.Max(1f, right - left);
+            if (ratio < 0f) ratio = 0f;
+            if (ratio > 1f) ratio = 1f;
+            ChangeValue((int)Math.Round(MinValue + ratio * (MaxValue - MinValue)), true);
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            e.Graphics.Clear(Parent != null ? Parent.BackColor : PanelTheme.PageBg);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            PanelTheme.SetQuality(g);
+            float s = PanelTheme.UiScale;
+            float w = Width / s, h = Height / s;
+            RectangleF card = new RectangleF(1f, 1f, w - 2f, h - 2f);
+            PanelTheme.FillRound(g, card, 16f, PanelTheme.Card);
+            PanelTheme.DrawRound(g, card, 16f, (_hover || Focused) ? Color.FromArgb(191, 219, 254) : PanelTheme.Border, 1f);
+            RectangleF tile = new RectangleF(18f, 16f, 44f, 44f);
+            PanelTheme.FillRound(g, tile, 12f, IconBackground);
+            UiGlyphs.Draw(g, Glyph, new RectangleF(tile.X + 11f, tile.Y + 11f, 22f, 22f), IconForeground);
+
+            float titleY = 15f;
+            float valueX = w - 154f;
+            PanelTheme.DrawText(g, Title, PanelTheme.GetFont(15.5f, FontStyle.Bold), PanelTheme.TextPrimary,
+                76f, titleY, Math.Max(80f, valueX - 84f), 24f, StringAlignment.Near, StringAlignment.Center, false, true);
+            string display = Formatter != null ? Formatter(_value) : _value.ToString();
+            PanelTheme.DrawText(g, display, PanelTheme.GetFont(16f, FontStyle.Bold), PanelTheme.Accent,
+                valueX, titleY - 1f, 132f, 26f, StringAlignment.Far, StringAlignment.Center);
+            PanelTheme.DrawText(g, Subtitle, PanelTheme.GetFont(12.5f), PanelTheme.TextSecondary,
+                76f, titleY + 24f, Math.Max(120f, w - 100f), 34f, StringAlignment.Near, StringAlignment.Near, true, true);
+
+            float ty = TrackY(h);
+            float left = TrackLeft, right = TrackRight(w);
+            PanelTheme.FillRound(g, new RectangleF(left, ty - 3f, right - left, 6f), 3f, Color.FromArgb(226, 232, 240));
+            float ratio = (MaxValue > MinValue) ? (_value - MinValue) / (float)(MaxValue - MinValue) : 0f;
+            float tx = left + (right - left) * ratio;
+            if (tx > left) PanelTheme.FillRound(g, new RectangleF(left, ty - 3f, tx - left, 6f), 3f, _hover || _dragging ? PanelTheme.AccentBright : PanelTheme.Accent);
+            float radius = _dragging ? 9.5f : 8.5f;
+            using (SolidBrush shadow = new SolidBrush(Color.FromArgb(28, 15, 23, 42)))
+                g.FillEllipse(shadow, tx - radius, ty - radius + 1.5f, radius * 2f, radius * 2f);
+            using (SolidBrush thumb = new SolidBrush(Color.White))
+                g.FillEllipse(thumb, tx - radius, ty - radius, radius * 2f, radius * 2f);
+            using (Pen edge = new Pen(PanelTheme.Accent, 2f))
+                g.DrawEllipse(edge, tx - radius, ty - radius, radius * 2f, radius * 2f);
+            using (SolidBrush dot = new SolidBrush(PanelTheme.Accent))
+                g.FillEllipse(dot, tx - 2.5f, ty - 2.5f, 5f, 5f);
+            if (Focused)
+            {
+                RectangleF focus = new RectangleF(3f, 3f, w - 6f, h - 6f);
+                PanelTheme.DrawRound(g, focus, Math.Max(1f, 13f), PanelTheme.Alpha(PanelTheme.Accent, 100), 1f);
+            }
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left && Enabled)
+            {
+                Focus();
+                float ly = e.Y / PanelTheme.UiScale;
+                if (ly >= Height / PanelTheme.UiScale - 46f)
+                {
+                    _dragging = true;
+                    Capture = true;
+                    SetFromMouse(e.X);
+                }
+            }
+            base.OnMouseDown(e);
+        }
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            if (_dragging) SetFromMouse(e.X);
+            base.OnMouseMove(e);
+        }
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left && _dragging)
+            {
+                _dragging = false;
+                Capture = false;
+                Invalidate();
+            }
+            base.OnMouseUp(e);
+        }
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            ChangeValue(_value + (e.Delta > 0 ? Step : -Step), true);
+            base.OnMouseWheel(e);
+        }
+        protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+        protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+        protected override bool IsInputKey(Keys keyData)
+        {
+            Keys key = keyData & Keys.KeyCode;
+            if (key == Keys.Left || key == Keys.Right || key == Keys.Home || key == Keys.End) return true;
+            return base.IsInputKey(keyData);
+        }
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Left || e.KeyCode == Keys.Down) { ChangeValue(_value - Step, true); e.Handled = true; return; }
+            if (e.KeyCode == Keys.Right || e.KeyCode == Keys.Up) { ChangeValue(_value + Step, true); e.Handled = true; return; }
+            if (e.KeyCode == Keys.Home) { ChangeValue(MinValue, true); e.Handled = true; return; }
+            if (e.KeyCode == Keys.End) { ChangeValue(MaxValue, true); e.Handled = true; return; }
+            base.OnKeyDown(e);
+        }
+    }
+
+    /// <summary>Compact labelled slider used in groups such as backdrop fine-tuning.</summary>
+    internal sealed class SliderRow : Control
+    {
+        public readonly string Label;
+        public readonly int MinValue;
+        public readonly int MaxValue;
+        public readonly int Step;
+        public Func<int, string> Formatter;
+        public event EventHandler ValueChanged;
+        private int _value;
+        private bool _hover;
+        private bool _dragging;
+
+        public SliderRow(string label, int min, int max, int step, int value, Func<int, string> formatter)
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+            BackColor = PanelTheme.Card;
+            Label = label ?? "";
+            MinValue = min;
+            MaxValue = Math.Max(min, max);
+            Step = Math.Max(1, step);
+            Formatter = formatter;
+            _value = Snap(value);
+            Cursor = Cursors.Hand;
+            TabStop = true;
+            AccessibleRole = AccessibleRole.Slider;
+            AccessibleName = Label;
+        }
+
+        public int Value
+        {
+            get { return _value; }
+            set { ChangeValue(value, false); }
+        }
+
+        private int Snap(int value)
+        {
+            if (value < MinValue) value = MinValue;
+            if (value > MaxValue) value = MaxValue;
+            if (Step > 1)
+            {
+                int steps = (int)Math.Round((value - MinValue) / (double)Step);
+                value = MinValue + steps * Step;
+                if (value < MinValue) value = MinValue;
+                if (value > MaxValue) value = MaxValue;
+            }
+            return value;
+        }
+
+        private void ChangeValue(int value, bool raise)
+        {
+            int next = Snap(value);
+            if (next == _value) return;
+            _value = next;
+            Invalidate();
+            if (raise && ValueChanged != null) ValueChanged(this, EventArgs.Empty);
+        }
+
+        private float TrackLeft { get { return 8f; } }
+        private float TrackRight(float logicalWidth) { return Math.Max(24f, logicalWidth - 8f); }
+        private float TrackY(float logicalHeight) { return logicalHeight - 16f; }
+
+        private void SetFromMouse(int px)
+        {
+            float s = PanelTheme.UiScale;
+            float lx = px / s;
+            float w = Width / s;
+            float left = TrackLeft, right = TrackRight(w);
+            float ratio = (lx - left) / Math.Max(1f, right - left);
+            if (ratio < 0f) ratio = 0f;
+            if (ratio > 1f) ratio = 1f;
+            ChangeValue((int)Math.Round(MinValue + ratio * (MaxValue - MinValue)), true);
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            // Slider rows paint their own white card surface; using Parent.BackColor here would
+            // punch pale PageBg rectangles into the rounded tuning card behind them.
+            e.Graphics.Clear(BackColor);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            PanelTheme.SetQuality(g);
+            float s = PanelTheme.UiScale;
+            float w = Width / s, h = Height / s;
+            PanelTheme.DrawText(g, Label, PanelTheme.GetFont(13f, FontStyle.Bold), Focused ? PanelTheme.Accent : Color.FromArgb(51, 65, 85),
+                0f, 0f, Math.Max(60f, w - 110f), 22f, StringAlignment.Near, StringAlignment.Center);
+            string display = Formatter != null ? Formatter(_value) : _value.ToString();
+            PanelTheme.DrawText(g, display, PanelTheme.GetFont(13f, FontStyle.Bold), PanelTheme.Accent,
+                w - 104f, 0f, 104f, 22f, StringAlignment.Far, StringAlignment.Center);
+            float ty = TrackY(h);
+            float left = TrackLeft, right = TrackRight(w);
+            PanelTheme.FillRound(g, new RectangleF(left, ty - 2.5f, right - left, 5f), 2.5f, Color.FromArgb(226, 232, 240));
+            float ratio = (MaxValue > MinValue) ? (_value - MinValue) / (float)(MaxValue - MinValue) : 0f;
+            float tx = left + (right - left) * ratio;
+            if (tx > left) PanelTheme.FillRound(g, new RectangleF(left, ty - 2.5f, tx - left, 5f), 2.5f, _hover || _dragging ? PanelTheme.AccentBright : PanelTheme.Accent);
+            float r = _dragging ? 7.5f : 6.5f;
+            using (SolidBrush shadow = new SolidBrush(Color.FromArgb(24, 15, 23, 42)))
+                g.FillEllipse(shadow, tx - r, ty - r + 1.2f, r * 2f, r * 2f);
+            using (SolidBrush thumb = new SolidBrush(Color.White))
+                g.FillEllipse(thumb, tx - r, ty - r, r * 2f, r * 2f);
+            using (Pen edge = new Pen(PanelTheme.Accent, 1.8f))
+                g.DrawEllipse(edge, tx - r, ty - r, r * 2f, r * 2f);
+            if (Focused) PanelTheme.DrawRound(g, new RectangleF(0.5f, 0.5f, w - 1f, h - 1f), 8f, PanelTheme.Alpha(PanelTheme.Accent, 90), 1f);
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left && Enabled)
+            {
+                Focus();
+                float ly = e.Y / PanelTheme.UiScale;
+                if (ly >= Height / PanelTheme.UiScale - 36f)
+                {
+                    _dragging = true;
+                    Capture = true;
+                    SetFromMouse(e.X);
+                }
+            }
+            base.OnMouseDown(e);
+        }
+        protected override void OnMouseMove(MouseEventArgs e) { if (_dragging) SetFromMouse(e.X); base.OnMouseMove(e); }
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left && _dragging) { _dragging = false; Capture = false; Invalidate(); }
+            base.OnMouseUp(e);
+        }
+        protected override void OnMouseWheel(MouseEventArgs e) { ChangeValue(_value + (e.Delta > 0 ? Step : -Step), true); base.OnMouseWheel(e); }
+        protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+        protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+        protected override bool IsInputKey(Keys keyData)
+        {
+            Keys key = keyData & Keys.KeyCode;
+            if (key == Keys.Left || key == Keys.Right || key == Keys.Home || key == Keys.End) return true;
+            return base.IsInputKey(keyData);
+        }
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Left || e.KeyCode == Keys.Down) { ChangeValue(_value - Step, true); e.Handled = true; return; }
+            if (e.KeyCode == Keys.Right || e.KeyCode == Keys.Up) { ChangeValue(_value + Step, true); e.Handled = true; return; }
+            if (e.KeyCode == Keys.Home) { ChangeValue(MinValue, true); e.Handled = true; return; }
+            if (e.KeyCode == Keys.End) { ChangeValue(MaxValue, true); e.Handled = true; return; }
+            base.OnKeyDown(e);
+        }
+    }
+
+    /// <summary>Backdrop fine-tuning group: opacity, brightness and both fade timings.</summary>
+    internal sealed class BackdropSettingsCard : Control
+    {
+        public readonly SliderRow OpacitySlider;
+        public readonly SliderRow BrightnessSlider;
+        public readonly SliderRow FadeInSlider;
+        public readonly SliderRow FadeOutSlider;
+        /// <summary>Raised with (key, value) whenever the user moves one of the sliders.</summary>
+        public event Action<string, int> ValueChanged;
+
+        public BackdropSettingsCard()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.ResizeRedraw, true);
+            BackColor = PanelTheme.PageBg;
+            OpacitySlider = Make("透明度", "opacity", 15, 100, 1, delegate(int v) { return v + "%"; });
+            BrightnessSlider = Make("亮度", "brightness", 20, 150, 1, delegate(int v) { return v + "%"; });
+            FadeInSlider = Make("打开渐变", "fadein", 0, 2000, 20, FormatMs);
+            FadeOutSlider = Make("关闭渐变", "fadeout", 0, 2000, 20, FormatMs);
+            Controls.Add(OpacitySlider);
+            Controls.Add(BrightnessSlider);
+            Controls.Add(FadeInSlider);
+            Controls.Add(FadeOutSlider);
+            RefreshFromSettings();
+        }
+
+        private static string FormatMs(int value)
+        {
+            if (value <= 0) return "立即";
+            return (value / 1000.0).ToString("0.00", CultureInfo.InvariantCulture) + " 秒";
+        }
+
+        private SliderRow Make(string label, string key, int min, int max, int step, Func<int, string> formatter)
+        {
+            SliderRow row = new SliderRow(label, min, max, step, min, formatter);
+            row.ValueChanged += delegate
+            {
+                switch (key)
+                {
+                    case "opacity": AppSettings.SetBackdropOpacity(row.Value / 100f); break;
+                    case "brightness": AppSettings.SetBackdropBrightness(row.Value / 100f); break;
+                    case "fadein": AppSettings.SetBackdropFadeInMs(row.Value); break;
+                    case "fadeout": AppSettings.SetBackdropFadeOutMs(row.Value); break;
+                }
+                if (ValueChanged != null) ValueChanged(key, row.Value);
+            };
+            return row;
+        }
+
+        public void RefreshFromSettings()
+        {
+            OpacitySlider.Value = (int)Math.Round(AppSettings.GetBackdropOpacity() * 100f);
+            BrightnessSlider.Value = (int)Math.Round(AppSettings.GetBackdropBrightness() * 100f);
+            FadeInSlider.Value = AppSettings.GetBackdropFadeInMs();
+            FadeOutSlider.Value = AppSettings.GetBackdropFadeOutMs();
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            LayoutRows();
+        }
+
+        private void LayoutRows()
+        {
+            if (OpacitySlider == null) return;
+            int padX = PanelTheme.P(20), padTop = PanelTheme.P(11);
+            int gapX = PanelTheme.P(26), gapY = PanelTheme.P(2);
+            int colW = Math.Max(PanelTheme.P(120), (Width - padX * 2 - gapX) / 2);
+            int rowH = PanelTheme.P(52);
+            OpacitySlider.SetBounds(padX, padTop, colW, rowH);
+            BrightnessSlider.SetBounds(padX + colW + gapX, padTop, colW, rowH);
+            FadeInSlider.SetBounds(padX, padTop + rowH + gapY, colW, rowH);
+            FadeOutSlider.SetBounds(padX + colW + gapX, padTop + rowH + gapY, colW, rowH);
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            e.Graphics.Clear(Parent != null ? Parent.BackColor : PanelTheme.PageBg);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            PanelTheme.SetQuality(g);
+            float s = PanelTheme.UiScale;
+            float w = Width / s, h = Height / s;
+            RectangleF card = new RectangleF(1f, 1f, w - 2f, h - 2f);
+            PanelTheme.FillRound(g, card, 16f, PanelTheme.Card);
+            PanelTheme.DrawRound(g, card, 16f, PanelTheme.Border, 1f);
+        }
+    }
+
     internal sealed class NavItem : Control
     {
         public readonly string Key;

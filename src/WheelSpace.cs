@@ -6,6 +6,7 @@ using System.Drawing.Drawing2D;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 
 namespace DesktopTurntable
 {
@@ -403,6 +404,18 @@ namespace DesktopTurntable
 
         public static LoadedPage Build(WheelGeometry geometry, out int pinCount, out int windowCount)
         {
+            int residents;
+            return BuildCore(geometry, false, out pinCount, out windowCount, out residents);
+        }
+
+        /// <summary>Builds the wheel space including always-present resident plugins.</summary>
+        public static LoadedPage Build(WheelGeometry geometry, out int pinCount, out int windowCount, out int residentCount)
+        {
+            return BuildCore(geometry, true, out pinCount, out windowCount, out residentCount);
+        }
+
+        private static LoadedPage BuildCore(WheelGeometry geometry, bool includeResidents, out int pinCount, out int windowCount, out int residentCount)
+        {
             float dpi = geometry == null ? 1f : geometry.DpiScale;
             int iconPx = WheelLayout.SpaceIconPx(dpi);
             int sourceSize = Math.Max(16, (int)Math.Round(iconPx * WheelLayout.IconTileScale * WheelLayout.HoverIconScale));
@@ -466,9 +479,19 @@ namespace DesktopTurntable
                 catch (Exception ex) { AppLog.Error("Build space pin failed: " + path, ex); }
             }
             pinCount = items.Count;
+            residentCount = 0;
+            if (includeResidents)
+            {
+                WheelItem settingsItem = ResidentPlugins.CreateSettingsItem(dpi, iconPx, sourceSize);
+                if (settingsItem != null)
+                {
+                    items.Add(settingsItem);
+                    residentCount = 1;
+                }
+            }
 
             List<OpenWindowInfo> windows = EnumerateWindows();
-            for (int i = 0; i < windows.Count && items.Count < pinCount + MaxSpaceWindows; i++)
+            for (int i = 0; i < windows.Count && items.Count < pinCount + residentCount + MaxSpaceWindows; i++)
             {
                 OpenWindowInfo w = windows[i];
                 if (w == null || w.Hwnd == IntPtr.Zero) continue;
@@ -517,7 +540,7 @@ namespace DesktopTurntable
                 item.Expansion = WheelExpansionRegistry.Resolve(context);
                 items.Add(item);
             }
-            windowCount = items.Count - pinCount;
+            windowCount = items.Count - pinCount - residentCount;
             return IconExtractor.BuildPageFromItems(items, iconPx, 2, dpi);
         }
 
@@ -686,6 +709,269 @@ namespace DesktopTurntable
                 if (Native.IsWindow(hwnd)) Native.PostMessage(hwnd, Native.WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
             }
             catch (Exception ex) { AppLog.Error("Close window failed", ex); }
+        }
+    }
+
+    /// <summary>Snapshot of the machine's physical radio states.</summary>
+    internal sealed class RadioSnapshot
+    {
+        public bool Ok;
+        public bool HasWifi;
+        public bool WifiOn;
+        public bool HasBluetooth;
+        public bool BluetoothOn;
+    }
+
+    /// <summary>Queries and switches WLAN / Bluetooth radios via the WinRT Radio API (through Windows PowerShell).</summary>
+    internal static class SystemRadio
+    {
+        private static readonly object SyncRoot = new object();
+        private static RadioSnapshot _cache;
+        private static long _cacheTick;
+
+        private const string AwaitHelpers =
+            "Add-Type -AssemblyName System.Runtime.WindowsRuntime\n" +
+            "$asTaskGeneric=([System.WindowsRuntimeSystemExtensions].GetMethods()|Where-Object{$_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'})[0]\n" +
+            "function Await($WinRtTask,$ResultType){$asTask=$asTaskGeneric.MakeGenericMethod($ResultType);$netTask=$asTask.Invoke($null,@($WinRtTask));$netTask.Wait(-1)|Out-Null;$netTask.Result}\n" +
+            "$null=[Windows.Devices.Radios.Radio,Windows.System.Devices,ContentType=WindowsRuntime]\n" +
+            "$radios=Await ([Windows.Devices.Radios.Radio]::GetRadiosAsync()) ([System.Collections.Generic.IReadOnlyList[Windows.Devices.Radios.Radio]])\n";
+
+        private static string QueryScript
+        {
+            get
+            {
+                return "$ErrorActionPreference='Stop'\n" + AwaitHelpers +
+                    "foreach($r in $radios){Write-Output ('DTSTATE|'+$r.Kind+'|'+$r.State)}\n";
+            }
+        }
+
+        private static string SetScript(string kinds, bool on)
+        {
+            string target = on ? "On" : "Off";
+            return "$ErrorActionPreference='Stop'\n" + AwaitHelpers +
+                "$want=[Windows.Devices.Radios.RadioState]::" + target + "\n" +
+                "foreach($r in $radios){if('" + kinds + "' -match [regex]::Escape($r.Kind.ToString())){try{$null=Await ($r.SetRadioStateAsync($want)) ([Windows.Devices.Radios.RadioAccessStatus]);Write-Output ('DTSET|'+$r.Kind+'|ok')}catch{Write-Output ('DTSET|'+$r.Kind+'|'+$_.Exception.Message)}}}\n";
+        }
+
+        private static string Run(string script)
+        {
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo();
+                psi.FileName = "powershell.exe";
+                psi.Arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand " +
+                    Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
+                psi.UseShellExecute = false;
+                psi.CreateNoWindow = true;
+                psi.RedirectStandardOutput = true;
+                psi.RedirectStandardError = true;
+                psi.StandardOutputEncoding = Encoding.UTF8;
+                psi.StandardErrorEncoding = Encoding.UTF8;
+                using (Process p = Process.Start(psi))
+                {
+                    if (p == null) return "";
+                    string output = p.StandardOutput.ReadToEnd();
+                    string err = p.StandardError.ReadToEnd();
+                    if (!p.WaitForExit(8000))
+                    {
+                        try { p.Kill(); } catch { }
+                        return output;
+                    }
+                    if (!string.IsNullOrEmpty(err)) AppLog.Error("Radio helper error: " + err.Trim(), null);
+                    return output;
+                }
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("Radio helper failed", ex);
+                return "";
+            }
+        }
+
+        public static RadioSnapshot Get(bool refresh)
+        {
+            lock (SyncRoot)
+            {
+                long now = Environment.TickCount;
+                if (!refresh && _cache != null && unchecked(now - _cacheTick) >= 0 && unchecked(now - _cacheTick) < 1200) return _cache;
+                RadioSnapshot snap = new RadioSnapshot();
+                string output = Run(QueryScript);
+                string[] lines = (output ?? "").Split(new char[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    string[] parts = lines[i].Trim().Split('|');
+                    if (parts.Length < 3 || parts[0] != "DTSTATE") continue;
+                    snap.Ok = true;
+                    bool on = string.Equals(parts[2], "On", StringComparison.OrdinalIgnoreCase);
+                    if (string.Equals(parts[1], "WiFi", StringComparison.OrdinalIgnoreCase)) { snap.HasWifi = true; snap.WifiOn = on; }
+                    else if (string.Equals(parts[1], "Bluetooth", StringComparison.OrdinalIgnoreCase)) { snap.HasBluetooth = true; snap.BluetoothOn = on; }
+                }
+                _cache = snap;
+                _cacheTick = now;
+                return snap;
+            }
+        }
+
+        public static bool SetWifi(bool on)
+        {
+            Run(SetScript("WiFi", on));
+            bool ok = false;
+            for (int i = 0; i < 12; i++)
+            {
+                Thread.Sleep(150);
+                RadioSnapshot s = Get(true);
+                if (s.HasWifi && s.WifiOn == on) { ok = true; break; }
+            }
+            lock (SyncRoot) { _cache = null; }
+            return ok;
+        }
+
+        public static bool SetAllRadios(bool on)
+        {
+            Run(SetScript("WiFi|Bluetooth", on));
+            bool ok = false;
+            for (int i = 0; i < 12; i++)
+            {
+                Thread.Sleep(150);
+                RadioSnapshot s = Get(true);
+                bool wifiMatch = !s.HasWifi || s.WifiOn == on;
+                bool btMatch = !s.HasBluetooth || s.BluetoothOn == on;
+                if (s.Ok && wifiMatch && btMatch) { ok = true; break; }
+            }
+            lock (SyncRoot) { _cache = null; }
+            return ok;
+        }
+
+        public static RadioSnapshot Cached() { return Get(false); }
+    }
+
+    /// <summary>The first resident wheel-space plugin: quick Windows toggles in the second ring.</summary>
+    public sealed class SettingsExpansion : WheelExpansion
+    {
+        public override string Id { get { return "builtin-settings"; } }
+        public override string DisplayName { get { return "设置"; } }
+        public override bool Matches(WheelExpansionContext context) { return false; }
+
+        public override IList<WheelExpansionItem> Expand(WheelExpansionContext context)
+        {
+            RadioSnapshot radios = SystemRadio.Cached();
+            bool game = AppSettings.IsGameModeOn();
+            bool airplane = radios.Ok && !radios.WifiOn && (!radios.HasBluetooth || !radios.BluetoothOn);
+            List<WheelExpansionItem> list = new List<WheelExpansionItem>();
+            list.Add(Make("wifi", "WLAN " + (radios.WifiOn ? "开" : "关"), radios.WifiOn));
+            list.Add(Make("airplane", "飞行模式 " + (airplane ? "开" : "关"), airplane));
+            list.Add(Make("game", "游戏模式 " + (game ? "开" : "关"), game));
+            return list;
+        }
+
+        public override void Activate(WheelExpansionContext context, WheelExpansionItem item)
+        {
+            string key = item == null ? "" : item.Data as string;
+            try
+            {
+                if (key == "wifi")
+                {
+                    RadioSnapshot s = SystemRadio.Cached();
+                    if (!s.HasWifi) return;
+                    SystemRadio.SetWifi(!s.WifiOn);
+                }
+                else if (key == "airplane")
+                {
+                    RadioSnapshot s = SystemRadio.Cached();
+                    bool allOn = (s.HasWifi && s.WifiOn) || (s.HasBluetooth && s.BluetoothOn);
+                    SystemRadio.SetAllRadios(!allOn);
+                }
+                else if (key == "game")
+                {
+                    AppSettings.SetGameModeOn(!AppSettings.IsGameModeOn());
+                }
+            }
+            catch (Exception ex) { AppLog.Error("Settings expansion action failed: " + key, ex); }
+        }
+
+        private static WheelExpansionItem Make(string key, string title, bool on)
+        {
+            string accent = key == "wifi" ? (on ? "#2563EB" : "#8A94A6")
+                : key == "airplane" ? (on ? "#F59E0B" : "#8A94A6")
+                : (on ? "#7C3AED" : "#8A94A6");
+            string glyph;
+            if (key == "wifi")
+            {
+                glyph = "<circle cx='32' cy='45' r='4.5' fill='#fff'/>" +
+                    "<path d='M18 34 Q32 20 46 34' fill='none' stroke='#fff' stroke-width='5' stroke-linecap='round'/>" +
+                    "<path d='M12 27 Q32 8 52 27' fill='none' stroke='#fff' stroke-width='5' stroke-linecap='round'/>";
+            }
+            else if (key == "airplane")
+            {
+                glyph = "<path d='M32 12 L36 26 L53 34 L53 38 L36 34 L34 48 L42 53 L42 56 L32 53 L22 56 L22 53 L30 48 L28 34 L11 38 L11 34 L28 26 Z' fill='#fff'/>";
+            }
+            else
+            {
+                glyph = "<rect x='11' y='22' width='42' height='24' rx='11' fill='#fff'/>" +
+                    "<rect x='21' y='32.5' width='12' height='3.5' rx='1.7' fill='" + accent + "'/>" +
+                    "<rect x='25.2' y='28.3' width='3.6' height='12' rx='1.7' fill='" + accent + "'/>" +
+                    "<circle cx='40' cy='31' r='2.4' fill='" + accent + "'/><circle cx='44.5' cy='36.5' r='2.4' fill='" + accent + "'/>";
+            }
+            string svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect x='3' y='3' width='58' height='58' rx='16' fill='" + accent + "'/>" + glyph +
+                (on ? "" : "<path d='M14 14 L50 50' stroke='#fff' stroke-width='5' stroke-linecap='round'/>") + "</svg>";
+            WheelExpansionItem it = new WheelExpansionItem();
+            it.Title = title;
+            it.Data = key;
+            it.IconSvg = svg;
+            it.HoverActivate = false;
+            return it;
+        }
+    }
+
+    /// <summary>Factory for always-present wheel-space plugins.</summary>
+    public static class ResidentPlugins
+    {
+        /// <summary>Non-window sentinel so a resident plugin can expand and switch levels like a window entry.</summary>
+        public static readonly IntPtr ResidentWindowHandle = new IntPtr(-107);
+
+        public static WheelItem CreateSettingsItem(float dpi, int iconPx, int sourceSize)
+        {
+            try
+            {
+                SettingsExpansion expansion = new SettingsExpansion();
+                WheelExpansionContext ctx = new WheelExpansionContext();
+                ctx.ProcessName = "DesktopTurntable";
+                ctx.WindowTitle = "设置";
+                ctx.WindowHandle = ResidentWindowHandle;
+                ctx.DpiScale = dpi;
+                ctx.IconPx = iconPx;
+                WheelExpansionTarget target = new WheelExpansionTarget();
+                target.Expansion = expansion;
+                target.Context = ctx;
+
+                FolderEntry entry = new FolderEntry();
+                entry.Name = "设置";
+                entry.DisplayName = "设置";
+                entry.FullPath = "resident://settings";
+                entry.IsDirectory = false;
+                string svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect x='3' y='3' width='58' height='58' rx='16' fill='#0EA5E9'/>" +
+                    "<path d='M17 22 H47 M17 32 H47 M17 42 H47' stroke='#fff' stroke-width='4' stroke-linecap='round' fill='none'/>" +
+                    "<circle cx='26' cy='22' r='5' fill='#0EA5E9' stroke='#fff' stroke-width='3.5'/>" +
+                    "<circle cx='40' cy='32' r='5' fill='#0EA5E9' stroke='#fff' stroke-width='3.5'/>" +
+                    "<circle cx='29' cy='42' r='5' fill='#0EA5E9' stroke='#fff' stroke-width='3.5'/></svg>";
+                string err;
+                Bitmap icon = SvgRenderer.Render(svg, sourceSize, out err);
+                if (icon == null)
+                {
+                    AppLog.Error("Resident settings icon failed: " + (err ?? ""), null);
+                    return null;
+                }
+                WheelItem item = new WheelItem(entry, icon);
+                item.SpaceKind = WheelItem.KindSpaceResident;
+                item.WindowHandle = ResidentWindowHandle;
+                item.Expansion = target;
+                return item;
+            }
+            catch (Exception ex)
+            {
+                AppLog.Error("Create resident settings item failed", ex);
+                return null;
+            }
         }
     }
 }

@@ -39,11 +39,11 @@
       "id": "example-orrery",
       "kind": "effect",
       "name": "太阳系仪",
-      "version": "1.1.0",
-      "description": "太阳系仪：脉动日冕的太阳、八大行星沿倾斜轨道公转、土星环、小行星带与地球的月亮，背景是闪烁的星空。",
+      "version": "1.2.0",
+      "description": "太阳系仪：脉动日冕的太阳、八大行星沿倾斜轨道公转、土星环、小行星带与地球的月亮，背景是闪烁的星空；以鼠标长按位置为中心展开。",
       "file": "OrreryEffect.dll",
       "path": "effects/OrreryEffect.dll",
-      "sha256": "aa5ea3732c6ec7c2dd14df99d632f6f7870d17b437526d7d05fef3f7f21a94b2",
+      "sha256": "eca324a596bf31f6af3ba1eedf773d68f378c2f13f6714dc15a4bde23e5ee564",
       "size": 11264
     },
     {

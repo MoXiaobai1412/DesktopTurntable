@@ -127,7 +127,9 @@ namespace DesktopTurntable
         {
             float w = bounds.Width, h = bounds.Height;
             float min = Math.Min(w, h);
-            float cx = w * 0.5f, cy = h * 0.5f;
+            // Centre the solar system on the long-press position (falls back to screen centre).
+            float cx = HasOrigin ? OriginX : w * 0.5f;
+            float cy = HasOrigin ? OriginY : h * 0.5f;
             float dpi = dpiScale <= 0f ? 1f : dpiScale;
 
             // Deep-space gradient: always opaque so the desktop never bleeds through.
@@ -193,7 +195,8 @@ namespace DesktopTurntable
         {
             float w = bounds.Width, h = bounds.Height;
             float min = Math.Min(w, h);
-            float cx = w * 0.5f, cy = h * 0.5f;
+            float cx = HasOrigin ? OriginX : w * 0.5f;
+            float cy = HasOrigin ? OriginY : h * 0.5f;
             float dpi = dpiScale <= 0f ? 1f : dpiScale;
             // Keep the phase well-conditioned even after the screen has been open for a long time.
             float t = (float)(seconds % 36000.0);

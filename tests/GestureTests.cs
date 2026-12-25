@@ -67,6 +67,8 @@ internal static class GestureTests
             Scenario_CenterFollowsFolderIcon_AndCornerCapacity();
             Scenario_MultiLevel_Dwell_Pop_And_Pages();
             Scenario_EmptyFolder_EntersAndCancels();
+            Scenario_AdvancedSpace_HoldsOnNonDesktop();
+            Scenario_GameMode_DisablesAdvancedSpace();
         }
         catch (Exception ex)
         {
@@ -802,5 +804,97 @@ internal static class GestureTests
         Check(WaitFor(IsIdle, 1500), "empty folder wheel closed");
         Check(_c.TestLaunchCount == launchedBefore, "no launch from empty folder");
         OnWheel(delegate { _c.TestFolderPath = _many; });
+    }
+
+    private static void Scenario_AdvancedSpace_HoldsOnNonDesktop()
+    {
+        Console.WriteLine("[Scenario] advanced space opens on non-desktop with both buttons held");
+        bool oldEnabled = AppSettings.IsEnabled();
+        bool oldAdvanced = AppSettings.IsAdvancedSpaceEnabled();
+        bool oldGame = AppSettings.IsGameModeOn();
+        bool oldSpace = AppSettings.IsSpaceEnabled();
+        int oldDelay = AppSettings.GetPressDelayMs();
+        int launchedBefore = _c.TestLaunchCount;
+        try
+        {
+            AppSettings.SetEnabled(true);
+            AppSettings.SetSpaceEnabled(true);
+            AppSettings.SetAdvancedSpaceEnabled(true);
+            AppSettings.SetGameModeOn(false);
+            AppSettings.SetPressDelayMs(320);
+            OnWheel(delegate
+            {
+                _c.TestNonDesktopPress = true;
+                _c.TestFolderPath = _many;
+            });
+            // Right down is delivered to the underlying app first (not swallowed); our hook remembers it.
+            OnWheel(delegate { return _c.TestMouse(Native.WM_RBUTTONDOWN, 300, 300, 0); });
+            Press(300, 300);
+            Check(OnWheel(delegate { return _c.TestAdvancedCandidate; }), "non-desktop press becomes an advanced-mode candidate");
+            Check(WaitFor(IsActive, 2500), "holding both buttons on a non-desktop page opens the wheel");
+            Check(OnWheel(delegate { return _c.TestAdvancedMode; }), "the opened wheel is in advanced mode");
+            Check(OnWheel(delegate { return _c.TestSpaceMode; }), "advanced mode opens the space ring, not a folder");
+            IntPtr rightUp = OnWheel(delegate { return _c.TestMouse(Native.WM_RBUTTONUP, 300, 300, 0); });
+            Check(rightUp == new IntPtr(1), "right button release is swallowed in advanced mode");
+            Thread.Sleep(220);
+            Check(IsActive(), "releasing the right button does not close the advanced wheel");
+            OnWheel(delegate
+            {
+                _c.TestSetButton(false);
+                _c.TestMouse(Native.WM_LBUTTONUP, 300, 300, 0);
+            });
+            Check(WaitFor(IsIdle, 2000), "releasing the left button closes the advanced wheel");
+            Check(_c.TestLaunchCount == launchedBefore, "advanced press without hovering an item launches nothing");
+        }
+        finally
+        {
+            try { OnWheel(delegate { _c.TestSetButton(false); _c.TestNonDesktopPress = false; _c.TestMouse(Native.WM_RBUTTONUP, 300, 300, 0); _c.TestMouse(Native.WM_LBUTTONUP, 300, 300, 0); }); } catch { }
+            Thread.Sleep(80);
+            try { ForceCancel(); } catch { }
+            AppSettings.SetPressDelayMs(oldDelay);
+            AppSettings.SetAdvancedSpaceEnabled(oldAdvanced);
+            AppSettings.SetGameModeOn(oldGame);
+            AppSettings.SetSpaceEnabled(oldSpace);
+            AppSettings.SetEnabled(oldEnabled);
+        }
+    }
+
+    private static void Scenario_GameMode_DisablesAdvancedSpace()
+    {
+        Console.WriteLine("[Scenario] game mode suppresses advanced space on non-desktop pages");
+        bool oldEnabled = AppSettings.IsEnabled();
+        bool oldAdvanced = AppSettings.IsAdvancedSpaceEnabled();
+        bool oldGame = AppSettings.IsGameModeOn();
+        bool oldSpace = AppSettings.IsSpaceEnabled();
+        int oldDelay = AppSettings.GetPressDelayMs();
+        try
+        {
+            AppSettings.SetEnabled(true);
+            AppSettings.SetSpaceEnabled(true);
+            AppSettings.SetAdvancedSpaceEnabled(true);
+            AppSettings.SetGameModeOn(true);
+            AppSettings.SetPressDelayMs(300);
+            OnWheel(delegate { _c.TestNonDesktopPress = true; });
+            Press(320, 320);
+            Check(!OnWheel(delegate { return _c.TestAdvancedCandidate; }), "game mode blocks the non-desktop candidate");
+            Thread.Sleep(520);
+            Check(!IsActive(), "game mode keeps advanced space closed after the delay");
+            OnWheel(delegate
+            {
+                _c.TestSetButton(false);
+                _c.TestMouse(Native.WM_LBUTTONUP, 320, 320, 0);
+            });
+            Thread.Sleep(80);
+            Check(WaitFor(IsIdle, 800), "game mode leaves the controller idle");
+        }
+        finally
+        {
+            try { OnWheel(delegate { _c.TestSetButton(false); _c.TestNonDesktopPress = false; _c.TestMouse(Native.WM_LBUTTONUP, 320, 320, 0); }); } catch { }
+            AppSettings.SetPressDelayMs(oldDelay);
+            AppSettings.SetAdvancedSpaceEnabled(oldAdvanced);
+            AppSettings.SetGameModeOn(oldGame);
+            AppSettings.SetSpaceEnabled(oldSpace);
+            AppSettings.SetEnabled(oldEnabled);
+        }
     }
 }

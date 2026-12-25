@@ -95,6 +95,10 @@ namespace DesktopTurntable
         public abstract string Id { get; }
         public abstract string DisplayName { get; }
         public virtual bool Animated { get { return false; } }
+        public float OriginX { get; private set; }
+        public float OriginY { get; private set; }
+        public bool HasOrigin { get; private set; }
+        public void SetOrigin(float x, float y);
 
         public abstract void PaintStatic(Graphics g, Rectangle bounds, float dpiScale);
         public virtual void PaintFrame(Graphics g, Rectangle bounds, float dpiScale, double seconds) { }
@@ -107,6 +111,7 @@ namespace DesktopTurntable
 | `Id` | 加载时读一次 | 稳定、唯一、建议全小写带作者前缀，如 `example-nebula`。不区分大小写，与内置或其他插件重复时后来的会被忽略；发布后不要改。 |
 | `DisplayName` | 加载时读一次 | 卡片上的名字，可随意改；留空会退回显示 `Id`。 |
 | `Animated` | 加载时读一次 | `false`（默认）表示静态特效，只显示 `PaintStatic` 结果；`true` 才需要实现并播放 `PaintFrame`。 |
+| `HasOrigin` / `OriginX` / `OriginY` | 每次打开转盘前由宿主调用 `SetOrigin` 更新 | 只读坐标，单位是灰幕窗口的本地像素（左上角为原点）。`HasOrigin == false` 表示尚未记录起点，应回退到 `bounds` 中心。位置感知特效（例如太阳系仪、水波涟漪）应在 `PaintStatic` / `PaintFrame` 中优先使用这组坐标，而不是写死中心。起点是按下鼠标时的位置，在本轮手势中不会跟随鼠标移动；父类已提供 `SetOrigin`，插件无需也不应自己改写。 |
 | `PaintStatic(g, bounds, dpiScale)` | 首次显示、切换特效、窗口尺寸或 DPI 改变时 | **必须用不透明内容完整覆盖 `bounds`**（含四角）。结果被缓存；不要在这里画会动的粒子。 |
 | `PaintFrame(g, bounds, dpiScale, seconds)` | 仅 `Animated == true` 时，转盘展开期间约 30 fps | 在缓存底图上叠加这一帧的动态内容。**不要清空背景、不要重涂整块不透明底色。** 可以什么都不做。 |
 
