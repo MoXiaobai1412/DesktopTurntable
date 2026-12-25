@@ -740,7 +740,7 @@ namespace DesktopTurntable
         {
             get
             {
-                return "$ErrorActionPreference='Stop'\n" + AwaitHelpers +
+                return "$ErrorActionPreference='Stop'\n$ProgressPreference='SilentlyContinue'\n" + AwaitHelpers +
                     "foreach($r in $radios){Write-Output ('DTSTATE|'+$r.Kind+'|'+$r.State)}\n";
             }
         }
@@ -748,7 +748,7 @@ namespace DesktopTurntable
         private static string SetScript(string kinds, bool on)
         {
             string target = on ? "On" : "Off";
-            return "$ErrorActionPreference='Stop'\n" + AwaitHelpers +
+            return "$ErrorActionPreference='Stop'\n$ProgressPreference='SilentlyContinue'\n" + AwaitHelpers +
                 "$want=[Windows.Devices.Radios.RadioState]::" + target + "\n" +
                 "foreach($r in $radios){if('" + kinds + "' -match [regex]::Escape($r.Kind.ToString())){try{$null=Await ($r.SetRadioStateAsync($want)) ([Windows.Devices.Radios.RadioAccessStatus]);Write-Output ('DTSET|'+$r.Kind+'|ok')}catch{Write-Output ('DTSET|'+$r.Kind+'|'+$_.Exception.Message)}}}\n";
         }
