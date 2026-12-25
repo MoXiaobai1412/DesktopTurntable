@@ -37,7 +37,6 @@ namespace DesktopTurntable
         private int _veilFadeOutMs = 260;
         private float _backdropBrightness = 1f;
         private int _backdropBlur;
-        private byte[] _blurScratch;
         private float _effectOriginX;
         private float _effectOriginY;
         private float _backdropOriginX;
@@ -52,7 +51,18 @@ namespace DesktopTurntable
         private IntPtr _layerBits;
         private int _layerW;
         private int _layerH;
-        private byte[] _layerBytes;
+        // Small, reusable scratch used by the in-place blur. The old full-frame managed
+        // copies were several tens of MB; these rows only occupy a few KB plus the ring.
+        private byte[] _rowInput;
+        private byte[] _rowPixels;
+        private byte[] _blurRing;
+        private int[] _blurSumB;
+        private int[] _blurSumG;
+        private int[] _blurSumR;
+        private ushort[] _blurDiv;
+        private int _blurDivWindow;
+        private byte[] _brightnessLut;
+        private float _brightnessLutValue;
         private const float RingDelayStep = 0.10f;
         private const float RevealStartScale = 0.40f;
 
@@ -90,7 +100,6 @@ namespace DesktopTurntable
         private BackdropEffect _effect;
         private string _effectId = "";
         private Bitmap _backdropStatic;
-        private IntPtr _backdropHBitmap;
         private int _backdropWidth;
         private int _backdropHeight;
         private float _backdropDpi;
@@ -240,11 +249,6 @@ namespace DesktopTurntable
 
         private void DisposeBackdropStatic()
         {
-            if (_backdropHBitmap != IntPtr.Zero)
-            {
-                try { Native.DeleteObject(_backdropHBitmap); } catch { }
-                _backdropHBitmap = IntPtr.Zero;
-            }
             if (_backdropStatic != null)
             {
                 try { _backdropStatic.Dispose(); } catch { }
@@ -526,6 +530,14 @@ namespace DesktopTurntable
             _spaceResidentCount = 0;
             _effectSeconds = 0.0;
             DisposeBackdropStatic();
+            bool releasedSurface = _layerBitmap != null || _layerDib != IntPtr.Zero || _layerBits != IntPtr.Zero || _blurRing != null;
+            DisposeLayerSurface();
+            // The cached surface used to survive until the next open (or process exit).
+            // Once the overlay is hidden, return those large managed buffers immediately.
+            if (releasedSurface)
+            {
+                GC.Collect(2, GCCollectionMode.Forced, true);
+            }
         }
 
         public void SetPageData(FolderCatalog catalog, LoadedPage page, int pageIndex)
@@ -813,7 +825,7 @@ namespace DesktopTurntable
         {
             PrepareSurface(g);
             // Backdrop ("灰幕") effect: cached static layer plus an optional animated layer.
-            DrawBackdrop(g, w, h, allowFastBackdrop);
+            DrawBackdrop(g, w, h, allowFastBackdrop, false);
             DrawForeground(g, w, h);
         }
 
@@ -857,7 +869,16 @@ namespace DesktopTurntable
             _layerBits = IntPtr.Zero;
             _layerW = 0;
             _layerH = 0;
-            _layerBytes = null;
+            _rowInput = null;
+            _rowPixels = null;
+            _blurRing = null;
+            _blurSumB = null;
+            _blurSumG = null;
+            _blurSumR = null;
+            _blurDiv = null;
+            _blurDivWindow = 0;
+            _brightnessLut = null;
+            _brightnessLutValue = 0f;
         }
 
         private void EnsureLayerSurface(int w, int h)
@@ -884,102 +905,246 @@ namespace DesktopTurntable
                 _layerBitmap = new Bitmap(w, h, w * 4, PixelFormat.Format32bppPArgb, bits);
                 _layerW = w;
                 _layerH = h;
-                _layerBytes = new byte[w * h * 4];
             }
             finally { Native.ReleaseDC(IntPtr.Zero, screen); }
+        }
+
+        private int VeilAlphaByte()
+        {
+            return (int)Math.Round(Math.Max(0f, Math.Min(1f, _targetOpacity)) * 255f);
+        }
+
+        private void EnsureBlurWorkspace(int w, int radius)
+        {
+            int stride = w * 4;
+            if (_rowInput == null || _rowInput.Length != stride || _rowPixels == null || _rowPixels.Length != stride)
+            {
+                _rowInput = new byte[stride];
+                _rowPixels = new byte[stride];
+            }
+            if (_blurSumB == null || _blurSumB.Length != w)
+            {
+                _blurSumB = new int[w];
+                _blurSumG = new int[w];
+                _blurSumR = new int[w];
+            }
+            int ringLength = (radius + 1) * stride;
+            if (_blurRing == null || _blurRing.Length < ringLength) _blurRing = new byte[ringLength];
+        }
+
+        private void CopyLayerRowTo(int rowOffset, byte[] destination, int destinationOffset)
+        {
+            Marshal.Copy(new IntPtr(_layerBits.ToInt64() + rowOffset), destination, destinationOffset, _rowPixels.Length);
+        }
+
+        private void CopyRowToLayer(byte[] source, int rowOffset)
+        {
+            Marshal.Copy(source, 0, new IntPtr(_layerBits.ToInt64() + rowOffset), source.Length);
         }
 
         /// <summary>Makes the veil translucent at the pixel level before the opaque controls are drawn.</summary>
         private void ApplyVeilAlpha()
         {
             if (_layerBitmap == null || _layerBits == IntPtr.Zero) return;
-            int a = (int)Math.Round(Math.Max(0f, Math.Min(1f, _targetOpacity)) * 255f);
+            int a = VeilAlphaByte();
             if (a >= 255) return;
-            int len = _layerW * _layerH * 4;
-            Marshal.Copy(_layerBits, _layerBytes, 0, len);
-            for (int i = 0; i < len; i += 4)
-            {
-                _layerBytes[i] = (byte)((_layerBytes[i] * a + 127) / 255);
-                _layerBytes[i + 1] = (byte)((_layerBytes[i + 1] * a + 127) / 255);
-                _layerBytes[i + 2] = (byte)((_layerBytes[i + 2] * a + 127) / 255);
-                _layerBytes[i + 3] = (byte)a;
-            }
-            Marshal.Copy(_layerBytes, 0, _layerBits, len);
-        }
-
-        /// <summary>Separable box blur of the opaque backdrop before the veil (and the sharp wheel) are drawn.</summary>
-        private void ApplyBackdropBlur(int w, int h)
-        {
-            if (_backdropBlur <= 0 || _layerBitmap == null || _layerBits == IntPtr.Zero) return;
-            int radius = (int)Math.Round(_backdropBlur * _dpi);
-            if (radius <= 0) return;
-            if (radius > 64) radius = 64;
-            int len = w * h * 4;
-            if (_blurScratch == null || _blurScratch.Length != len) _blurScratch = new byte[len];
-            Marshal.Copy(_layerBits, _layerBytes, 0, len);
-            byte[] src = _layerBytes;
-            byte[] tmp = _blurScratch;
-            int window = radius * 2 + 1;
-            int half = window / 2;
-            // Horizontal pass: src -> tmp.
+            int w = _layerW;
+            int h = _layerH;
+            EnsureBlurWorkspace(w, 1);
+            int stride = w * 4;
+            byte[] input = _rowInput;
+            byte[] output = _rowPixels;
+            byte alpha = (byte)a;
             for (int y = 0; y < h; y++)
             {
-                int row = y * w * 4;
-                long b = 0, g = 0, r = 0;
+                int rowOffset = y * stride;
+                CopyLayerRowTo(rowOffset, input, 0);
+                for (int i = 0; i < stride; i += 4)
+                {
+                    output[i] = (byte)((input[i] * a + 127) / 255);
+                    output[i + 1] = (byte)((input[i + 1] * a + 127) / 255);
+                    output[i + 2] = (byte)((input[i + 2] * a + 127) / 255);
+                    output[i + 3] = alpha;
+                }
+                CopyRowToLayer(output, rowOffset);
+            }
+        }
+
+        /// <summary>Kept for the existing opacity/blur tests: boxes the image and leaves the alpha opaque.</summary>
+        private void ApplyBackdropBlur(int w, int h)
+        {
+            ApplyBackdropBlurCore(w, h, false);
+        }
+
+        /// <summary>
+        /// Applies backdrop brightness directly to the layered DIB. This replaces the extra
+        /// full-screen bitmap and two colour-matrix blits the animated backdrop used to need.
+        /// </summary>
+        private void ApplyBackdropBrightness(int w, int h)
+        {
+            if (_layerBitmap == null || _layerBits == IntPtr.Zero || w <= 0 || h <= 0) return;
+            float factor = Math.Max(0f, Math.Min(2f, _backdropBrightness));
+            if (Math.Abs(factor - 1f) < 0.005f) return;
+            if (_brightnessLut == null || Math.Abs(_brightnessLutValue - factor) > 0.0001f)
+            {
+                byte[] table = new byte[256];
+                for (int v = 0; v < 256; v++)
+                {
+                    int scaled = (int)Math.Round(v * factor);
+                    if (scaled < 0) scaled = 0;
+                    if (scaled > 255) scaled = 255;
+                    table[v] = (byte)scaled;
+                }
+                _brightnessLut = table;
+                _brightnessLutValue = factor;
+            }
+            EnsureBlurWorkspace(w, 1);
+            int stride = w * 4;
+            byte[] input = _rowInput;
+            byte[] output = _rowPixels;
+            byte[] lut = _brightnessLut;
+            for (int y = 0; y < h; y++)
+            {
+                int rowOffset = y * stride;
+                CopyLayerRowTo(rowOffset, input, 0);
+                for (int i = 0; i < stride; i += 4)
+                {
+                    output[i] = lut[input[i]];
+                    output[i + 1] = lut[input[i + 1]];
+                    output[i + 2] = lut[input[i + 2]];
+                    output[i + 3] = 255;
+                }
+                CopyRowToLayer(output, rowOffset);
+            }
+        }
+
+        private void ApplyBackdropFinish(int w, int h)
+        {
+            if (!ApplyBackdropBlurCore(w, h, true)) ApplyVeilAlpha();
+        }
+
+        /// <summary>
+        /// Row-major separable box blur directly over the layered DIB. Every row is scanned in
+        /// memory order (the old vertical pass walked columns and thrashed the cache), while
+        /// only a few rows of scratch are retained instead of multiple full-frame copies.
+        /// When applyVeil is true the opacity multiply is folded into the same pass.
+        /// </summary>
+        private bool ApplyBackdropBlurCore(int w, int h, bool applyVeil)
+        {
+            if (_backdropBlur <= 0 || _layerBitmap == null || _layerBits == IntPtr.Zero || w <= 0 || h <= 0) return false;
+            int radius = (int)Math.Round(_backdropBlur * _dpi);
+            if (radius <= 0) return false;
+            if (radius > 64) radius = 64;
+            EnsureBlurWorkspace(w, radius);
+            int stride = w * 4;
+            int window = radius * 2 + 1;
+            int half = radius;
+            byte[] input = _rowInput;
+            byte[] output = _rowPixels;
+            if (_blurDiv == null || _blurDivWindow != window)
+            {
+                // Sizes are at most 129 * 255. A tiny lookup removes six integer divisions
+                // per pixel from the two passes and gives exactly the same rounded averages.
+                ushort[] table = new ushort[window * 255 + 1];
+                for (int n = 0; n < table.Length; n++) table[n] = (ushort)((n + half) / window);
+                _blurDiv = table;
+                _blurDivWindow = window;
+            }
+            ushort[] div = _blurDiv;
+
+            // Horizontal pass, in place row by row (input and output are separate tiny rows).
+            for (int y = 0; y < h; y++)
+            {
+                int rowOffset = y * stride;
+                CopyLayerRowTo(rowOffset, input, 0);
+                int b = 0, g = 0, r = 0;
                 for (int k = -radius; k <= radius; k++)
                 {
                     int xx = k < 0 ? 0 : (k >= w ? w - 1 : k);
-                    int o = row + xx * 4;
-                    b += src[o]; g += src[o + 1]; r += src[o + 2];
+                    int o = xx * 4;
+                    b += input[o]; g += input[o + 1]; r += input[o + 2];
                 }
                 for (int x = 0; x < w; x++)
                 {
-                    int o = row + x * 4;
-                    tmp[o] = (byte)((b + half) / window);
-                    tmp[o + 1] = (byte)((g + half) / window);
-                    tmp[o + 2] = (byte)((r + half) / window);
-                    tmp[o + 3] = 255;
+                    int o = x * 4;
+                    output[o] = (byte)div[b];
+                    output[o + 1] = (byte)div[g];
+                    output[o + 2] = (byte)div[r];
+                    output[o + 3] = 255;
                     int xout = x - radius;
                     if (xout < 0) xout = 0;
                     int xin = x + radius + 1;
                     if (xin >= w) xin = w - 1;
-                    int oo = row + xout * 4;
-                    int oi = row + xin * 4;
-                    b += src[oi] - src[oo];
-                    g += src[oi + 1] - src[oo + 1];
-                    r += src[oi + 2] - src[oo + 2];
+                    int oo = xout * 4;
+                    int oi = xin * 4;
+                    b += input[oi] - input[oo];
+                    g += input[oi + 1] - input[oo + 1];
+                    r += input[oi + 2] - input[oo + 2];
                 }
+                CopyRowToLayer(output, rowOffset);
             }
-            // Vertical pass: tmp -> src (the original layer bytes).
-            for (int x = 0; x < w; x++)
+
+            // Vertical pass over the horizontally blurred DIB. The ring stores original rows
+            // so a sliding sum can subtract the row that just left without another full frame.
+            int[] sumB = _blurSumB;
+            int[] sumG = _blurSumG;
+            int[] sumR = _blurSumR;
+            Array.Clear(sumB, 0, w);
+            Array.Clear(sumG, 0, w);
+            Array.Clear(sumR, 0, w);
+            for (int k = -radius; k <= radius; k++)
             {
-                int col = x * 4;
-                long b = 0, g = 0, r = 0;
-                for (int k = -radius; k <= radius; k++)
+                int yy = k < 0 ? 0 : (k >= h ? h - 1 : k);
+                CopyLayerRowTo(yy * stride, input, 0);
+                for (int x = 0, o = 0; x < w; x++, o += 4)
                 {
-                    int yy = k < 0 ? 0 : (k >= h ? h - 1 : k);
-                    int o = yy * w * 4 + col;
-                    b += tmp[o]; g += tmp[o + 1]; r += tmp[o + 2];
-                }
-                for (int y = 0; y < h; y++)
-                {
-                    int o = y * w * 4 + col;
-                    src[o] = (byte)((b + half) / window);
-                    src[o + 1] = (byte)((g + half) / window);
-                    src[o + 2] = (byte)((r + half) / window);
-                    src[o + 3] = 255;
-                    int yout = y - radius;
-                    if (yout < 0) yout = 0;
-                    int yin = y + radius + 1;
-                    if (yin >= h) yin = h - 1;
-                    int oo = yout * w * 4 + col;
-                    int oi = yin * w * 4 + col;
-                    b += tmp[oi] - tmp[oo];
-                    g += tmp[oi + 1] - tmp[oo + 1];
-                    r += tmp[oi + 2] - tmp[oo + 2];
+                    sumB[x] += input[o];
+                    sumG[x] += input[o + 1];
+                    sumR[x] += input[o + 2];
                 }
             }
-            Marshal.Copy(src, 0, _layerBits, len);
+            int alpha = applyVeil ? VeilAlphaByte() : 255;
+            bool fade = alpha < 255;
+            byte alphaByte = (byte)alpha;
+            byte[] ring = _blurRing;
+            int slots = radius + 1;
+            for (int y = 0; y < h; y++)
+            {
+                int rowOffset = y * stride;
+                int slotOffset = (y % slots) * stride;
+                CopyLayerRowTo(rowOffset, ring, slotOffset);
+                for (int x = 0, o = 0; x < w; x++, o += 4)
+                {
+                    int bb = div[sumB[x]];
+                    int gg = div[sumG[x]];
+                    int rr = div[sumR[x]];
+                    if (fade)
+                    {
+                        bb = (bb * alpha + 127) / 255;
+                        gg = (gg * alpha + 127) / 255;
+                        rr = (rr * alpha + 127) / 255;
+                    }
+                    output[o] = (byte)bb;
+                    output[o + 1] = (byte)gg;
+                    output[o + 2] = (byte)rr;
+                    output[o + 3] = alphaByte;
+                }
+                CopyRowToLayer(output, rowOffset);
+                if (y == h - 1) break;
+                int outY = y - radius;
+                if (outY < 0) outY = 0;
+                int inY = y + radius + 1;
+                if (inY >= h) inY = h - 1;
+                CopyLayerRowTo(inY * stride, input, 0);
+                int outOffset = (outY % slots) * stride;
+                for (int x = 0, o = 0; x < w; x++, o += 4)
+                {
+                    sumB[x] += input[o] - ring[outOffset + o];
+                    sumG[x] += input[o + 1] - ring[outOffset + o + 1];
+                    sumR[x] += input[o + 2] - ring[outOffset + o + 2];
+                }
+            }
+            return true;
         }
 
         private void RenderLayered(int w, int h)
@@ -992,11 +1157,11 @@ namespace DesktopTurntable
                 using (Graphics g = Graphics.FromImage(_layerBitmap))
                 {
                     PrepareSurface(g);
-                    DrawBackdrop(g, w, h, false);
+                    DrawBackdrop(g, w, h, false, true);
                 }
-                // Pass 2: soften the backdrop when blur is enabled, then turn only its pixels translucent.
-                ApplyBackdropBlur(w, h);
-                ApplyVeilAlpha();
+                // Pass 2: soften the backdrop and make only it translucent in one row-major pass.
+                ApplyBackdropBrightness(w, h);
+                ApplyBackdropFinish(w, h);
                 // Pass 3: wheel, icons, titles and hints keep their own full opacity.
                 using (Graphics g = Graphics.FromImage(_layerBitmap))
                 {
@@ -1236,7 +1401,7 @@ namespace DesktopTurntable
             }
         }
 
-        private void DrawBackdrop(Graphics g, int w, int h, bool allowFastBackdrop)
+        private void DrawBackdrop(Graphics g, int w, int h, bool allowFastBackdrop, bool deferBrightness)
         {
             BackdropEffect fx = _effect;
             if (fx == null)
@@ -1262,8 +1427,6 @@ namespace DesktopTurntable
                         fx.PaintStatic(bg, new Rectangle(0, 0, w, h), _dpi);
                     }
                     _backdropStatic = bmp;
-                    try { _backdropHBitmap = bmp.GetHbitmap(); }
-                    catch { _backdropHBitmap = IntPtr.Zero; }
                     _backdropOwner = fx;
                     _backdropWidth = w;
                     _backdropHeight = h;
@@ -1276,6 +1439,30 @@ namespace DesktopTurntable
                     AppLog.Error("Paint backdrop failed", ex);
                     _backdropStatic = null;
                 }
+            }
+            if (deferBrightness)
+            {
+                // Production layered path: compose the untouched backdrop and animated
+                // effect straight into the DIB. Brightness is applied afterwards in one
+                // small row pass, avoiding a third full-screen bitmap and extra blits.
+                try
+                {
+                    if (_backdropStatic != null)
+                        g.DrawImage(_backdropStatic, new Rectangle(0, 0, w, h), 0, 0, _backdropStatic.Width, _backdropStatic.Height, GraphicsUnit.Pixel);
+                    else g.Clear(BackColor);
+                    if (fx.Animated && _effectSeconds > 0.0001)
+                    {
+                        GraphicsState saved = g.Save();
+                        try
+                        {
+                            g.SmoothingMode = SmoothingMode.AntiAlias;
+                            fx.PaintFrame(g, new Rectangle(0, 0, w, h), _dpi, _effectSeconds);
+                        }
+                        finally { g.Restore(saved); }
+                    }
+                }
+                catch (Exception ex) { AppLog.Error("Paint backdrop frame failed", ex); }
+                return;
             }
             bool naturalBrightness = Math.Abs(_backdropBrightness - 1f) < 0.005f;
             ColorMatrix brightnessMatrix = new ColorMatrix();
@@ -1294,36 +1481,10 @@ namespace DesktopTurntable
             {
                 if (_backdropStatic != null)
                 {
-                    bool blitted = false;
-                    if (_backdropHBitmap != IntPtr.Zero && naturalBrightness && allowFastBackdrop)
-                    {
-                        try
-                        {
-                            RectangleF vis = g.VisibleClipBounds;
-                            if (vis.Width >= w - 1f && vis.Height >= h - 1f)
-                            {
-                                IntPtr hdc = g.GetHdc();
-                                try
-                                {
-                                    IntPtr mem = Native.CreateCompatibleDC(hdc);
-                                    IntPtr old = Native.SelectObject(mem, _backdropHBitmap);
-                                    Native.BitBlt(hdc, 0, 0, w, h, mem, 0, 0, Native.SRCCOPY);
-                                    Native.SelectObject(mem, old);
-                                    Native.DeleteDC(mem);
-                                    blitted = true;
-                                }
-                                finally { g.ReleaseHdc(hdc); }
-                            }
-                        }
-                        catch { blitted = false; }
-                    }
-                    if (!blitted)
-                    {
-                        if (brightnessAttributes == null)
-                            g.DrawImage(_backdropStatic, new Rectangle(0, 0, w, h), 0, 0, _backdropStatic.Width, _backdropStatic.Height, GraphicsUnit.Pixel);
-                        else
-                            g.DrawImage(_backdropStatic, new Rectangle(0, 0, w, h), 0, 0, _backdropStatic.Width, _backdropStatic.Height, GraphicsUnit.Pixel, brightnessAttributes);
-                    }
+                    if (brightnessAttributes == null)
+                        g.DrawImage(_backdropStatic, new Rectangle(0, 0, w, h), 0, 0, _backdropStatic.Width, _backdropStatic.Height, GraphicsUnit.Pixel);
+                    else
+                        g.DrawImage(_backdropStatic, new Rectangle(0, 0, w, h), 0, 0, _backdropStatic.Width, _backdropStatic.Height, GraphicsUnit.Pixel, brightnessAttributes);
                 }
                 else g.Clear(BackColor);
                 if (fx.Animated && _effectSeconds > 0.0001)

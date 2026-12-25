@@ -266,6 +266,7 @@ public sealed class MyStaticEffect : BackdropEffect
 - 可以在 `PaintStatic` 创建并缓存 `Bitmap` 纹理，但必须正确释放；更简单是直接由 `PaintStatic` 画矢量图形。`PaintStatic` 在尺寸 / DPI / 切换特效时只会重画一次。
 - GDI+ 的 `PathGradientBrush.FillPath` 是逐像素软件填充，**带缩放**的透明 `DrawImage` 也很慢：大面积每帧使用会掉到个位数帧率（例如星云幻境 1.1.0 在 2560×1600 下约 149 ms/帧）。做法是像星云幻境 1.2.0 那样：在 `PaintStatic`（或首次使用时）把柔和的径向渐变**烘焙成整尺寸的 32bppPArgb 位图**（`LockBits` 直接写像素，注意预乘 alpha），帧内只做**不缩放**的 1:1 `DrawImage` 平移叠加，约 12 ms/帧；若每帧变化的是亮度/颜色，就缓存多张或配合少量矢量绘制。
 - 连续动画的热路径（`PaintFrame`）尽量零分配：把 `SolidBrush`、`Pen`、`LinearGradientBrush`、`GraphicsPath` 放进实例字段并在尺寸变化时重建，帧中只改 `Color`/透明度/位置，或用完后在 `Dispose` 释放。不要每帧 `new Bitmap` 或反复 `string.Format`。
+- 宿主侧的开销也计入每帧预算：v1.8.1 起灰幕背景和模糊直接在分层 DIB 上按行合成，不再保留整屏托管副本；隐藏后释放图层与行缓冲。因此 `PaintStatic`/`PaintFrame` 仍应避免自己再创建整屏临时位图或逐像素 `SetPixel`，把全屏级的缓存限制在真正需要的静态层。
 
 ### 5.6 主题与可发现性
 
