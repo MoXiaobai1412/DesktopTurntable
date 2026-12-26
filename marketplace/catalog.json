@@ -179,6 +179,50 @@
       "path": "effects/BlackHoleEffect.dll",
       "sha256": "b9dbce69eb7e632b52ed660e9d8f12a5548a89812e138fec53322716f9e64c4a",
       "size": 16896
+    },
+    {
+      "id": "example-mandala",
+      "kind": "effect",
+      "name": "万花曼陀罗",
+      "version": "1.0.0",
+      "description": "靛紫夜空下八重花瓣层层绽放，青紫宝石与金珠对称相绕，中心八角金星随呼吸明灭；纯矢量绘制，低内存实时渲染。",
+      "file": "MandalaEffect.dll",
+      "path": "effects/MandalaEffect.dll",
+      "sha256": "fce51f40fe113599bbbda14efda705d13855e3c39025e75022b0faa24020d8dc",
+      "size": 10752
+    },
+    {
+      "id": "example-lotus",
+      "kind": "effect",
+      "name": "镜水莲华",
+      "version": "1.0.0",
+      "description": "青黑水面浮起三层十二瓣粉莲，金蕊与种子荚微光起伏，涟漪与对称星光缓缓流转；纯矢量绘制，低内存实时渲染。",
+      "file": "LotusEffect.dll",
+      "path": "effects/LotusEffect.dll",
+      "sha256": "2380a3504e55df8ede3a828783e591def3c3b96ed1ba0286250f2e53bec9ff94",
+      "size": 10752
+    },
+    {
+      "id": "example-snowflake",
+      "kind": "effect",
+      "name": "六出冰华",
+      "version": "1.0.0",
+      "description": "冰蓝夜空下六出雪花缓缓旋转，内层晶体重叠反旋，六颗卫星小雪花沿轨道同行，霜尘与冰晶熠熠闪烁；纯矢量绘制，低内存实时渲染。",
+      "file": "SnowflakeEffect.dll",
+      "path": "effects/SnowflakeEffect.dll",
+      "sha256": "c5465b65719186e05c7f9ce4a7823c883976391b2f85ff9e4d23c08e5012be90",
+      "size": 11264
+    },
+    {
+      "id": "example-butterfly",
+      "kind": "effect",
+      "name": "镜影蝶舞",
+      "version": "1.0.0",
+      "description": "紫暮之中蝶翼左右镜面对称，蓝紫前翅与青碧后翅缀满珠光斑点，轻颤翻飞、触角微动，星尘与柔环环绕；纯矢量绘制，低内存实时渲染。",
+      "file": "ButterflyEffect.dll",
+      "path": "effects/ButterflyEffect.dll",
+      "sha256": "207153fcd40dfe88f97d8119af2bb4e34239e67081d5eeb1f9534dff90ac32b9",
+      "size": 14336
     }
   ]
 }
