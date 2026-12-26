@@ -305,6 +305,7 @@ $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 - **QQ 音乐播放控制插件**（真实软件示例）：[`examples\QqMusicExpansion.cs`](examples\QqMusicExpansion.cs) 针对 `QQMusic.exe` 窗口展开第二层，共 5 个自绘 SVG 图标按钮：正上「桌面歌词」开关（蓝色滑块靠右=显示中，灰色靠左=已隐藏）、正右「下一首」、正下「播放／暂停」单按钮、正左「上一首」、左上「显示 QQ 音乐」。已编译为 `dist\QqMusicExpansion.dll` 并装到 `%LOCALAPPDATA%\DesktopTurntable\expansions\`。编译命令见 [docs/expansions.md](docs/expansions.md) 第 2 节；自绘图标用 `WheelExpansionItem.IconSvg`。
 - **Chrome / Edge 标签页与收藏夹插件**：[`examples\ChromeExpansion.cs`](examples/ChromeExpansion.cs)、[`examples\EdgeExpansion.cs`](examples/EdgeExpansion.cs) 与共用文件 [`examples\BrowserExpansionCommon.cs`](examples/BrowserExpansionCommon.cs)。第二层列出该浏览器所有窗口的标签页（favicon 优先，没有则浏览器默认图标），外加可展开的「收藏夹」；收藏夹根下是收藏夹栏 / 其他收藏夹 / 同步的收藏等文件夹，可逐层展开，书签文件夹（`Expandable=true`）继续下钻、网页显示 favicon 拖到即打开。可创建空文件 `%LOCALAPPDATA%\DesktopTurntable\browser-bookmarks.off` 只保留标签页（删除恢复）。产物：`dist\ChromeExpansion.dll`、`dist\EdgeExpansion.dll`。
 - **资源管理器文件夹窗口插件**：[`examples\ExplorerFoldersExpansion.cs`](examples/ExplorerFoldersExpansion.cs)（`explorer-folders`，`Priority=10`）。对 `explorer.exe` 的文件夹窗口展开「所有已打开的文件资源管理器窗口」，之后每层是该文件夹的子目录（可无限多层展开、自动翻页）；松开文件夹项会切到对应窗口，否则用资源管理器打开该路径。产物：`dist\ExplorerFoldersExpansion.dll`。
+- **截图与录制插件（转盘空间常驻，Windows 11）**：[`examples\expansions\ScreenCaptureResidentPlugin.cs`](examples/expansions/ScreenCaptureResidentPlugin.cs)（`screen-capture`，继承 `WheelResidentPlugin`）。转盘空间外环常驻「截图与录制」，展开 5 项：**全屏截图、窗口截图、矩形截图、窗口录制、矩形录制**。点击后用 `ms-screenclip:` 打开 Win11 自带的「截图工具」覆盖层，再通过 UI Automation 切到对应的截图/录制模式：全屏截图立即完成并保存（默认在图片\屏幕截图），其余模式等待用户点选窗口或拖出矩形区域，由截图工具完成保存/录制。产物：`dist\ScreenCaptureResidentPlugin.dll`（已安装到本机拓展目录；若运行中的应用尚未加载，到控制面板「转盘空间 → 插件拓展」点「重新加载拓展」）。
 - **加载规则**：扫描目录里的 `*.dll`（按文件名排序），每个程序集里所有非抽象、带公开无参构造的 `WheelExpansion` 子类都会被注册；坏 DLL / 构造失败的类只写日志并跳过，不影响其它插件。Id 不许重复（先加载者优先）；`Reload` 只发现新 DLL，不重读已加载的文件（替换同名 DLL 请重启托盘程序）；所有插件与程序同进程、同权限运行，只安装可信 DLL；`Expand`/`ExpandItem`/`Activate` 都在后台线程，不要直接操作 UI 控件。
 - **测试**：`tests\ExpansionTests.cs`（35 条：发现、坏 DLL、优先级、重名 Id、Expand/Activate、Expandable / IconPng / ExpandItem）与 `tests\SpaceTests.cs` 的 `Scenario_WindowExpansion`（完整手势：悬停窗口 → 第二层 → 松开激活、空结果退回）。运行方式见下方「测试」。
 
@@ -495,9 +496,9 @@ DesktopTurntable/
 │  └─ app.manifest              PerMonitorV2 DPI 感知、Win10/11 兼容标记
 ├─ examples/MyBackdropEffect.cs 最小特效插件示例（不参与构建）
 ├─ examples/effects/            十个可直接编译的示例特效（星云幻境 / 仲夏流萤 / 深海潮汐 / 太阳系仪 / 暮色山岚 / 霜花微光 / 碧渊水母 / 樱色晚风 / 银河 / 黑洞）、build.ps1 与开发指南
-├─ marketplace/catalog.json     GitHub 插件商店目录（DLL + SHA-256 + 版本；10 个特效 + 5 个拓展）
+├─ marketplace/catalog.json     GitHub 插件商店目录（DLL + SHA-256 + 版本；10 个特效 + 6 个拓展）
 ├─ marketplace/effects/         商店内置的十个特效示例 DLL（与 examples/effects 源码对应）
-├─ marketplace/expansions/      商店内置的五个拓展/常驻插件 DLL（Chrome / Edge / 资源管理器 / QQ 音乐 / 设置）
+├─ marketplace/expansions/      商店内置的六个拓展/常驻插件 DLL（Chrome / Edge / 资源管理器 / QQ 音乐 / 设置 / 截图与录制）
 ├─ examples/MyExpansion.cs      转盘拓展插件示例（资源管理器窗口 → 磁盘列表，不参与构建）
 ├─ examples/QqMusicExpansion.cs  QQ 音乐窗口 → 播放控制（5 个 SVG 按钮 + 歌词开关）
 ├─ examples/BrowserExpansionCommon.cs  浏览器插件共用：书签解析、favicon、ExpandItem 子层
