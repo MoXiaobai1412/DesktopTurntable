@@ -9,13 +9,14 @@ namespace DesktopTurntable
     /// <summary>
     /// 截图与录制常驻插件（Windows 11）。
     /// 常驻在转盘空间外圈，不依赖任何打开的应用窗口；点击后调用系统自带的
-    /// 「截图工具」覆盖层，提供全屏截图、窗口截图、矩形截图、窗口录制、矩形录制。
+    /// 「截图工具」，提供全屏截图、窗口截图、矩形截图、窗口录制、矩形录制。
     ///
-    /// 实现说明：旧式 ms-screenclip: 协议会直接打开截图工具的截图覆盖层
-    /// （新式 ms-screenclip://capture/... 参数协议在当前系统上只会显示主窗口）。
-    /// 覆盖层的截图/录制切换、区域下拉选择和「全屏」立即截图都通过 UI Automation
-    /// 完成；窗口截图、矩形截图、窗口录制、矩形录制在选好模式后把后续的窗口点击
-    /// 或拖拽交给用户，由截图工具自己完成截图/录制与保存。
+    /// 实现说明：截图工具只有从主窗口点「新建」发起捕获，截完或录完后才会进入
+    /// 带标注工具和「另存为」的编辑器；直接用 ms-screenclip: 协议打开的只是一个
+    /// 用完即关的覆盖层，不会给用户编辑和另存为的机会。
+    /// 这里启动或复用截图工具主窗口，用 UI Automation 选好截图/录制模式以及
+    /// 矩形/窗口/全屏，再触发主窗口的「新建」按钮。之后点击窗口、拖拽选区、
+    /// 开始/停止录制和保存都由截图工具自己的界面完成。
     ///
     /// Build: csc /nologo /target:library /platform:anycpu /optimize+ /debug- /codepage:65001
     ///        /out:dist\ScreenCaptureResidentPlugin.dll
@@ -28,14 +29,18 @@ namespace DesktopTurntable
     /// </summary>
     public sealed class ScreenCaptureResidentPlugin : WheelResidentPlugin
     {
-        private const string OverlayToggleId = "CaptureModeToggleSwitch";
-        private const string OverlayComboId = "SnippingModeComboBox";
+        private const string MainNewButtonId = "NewCaptureButton";
+        private const string CaptureToggleId = "CaptureModeToggleSwitch";
+        private const string ModeComboId = "SnippingModeComboBox";
         private const string OverlayCloseId = "CloseButton";
+        private const string ScreenshotEditorSaveId = "SaveBarButton";
+        private const string RecordingEditorSaveId = "saveButton";
 
         private static readonly object Gate = new object();
-        private static readonly TimeSpan OverlayTimeout = TimeSpan.FromSeconds(12);
-        private static readonly TimeSpan CaptureModeTimeout = TimeSpan.FromSeconds(5);
-        private static readonly TimeSpan ModeSelectionTimeout = TimeSpan.FromSeconds(8);
+        private static readonly TimeSpan MainWindowTimeout = TimeSpan.FromSeconds(15);
+        private static readonly TimeSpan CaptureModeTimeout = TimeSpan.FromSeconds(10);
+        private static readonly TimeSpan ModeSelectionTimeout = TimeSpan.FromSeconds(15);
+        private static readonly TimeSpan CaptureStartTimeout = TimeSpan.FromSeconds(30);
 
         public override string Id { get { return "screen-capture"; } }
         public override string DisplayName { get { return "截图与录制"; } }
@@ -66,7 +71,7 @@ namespace DesktopTurntable
         {
             string key = item == null ? "" : (item.Data as string) ?? "";
             if (key.Length == 0) return;
-            // 用一个轻量锁防止连点触发多个覆盖层操作。已有一个操作在进行时，
+            // 用一个轻量锁防止连点触发多次界面操作。已有一个操作在进行时，
             // 后来的点击直接忽略，避免两个线程争抢同一个截图工具窗口。
             if (!Monitor.TryEnter(Gate)) return;
             try
@@ -100,52 +105,51 @@ namespace DesktopTurntable
             else return;
             if (mode != "fullscreen" && mode != "window" && mode != "rect") return;
 
-            AutomationElement overlay = OpenOverlay();
-            try
-            {
-                EnsureCaptureMode(overlay, record);
-                SelectRegionMode(overlay, record, mode);
-                AppLog.Debug("Screen capture expansion invoked: " + key);
-            }
-            catch
-            {
-                // 没能完成模式设置时关闭本次打开的覆盖层，避免留下半设置状态。
-                TryCloseOverlay(overlay);
-                throw;
-            }
+            Stopwatch timer = Stopwatch.StartNew();
+            AutomationElement mainWindow = OpenMainWindow();
+            AppLog.Debug("Screen capture: main window ready in " + timer.ElapsedMilliseconds + " ms (" + key + ")");
+            EnsureCaptureMode(mainWindow, record);
+            AppLog.Debug("Screen capture: capture mode ready in " + timer.ElapsedMilliseconds + " ms (" + key + ")");
+            SelectRegionMode(mainWindow, record, mode);
+            AppLog.Debug("Screen capture: region mode ready in " + timer.ElapsedMilliseconds + " ms (" + key + ")");
+            InvokeNewCapture(mainWindow, record, mode);
+            AppLog.Debug("Screen capture expansion invoked in " + timer.ElapsedMilliseconds + " ms: " + key);
         }
 
         /// <summary>
-        /// 打开截图工具覆盖层。先记录已有覆盖层的进程，优先等待本次启动产生的新进程；
-        /// 若系统复用了已有覆盖层，则在超时后回退到该覆盖层。
+        /// 取得截图工具主窗口：已经打开就直接复用，否则启动 SnippingTool.exe，
+        /// 等主窗口的「新建」按钮和捕获模式开关都就绪再返回。
         /// </summary>
-        private static AutomationElement OpenOverlay()
+        private static AutomationElement OpenMainWindow()
         {
-            HashSet<int> before = new HashSet<int>();
-            foreach (AutomationElement o in FindOverlays()) before.Add(o.Current.ProcessId);
+            AutomationElement main = FindMainWindow();
+            if (main != null) return main;
 
-            Process.Start(new ProcessStartInfo("ms-screenclip:") { UseShellExecute = true });
+            Process.Start(new ProcessStartInfo("SnippingTool.exe") { UseShellExecute = true });
 
-            DateTime deadline = DateTime.UtcNow + OverlayTimeout;
-            AutomationElement fallback = null;
+            DateTime deadline = DateTime.UtcNow + MainWindowTimeout;
             do
             {
-                foreach (AutomationElement o in FindOverlays())
-                {
-                    int pid = 0;
-                    try { pid = o.Current.ProcessId; } catch (Exception) { continue; }
-                    if (!before.Contains(pid)) return o;
-                    fallback = o;
-                }
-                if (fallback == null) Thread.Sleep(120);
+                main = FindMainWindow();
+                if (main != null) return main;
+                Thread.Sleep(120);
             } while (DateTime.UtcNow < deadline);
 
-            if (fallback != null) return fallback;
-            throw new InvalidOperationException("Snipping Tool overlay did not appear after launching ms-screenclip:. Is the Windows 11 Snipping Tool installed?");
+            throw new InvalidOperationException("Snipping Tool main window did not appear after launching SnippingTool.exe. Is the Windows 11 Snipping Tool installed?");
         }
 
-        /// <summary>找出所有截图工具覆盖层（不是主窗口）。</summary>
-        private static List<AutomationElement> FindOverlays()
+        /// <summary>找出截图工具主窗口（含有「新建」按钮和捕获模式开关的顶层窗口）。</summary>
+        private static AutomationElement FindMainWindow()
+        {
+            foreach (AutomationElement w in FindSnippingToolWindows())
+            {
+                if (FindById(w, MainNewButtonId) != null && FindById(w, CaptureToggleId) != null) return w;
+            }
+            return null;
+        }
+
+        /// <summary>找出所有属于 Windows 截图工具的顶层窗口。</summary>
+        private static List<AutomationElement> FindSnippingToolWindows()
         {
             List<AutomationElement> result = new List<AutomationElement>();
             AutomationElementCollection windows;
@@ -166,9 +170,6 @@ namespace DesktopTurntable
                     if (name == null) continue;
                     if (name.IndexOf("SnippingTool", StringComparison.OrdinalIgnoreCase) < 0 &&
                         name.IndexOf("ScreenClipping", StringComparison.OrdinalIgnoreCase) < 0) continue;
-                    // 覆盖层和主窗口都含有 CaptureModeToggleSwitch；CloseButton 只出现在覆盖层。
-                    if (FindById(w, OverlayCloseId) == null) continue;
-                    if (FindById(w, OverlayToggleId) == null) continue;
                     result.Add(w);
                 }
                 catch (Exception)
@@ -189,8 +190,21 @@ namespace DesktopTurntable
         {
             try
             {
-                return parent.FindFirst(TreeScope.Descendants,
+                AutomationElement exact = parent.FindFirst(TreeScope.Descendants,
                     new PropertyCondition(AutomationElement.AutomationIdProperty, automationId));
+                if (exact != null) return exact;
+                // 截图工具的某些控件标识会随界面状态改变大小写（例如录制结果编辑器里的
+                // captureModeToggleSwitch），所以精确匹配不到时再做一次不区分大小写的查找。
+                AutomationElementCollection all = parent.FindAll(TreeScope.Descendants, Condition.TrueCondition);
+                foreach (AutomationElement e in all)
+                {
+                    try
+                    {
+                        if (string.Equals(e.Current.AutomationId, automationId, StringComparison.OrdinalIgnoreCase)) return e;
+                    }
+                    catch (Exception) { }
+                }
+                return null;
             }
             catch (Exception)
             {
@@ -198,11 +212,11 @@ namespace DesktopTurntable
             }
         }
 
-        private static bool IsAlive(AutomationElement overlay)
+        private static bool IsAlive(AutomationElement window)
         {
             try
             {
-                System.Windows.Rect r = overlay.Current.BoundingRectangle;
+                System.Windows.Rect r = window.Current.BoundingRectangle;
                 return !r.IsEmpty;
             }
             catch (Exception)
@@ -211,26 +225,11 @@ namespace DesktopTurntable
             }
         }
 
-        private static void TryCloseOverlay(AutomationElement overlay)
-        {
-            try
-            {
-                AutomationElement close = FindById(overlay, OverlayCloseId);
-                if (close == null) return;
-                InvokePattern invoke = close.GetCurrentPattern(InvokePattern.Pattern) as InvokePattern;
-                if (invoke != null) invoke.Invoke();
-            }
-            catch (Exception)
-            {
-                // 尽力清理；失败时用户仍可按 Esc 关闭覆盖层。
-            }
-        }
-
         /// <summary>
-        /// 把覆盖层的「截图 / 屏幕录制」切换开关设为目标状态。
+        /// 把主窗口的「截图 / 屏幕录制」切换开关设为目标状态。
         /// ToggleSwitch 在 UIA 中是支持 TogglePattern 的按钮，On 表示屏幕录制。
         /// </summary>
-        private static void EnsureCaptureMode(AutomationElement overlay, bool record)
+        private static void EnsureCaptureMode(AutomationElement mainWindow, bool record)
         {
             DateTime deadline = DateTime.UtcNow + CaptureModeTimeout;
             Exception last = null;
@@ -238,10 +237,10 @@ namespace DesktopTurntable
             {
                 try
                 {
-                    AutomationElement toggle = FindById(overlay, OverlayToggleId);
+                    AutomationElement toggle = FindById(mainWindow, CaptureToggleId);
                     if (toggle == null)
                     {
-                        if (!IsAlive(overlay)) throw new InvalidOperationException("Snipping Tool overlay closed before its capture mode could be set.");
+                        if (!IsAlive(mainWindow)) throw new InvalidOperationException("Snipping Tool window closed before its capture mode could be set.");
                         Thread.Sleep(150);
                         continue;
                     }
@@ -252,7 +251,7 @@ namespace DesktopTurntable
                     if (actual.HasValue && actual.Value == record)
                     {
                         // 给下拉菜单一点时间完成切换（名称/候选项会随模式刷新）。
-                        Thread.Sleep(350);
+                        Thread.Sleep(400);
                         return;
                     }
                     if (actual.HasValue) tp.Toggle();
@@ -265,7 +264,7 @@ namespace DesktopTurntable
                 catch (Exception ex)
                 {
                     last = ex;
-                    if (!IsAlive(overlay)) throw new InvalidOperationException("Snipping Tool overlay closed before its capture mode could be set.", ex);
+                    if (!IsAlive(mainWindow)) throw new InvalidOperationException("Snipping Tool window closed before its capture mode could be set.", ex);
                     Thread.Sleep(150);
                 }
             }
@@ -273,11 +272,11 @@ namespace DesktopTurntable
         }
 
         /// <summary>
-        /// 在「截图区域 / 录制区域」下拉菜单中选择 矩形 / 窗口 / 全屏。
+        /// 在主窗口的「截图区域 / 录制区域」下拉菜单中选择 矩形 / 窗口 / 全屏。
         /// 截图模式有 矩形、窗口、全屏、任意多边形 四项；录制模式有 矩形、窗口 两项。
-        /// 选择「全屏」会立即完成截图并关闭覆盖层；其他模式选好后等待用户点击窗口或拖拽矩形。
+        /// 这里只改主窗口里的模式，真正开始捕获要等 InvokeNewCapture 点击「新建」。
         /// </summary>
-        private static void SelectRegionMode(AutomationElement overlay, bool record, string mode)
+        private static void SelectRegionMode(AutomationElement mainWindow, bool record, string mode)
         {
             string[] names = ModeNames(mode);
             int fallbackIndex;
@@ -290,10 +289,10 @@ namespace DesktopTurntable
             {
                 try
                 {
-                    AutomationElement combo = FindById(overlay, OverlayComboId);
+                    AutomationElement combo = FindById(mainWindow, ModeComboId);
                     if (combo == null)
                     {
-                        if (!IsAlive(overlay)) throw new ElementNotAvailableException("Snipping Tool overlay closed.");
+                        if (!IsAlive(mainWindow)) throw new ElementNotAvailableException("Snipping Tool window closed.");
                         Thread.Sleep(150);
                         continue;
                     }
@@ -306,7 +305,7 @@ namespace DesktopTurntable
                     }
 
                     double comboWidth = combo.Current.BoundingRectangle.Width;
-                    List<AutomationElement> items = FindPopupItems(overlay, comboWidth);
+                    List<AutomationElement> items = FindPopupItems(mainWindow, comboWidth);
                     if (items.Count == 0) { Thread.Sleep(180); continue; }
 
                     // 匹配本地化名称（中文优先，兼顾英文界面）；匹配不到时按已观察的固定顺序回退。
@@ -332,15 +331,10 @@ namespace DesktopTurntable
                     sip.Select();
                     Thread.Sleep(250);
 
-                    if (!IsAlive(overlay))
-                    {
-                        // 截图模式下选择「全屏」会立即截图并关闭覆盖层，这是正常完成。
-                        if (mode == "fullscreen") return;
-                        throw new InvalidOperationException("Snipping Tool overlay closed unexpectedly while selecting '" + mode + "'.");
-                    }
+                    if (!IsAlive(mainWindow)) throw new InvalidOperationException("Snipping Tool window closed unexpectedly while selecting '" + mode + "'.");
 
                     // 通过下拉菜单的 Selection 验证选择已经生效，避免动画/刷新过程中的瞬时状态。
-                    AutomationElement combo2 = FindById(overlay, OverlayComboId);
+                    AutomationElement combo2 = FindById(mainWindow, ModeComboId);
                     if (combo2 == null) { Thread.Sleep(120); continue; }
                     SelectionPattern sp = combo2.GetCurrentPattern(SelectionPattern.Pattern) as SelectionPattern;
                     if (sp != null)
@@ -351,12 +345,6 @@ namespace DesktopTurntable
                             string selectedName = selected[0].Current.Name ?? "";
                             if (string.Equals(selectedName.Trim(), pickName.Trim(), StringComparison.OrdinalIgnoreCase))
                             {
-                                if (mode == "fullscreen")
-                                {
-                                    // 极少数情况下覆盖层已处于「全屏」待确认状态，重新选择不会触发截图。
-                                    // 此时保留覆盖层，用户只需再按一次回车或点击即可完成。
-                                    AppLog.Debug("Snipping Tool fullscreen mode selected but the overlay is still open.");
-                                }
                                 return;
                             }
                         }
@@ -364,16 +352,71 @@ namespace DesktopTurntable
                 }
                 catch (Exception ex)
                 {
-                    if (!IsAlive(overlay))
-                    {
-                        if (mode == "fullscreen") return;
-                        throw new InvalidOperationException("Snipping Tool overlay closed unexpectedly while selecting '" + mode + "'.", ex);
-                    }
+                    if (!IsAlive(mainWindow)) throw new InvalidOperationException("Snipping Tool window closed unexpectedly while selecting '" + mode + "'.", ex);
                     last = ex;
                     Thread.Sleep(160);
                 }
             }
             throw new InvalidOperationException("Timed out selecting the Snipping Tool region mode '" + mode + "'." + (last != null ? " " + last.Message : ""), last);
+        }
+
+        /// <summary>
+         /// 点击主窗口的「新建」，启动真正的屏幕截图/录制；全屏截图会被截图工具直接
+        /// 捕获并返回编辑器，其余模式停在覆盖层等待用户点击窗口或拖拽选区。
+        /// 返回时目标界面已出现，后续交互完全交给用户。
+        /// </summary>
+        private static void InvokeNewCapture(AutomationElement mainWindow, bool record, string mode)
+        {
+            DateTime invokeDeadline = DateTime.UtcNow + TimeSpan.FromSeconds(3);
+            while (true)
+            {
+                try
+                {
+                    AutomationElement button = FindById(mainWindow, MainNewButtonId);
+                    if (button != null && button.Current.IsEnabled)
+                    {
+                        InvokePattern invoke = button.GetCurrentPattern(InvokePattern.Pattern) as InvokePattern;
+                        if (invoke != null)
+                        {
+                            invoke.Invoke();
+                            break;
+                        }
+                    }
+                }
+                catch (Exception)
+                {
+                    // 主窗口正在刷新时按钮可能短暂不可用；在截止时间前重试。
+                }
+                if (DateTime.UtcNow >= invokeDeadline)
+                    throw new InvalidOperationException("Timed out starting a new Snipping Tool capture.");
+                Thread.Sleep(120);
+            }
+
+            bool fullScreen = !record && mode == "fullscreen";
+            DateTime deadline = DateTime.UtcNow + CaptureStartTimeout;
+            while (true)
+            {
+                bool overlayOpen = false;
+                bool editorOpen = false;
+                foreach (AutomationElement w in FindSnippingToolWindows())
+                {
+                    if (FindById(w, OverlayCloseId) != null) overlayOpen = true;
+                    if (FindById(w, "RecordingSelectionRect") != null) overlayOpen = true;
+                    if (FindById(w, ScreenshotEditorSaveId) != null || FindById(w, RecordingEditorSaveId) != null) editorOpen = true;
+                }
+                if (fullScreen)
+                {
+                    // 全屏截图不留在覆盖层里，等截图工具完成捕获并返回编辑器。
+                    if (editorOpen) return;
+                }
+                else if (overlayOpen || editorOpen)
+                {
+                    return;
+                }
+                if (DateTime.UtcNow >= deadline) break;
+                Thread.Sleep(120);
+            }
+            throw new InvalidOperationException("Snipping Tool did not start the requested capture (" + mode + ").");
         }
 
         private static string[] ModeNames(string mode)
@@ -384,14 +427,14 @@ namespace DesktopTurntable
         }
 
         /// <summary>
-        /// 读取当前展开的覆盖层下拉菜单项。下拉弹出层属于覆盖层同一进程的顶层窗口；
+        /// 读取当前展开的下拉菜单项。下拉弹出层属于截图工具同一进程的顶层窗口；
         /// 只保留可见且宽度接近下拉菜单的项，从而排除组合框自身显示当前值的小项。
         /// </summary>
-        private static List<AutomationElement> FindPopupItems(AutomationElement overlay, double comboWidth)
+        private static List<AutomationElement> FindPopupItems(AutomationElement owner, double comboWidth)
         {
             List<AutomationElement> result = new List<AutomationElement>();
             int pid;
-            try { pid = overlay.Current.ProcessId; } catch (Exception) { return result; }
+            try { pid = owner.Current.ProcessId; } catch (Exception) { return result; }
             AutomationElementCollection windows;
             try { windows = AutomationElement.RootElement.FindAll(TreeScope.Children, Condition.TrueCondition); }
             catch (Exception) { return result; }

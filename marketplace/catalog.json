@@ -151,12 +151,12 @@
       "kind": "expansion",
       "residency": "resident",
       "name": "截图与录制 · Win11 截图工具",
-      "version": "1.0.0",
-      "description": "常驻转盘空间外环的「截图与录制」入口，调用 Windows 11 自带截图工具：一键全屏截图，或选择窗口截图、矩形截图、窗口录制、矩形录制后由截图工具完成。",
+      "version": "1.0.1",
+      "description": "常驻转盘空间外环的「截图与录制」入口，调用 Windows 11 自带截图工具：一键全屏截图，或选择窗口截图、矩形截图、窗口录制、矩形录制；捕获完成后进入截图工具编辑器，可标注、裁剪并另存为。",
       "file": "ScreenCaptureResidentPlugin.dll",
       "path": "expansions/ScreenCaptureResidentPlugin.dll",
-      "sha256": "a9a192dd1750d3f596a264fc5171d7c1e4b9e44a8bef2b78d90410b411aed625",
-      "size": 17408
+      "sha256": "a929149c9fb0347f67e8b0de53ce42dec9e0059fbd323b99e0da5a40ac62145f",
+      "size": 18944
     },
     {
       "id": "example-galaxy",

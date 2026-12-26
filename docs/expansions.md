@@ -227,7 +227,7 @@ public static class WheelExpansionRegistry   // 发现、解析；一般插件�
 | `edge-tabs-bookmarks` | `examples\EdgeExpansion.cs` + `BrowserExpansionCommon.cs` | Edge · 标签页与收藏夹 | `msedge.exe` | 同上（Edge 的 profile 与 favicon） |
 | `explorer-folders` | `examples\ExplorerFoldersExpansion.cs` | 资源管理器 · 所有文件夹窗口 | `explorer.exe` 的 `CabinetWClass` | 所有已打开的文件资源管理器窗口 → 任意多层子文件夹；松开文件夹项切到对应窗口/新开该路径 |
 | `example-settings` | `examples\expansions\SettingsResidentPlugin.cs` / `SettingsResidentPlugin` | 设置 | 常驻，不匹配窗口（继承 `WheelResidentPlugin`） | 转盘空间外环的「设置」入口；由商店的常驻插件安装，点击可展开系统快捷设置 |
-| `screen-capture` | `examples\expansions\ScreenCaptureResidentPlugin.cs` / `ScreenCaptureResidentPlugin` | 截图与录制 | 常驻，不匹配窗口（继承 `WheelResidentPlugin`） | 转盘空间外环的「截图与录制」入口（Windows 11 自带截图工具）：全屏截图、窗口截图、矩形截图、窗口录制、矩形录制 |
+| `screen-capture` | `examples\expansions\ScreenCaptureResidentPlugin.cs` / `ScreenCaptureResidentPlugin` | 截图与录制 | 常驻，不匹配窗口（继承 `WheelResidentPlugin`） | 转盘空间外环的「截图与录制」入口（Windows 11 自带截图工具）：全屏截图、窗口截图、矩形截图、窗口录制、矩形录制。通过截图工具主窗口的「新建」发起捕获（不要用 `ms-screenclip:` 直接打开覆盖层，那样捕获后不会进入编辑器）；完成后留在截图工具的截图/视频编辑器里，可标注、裁剪并「另存为」 |
 
 以前内置过的 `browser-tabs`（`BrowserTabsExpansion`）已移除；浏览器能力改由上面的 Chrome / Edge 两个独立插件提供，并通过 `WheelExpansionItem.Expandable` + `WheelExpansion.ExpandItem` + `WheelExpansionItem.IconPng` 支持可多层展开的收藏夹和网页 favicon。
 
