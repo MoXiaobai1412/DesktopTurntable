@@ -276,13 +276,6 @@ namespace DesktopTurntable
             int delta = unchecked((short)((m.WParam.ToInt64() >> 16) & 0xFFFF));
             if (delta == 0) return false;
 
-            // Keep the existing wheel-to-adjust behaviour of sliders.
-            Control target = Control.FromHandle(m.HWnd);
-            for (Control c = target; c != null; c = c.Parent)
-            {
-                if (c is SliderCard || c is SliderRow) return false;
-            }
-
             long now = Stopwatch.GetTimestamp();
             if ((_pageFadeTimer != null && _pageFadeTimer.Enabled) || now < _wheelCooldownUntilTick) return true;
 

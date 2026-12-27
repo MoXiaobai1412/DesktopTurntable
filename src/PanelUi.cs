@@ -843,11 +843,6 @@ namespace DesktopTurntable
             }
             base.OnMouseUp(e);
         }
-        protected override void OnMouseWheel(MouseEventArgs e)
-        {
-            ChangeValue(_value + (e.Delta > 0 ? Step : -Step), true);
-            base.OnMouseWheel(e);
-        }
         protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
         protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
         protected override bool IsInputKey(Keys keyData)
@@ -1001,7 +996,6 @@ namespace DesktopTurntable
             if (e.Button == MouseButtons.Left && _dragging) { _dragging = false; Capture = false; Invalidate(); }
             base.OnMouseUp(e);
         }
-        protected override void OnMouseWheel(MouseEventArgs e) { ChangeValue(_value + (e.Delta > 0 ? Step : -Step), true); base.OnMouseWheel(e); }
         protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
         protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
         protected override bool IsInputKey(Keys keyData)

@@ -127,6 +127,29 @@ internal static class PanelScrollTests
         }
     }
 
+    /// <summary>Posts a wheel notch to the control under the cursor, as a real hover does.</summary>
+    private static void SendWheelTo(Control target, int delta)
+    {
+        Point screen = target.PointToScreen(new Point(target.Width / 2, target.Height / 2));
+        Cursor.Position = screen;
+        long wp = ((long)(short)delta << 16) & 0xffffffffL;
+        long lp = ((long)(screen.Y & 0xffff) << 16) | (uint)(screen.X & 0xffff);
+        if (!PostMessage(target.Handle, WM_MOUSEWHEEL, new IntPtr(wp), new IntPtr(lp)))
+            throw new InvalidOperationException("PostMessage(WM_MOUSEWHEEL) failed: " + Marshal.GetLastWin32Error());
+    }
+
+    private static int SliderValue(Control slider)
+    {
+        return (int)slider.GetType().GetProperty("Value", Flags).GetValue(slider, null);
+    }
+
+    private static bool IsOnScreen(Panel page, Control control)
+    {
+        if (!page.Visible || !control.Visible) return false;
+        Point screen = control.PointToScreen(new Point(control.Width / 2, control.Height / 2));
+        return page.RectangleToScreen(page.ClientRectangle).Contains(screen);
+    }
+
     private static void TestSingleNotchAndGestureReset()
     {
         Console.WriteLine("sensitivity / one notch and slow notches");
@@ -163,7 +186,9 @@ internal static class PanelScrollTests
         string key = CurrentKey();
         Panel page = CurrentPage();
         Check(key == firstNext, "three fast downward notches advance from general");
-        Check(ScrollY(page) == MaxScroll(page) && MaxScroll(page) > 0,
+        // The landing page may not have a scroll range at every screen size; zero is then already its bottom.
+        // A scrollable bottom landing is covered again below (appearance-settings -> backdrop-home).
+        Check(ScrollY(page) == MaxScroll(page),
             "downward page change lands at the bottom");
         Check(LayoutIsSane(page), "downward landing has no inflated DisplayRectangle or blank range");
 
@@ -261,6 +286,64 @@ internal static class PanelScrollTests
         Check(LayoutIsSane(backdrop), "returned backdrop page has no oversized blank area");
     }
 
+    private static void TestWheelOverSliders()
+    {
+        Console.WriteLine("wheel / sliders follow the page scroll and page-flip gesture");
+        // A SliderCard on a scrollable page: the wheel scrolls the page and never edits the value.
+        NavigateAndWait("general", 650);
+        Size originalSize = _form.ClientSize;
+        _form.ClientSize = new Size(originalSize.Width, Math.Max(_form.MinimumSize.Height, 500));
+        Pump(250);
+        Panel general = CurrentPage();
+        Control sensitivity = (Control)Field(general, "_sensitivityCard");
+        int sensitivityValue = SliderValue(sensitivity);
+        int beforeY = ScrollY(general);
+        Check(MaxScroll(general) > 0, "general page is scrollable in the shorter test window");
+        Check(IsOnScreen(general, sensitivity), "sensitivity slider is inside the visible viewport before the wheel test");
+        SendWheelTo(sensitivity, -120);
+        Pump(250);
+        Check(CurrentKey() == "general" && ScrollY(general) > beforeY,
+            "wheel down over a SliderCard scrolls the page");
+        Check(SliderValue(sensitivity) == sensitivityValue,
+            "SliderCard value is unchanged by a wheel notch");
+        _form.ClientSize = originalSize;
+        Pump(250);
+
+        // A SliderRow at the bottom boundary: wheel up scrolls back, three fast downward notches flip.
+        NavigateAndWait("appearance-settings", 650);
+        Panel appearance = CurrentPage();
+        appearance.AutoScrollPosition = new Point(0, MaxScroll(appearance));
+        Pump(150);
+        Control tuning = (Control)Field(appearance, "_tuningCard");
+        Control blur = (Control)Field(tuning, "BlurSlider");
+        int blurValue = SliderValue(blur);
+        int bottom = ScrollY(appearance);
+        Check(bottom == MaxScroll(appearance) && bottom > 0,
+            "view settings is at its bottom before the slider wheel test");
+        Check(IsOnScreen(appearance, blur), "blur slider is inside the visible viewport at the page bottom");
+        SendWheelTo(blur, 120);
+        Pump(250);
+        Check(CurrentKey() == "appearance-settings" && ScrollY(appearance) < bottom,
+            "wheel up over a SliderRow scrolls the page back toward the top");
+        Check(SliderValue(blur) == blurValue,
+            "SliderRow value is unchanged by a wheel notch");
+
+        appearance.AutoScrollPosition = new Point(0, MaxScroll(appearance));
+        Pump(150);
+        bottom = ScrollY(appearance);
+        Check(bottom == MaxScroll(appearance) && bottom > 0, "view settings returns to its bottom");
+        for (int i = 0; i < 3; i++)
+        {
+            SendWheelTo(blur, -120);
+            Pump(25);
+        }
+        Pump(900);
+        Check(CurrentKey() == "backdrop-home",
+            "wheel over a SliderRow at the page bottom flips to the next page");
+        Check(SliderValue(blur) == blurValue,
+            "SliderRow value is unchanged while the wheel gesture flips the page");
+    }
+
     [STAThread]
     private static int Main()
     {
@@ -283,6 +366,7 @@ internal static class PanelScrollTests
             TestBoundaryLandingsAndCooldown();
             TestRefreshKeepsScrollAndLayout();
             TestReportedBackdropReturnPath();
+            TestWheelOverSliders();
         }
         catch (Exception ex)
         {
