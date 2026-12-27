@@ -130,9 +130,9 @@ $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
    %LOCALAPPDATA%\DesktopTurntable\expansions\
    ```
 
-2. 在控制面板的 **转盘空间 → 插件拓展** 页点 **重新加载**。气泡会显示“已重新加载转盘拓展：共 N 个（其中插件 M 个）”；同一个页面按插件文件（DLL）分组列出当前已识别的转盘拓展，并标出「已启用 / 已停用」。灰幕特效改在「外观与灰幕 → 灰幕背景」页下方管理。
+2. 在控制面板的 **转盘空间 → 插件拓展** 页点 **重新加载**。气泡会显示“已重新加载转盘拓展：共 N 个（其中插件 M 个）”；同一个页面按插件文件（DLL）分组列出当前已识别的转盘拓展，并标出「已启用 / 已停用」。灰幕特效则在「外观与灰幕 → 灰幕背景」页的「灰幕背景特效」卡片网格中显示，下载/自制的非预装特效卡片右上角带删除按钮，不再有启用/停用开关。
 3. 新加入的 DLL 会在**下一次进入转盘空间**时生效（窗口的拓展匹配在进入转盘空间时计算）。
-4. **随时启用 / 停用**：每张插件卡片右侧有开关。一个 DLL 里包含多个拓展或特效时，开关会一起启用/停用该 DLL 的全部条目；停用结果写在插件目录的 `.disabled` 文件里，重启后仍保留。停用不会卸载已经载入内存的程序集，但相关条目会立即从匹配/特效选择中排除；再次打开开关即可恢复，无需重启程序。
+4. **随时启用 / 停用（转盘拓展）**：每张转盘拓展卡片右侧有开关。一个 DLL 里包含多个拓展时，开关会一起启用/停用该 DLL 的全部条目；停用结果写在插件目录的 `.disabled` 文件里，重启后仍保留。停用不会卸载已经载入内存的程序集，但相关条目会立即从匹配中排除；再次打开开关即可恢复，无需重启程序。灰幕特效不再提供启用/停用开关：所有已安装的灰幕特效都会在灰幕背景页显示并可用，旧 `.disabled` 中的停用状态不再生效。
 5. **删除插件文件**：点卡片上的「删除」并确认。插件条目会立刻从当前会话移除；由于 DLL 加载后文件会被进程占用（`Assembly.LoadFrom`），如果系统暂时不允许删除，程序会把文件名记入插件目录的 `.uninstall` 文件，并在**下次启动桌面转盘时自动删除**该 DLL（之后不再加载）。面板会提示是已立即删除还是已安排下次启动删除。
 6. 反例排查：控制面板的插件列表里没有出现你的拓展 → 看日志（见第 7 节）；被同名 Id 顶掉、缺无参构造函数、类不是 `public`、不是 `WheelExpansion` 子类、DLL 是 x86/AnyCPU 不兼容等等都会在日志里留下原因或被静默跳过。
 
@@ -394,7 +394,7 @@ public static bool SetValue(string pluginId, string key, string value); // 写�
 | `[DEBUG] Wheel expansion activate: <id>` | 正在执行 `Activate`。 |
 | `[ERROR] Wheel expansion activate failed: <id>` | `Activate` 抛异常（已捕获，不影响程序）。 |
 
-控制面板「转盘空间 → 插件拓展」页按插件文件分组展示已识别的 `WheelExpansionRegistry.All()`；灰幕特效在「外观与灰幕 → 灰幕背景」下方展示：若你的插件没有出现在列表里，说明它没有被成功注册（或 DLL 已在 `.uninstall` 中等待下次启动删除）。卡片上的开关对应 `WheelExpansionRegistry.SetEnabled(id, enabled)` / `BackdropEffectRegistry.SetEnabled(id, enabled)`，会一次性启停同一 DLL 的全部条目；删除按钮对应 `Uninstall(id, out deferred)`，被占用的 DLL 会延后到下次启动删除。
+控制面板「转盘空间 → 插件拓展」页按插件文件分组展示已识别的 `WheelExpansionRegistry.All()`；灰幕特效在「外观与灰幕 → 灰幕背景」的卡片网格中展示：若你的插件没有出现在列表里，说明它没有被成功注册（或 DLL 已在 `.uninstall` / `.pending-delete` 中等待下次启动删除）。转盘拓展卡片上的开关对应 `WheelExpansionRegistry.SetEnabled(id, enabled)`，会一次性启停同一 DLL 的全部转盘拓展条目；删除按钮对应 `Uninstall(id, out deferred)`，被占用的 DLL 会延后到下次启动删除。灰幕特效卡片不再有启用/停用开关，每个非预装特效卡片上的删除按钮调用 `BackdropEffectRegistry.Uninstall(id, out deferred)`，删除该特效所属的整个插件 DLL；内置特效不显示删除按钮。
 
 ---
 

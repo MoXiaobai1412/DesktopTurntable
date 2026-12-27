@@ -1,9 +1,12 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 using DesktopTurntable;
@@ -23,9 +26,27 @@ internal static class PanelScrollTests
     private static Point _originalCursor;
 
     private const uint WM_MOUSEWHEEL = 0x020A;
+    private const uint WM_COMMAND = 0x0111;
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+    private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumWindows(EnumWindowsProc callback, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr hWnd, StringBuilder buffer, int capacity);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetWindowText(IntPtr hWnd, StringBuilder buffer, int capacity);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr hWnd);
 
     private static void Check(bool condition, string name)
     {
@@ -344,6 +365,187 @@ internal static class PanelScrollTests
             "SliderRow value is unchanged while the wheel gesture flips the page");
     }
 
+    private static void TestBackdropGridInlineDelete()
+    {
+        Console.WriteLine("backdrop grid / no plugin manager section, inline delete on plugin cards");
+        string oldOverride = BackdropEffectRegistry.DirectoryOverride;
+        string tempDir = Path.Combine(Path.GetTempPath(), "DT_PanelBackdrop_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(tempDir);
+        string pluginDll = Path.Combine(tempDir, "PanelTestEffect.dll");
+        try
+        {
+            const string source = @"
+using System.Drawing;
+using DesktopTurntable;
+public sealed class PanelTestEffect : BackdropEffect
+{
+    public override string Id { get { return ""panel-test-effect""; } }
+    public override string DisplayName { get { return ""面板测试特效""; } }
+    public override void PaintStatic(Graphics g, Rectangle bounds, float dpiScale)
+    {
+        using (SolidBrush b = new SolidBrush(Color.FromArgb(255, 24, 34, 48))) g.FillRectangle(b, bounds);
+    }
+}
+";
+            string sourcePath = Path.Combine(tempDir, "PanelTestEffect.cs");
+            File.WriteAllText(sourcePath, source, new UTF8Encoding(false));
+            string csc = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), @"Microsoft.NET\Framework64\v4.0.30319\csc.exe");
+            ProcessStartInfo psi = new ProcessStartInfo(csc,
+                "/nologo /target:library /optimize+ /reference:System.Drawing.dll /reference:\"" + typeof(WheelForm).Assembly.Location +
+                "\" /out:\"" + pluginDll + "\" \"" + sourcePath + "\"");
+            psi.UseShellExecute = false;
+            psi.CreateNoWindow = true;
+            psi.RedirectStandardOutput = true;
+            psi.RedirectStandardError = true;
+            string compilerOutput;
+            bool compiled;
+            using (Process p = Process.Start(psi))
+            {
+                compilerOutput = p.StandardOutput.ReadToEnd() + p.StandardError.ReadToEnd();
+                p.WaitForExit(30000);
+                compiled = p.HasExited && p.ExitCode == 0;
+            }
+            Check(compiled && File.Exists(pluginDll), "temporary test effect plugin compiles");
+            if (!compiled || !File.Exists(pluginDll))
+            {
+                Console.WriteLine(compilerOutput);
+                return;
+            }
+
+            BackdropEffectRegistry.DirectoryOverride = tempDir;
+            BackdropEffectRegistry.Reload();
+            List<BackdropEffectEntry> entries = BackdropEffectRegistry.All();
+            Check(entries.Count == 9 && BackdropEffectRegistry.PluginCount == 1, "registry discovers 8 built-ins and the test plugin");
+
+            NavigateAndWait("icons", 650);
+            NavigateAndWait("backdrop-home", 650);
+            Panel page = CurrentPage();
+            page.AutoScrollPosition = Point.Empty;
+            Pump(150);
+            Check(CurrentKey() == "backdrop-home", "backdrop page is open for the layout check");
+            Check(page.GetType().GetField("_manageCaption", Flags) == null && page.GetType().GetField("_manageCards", Flags) == null,
+                "backdrop page no longer has the downloaded-plugin manager section");
+            bool oldCaptionGone = true;
+            foreach (Control c in page.Controls)
+                if ((c.Text ?? "").IndexOf("已下载的灰幕特效插件", StringComparison.Ordinal) >= 0 || (c.Text ?? "").IndexOf("还没有下载任何灰幕特效插件", StringComparison.Ordinal) >= 0) oldCaptionGone = false;
+            Check(oldCaptionGone, "no manager caption or empty-manager hint remains on the page");
+
+            IList cards = (IList)Field(page, "_cards");
+            Check(cards.Count == 9, "effect grid lists all 8 built-ins plus the downloaded plugin");
+            int builtinDeleteButtons = 0, pluginDeleteButtons = 0, cardsWithChildren = 0;
+            Control pluginDelete = null;
+            Control pluginCard = null;
+            int maxCardBottom = 0;
+            for (int i = 0; i < cards.Count; i++)
+            {
+                Control card = (Control)cards[i];
+                if (card.Bottom > maxCardBottom) maxCardBottom = card.Bottom;
+                bool builtIn = (bool)card.GetType().GetField("BuiltIn", Flags).GetValue(card);
+                int children = 0, deletes = 0;
+                foreach (Control child in card.Controls)
+                {
+                    children++;
+                    if (child.GetType().Name == "PillButton" && child.Text == "删除")
+                    {
+                        deletes++;
+                        if (builtIn) builtinDeleteButtons++;
+                        else { pluginDeleteButtons++; pluginDelete = child; pluginCard = card; }
+                    }
+                }
+                if (children > 0) cardsWithChildren++;
+            }
+            Check(builtinDeleteButtons == 0, "built-in effect cards do not get a delete button");
+            Check(pluginDeleteButtons == 1 && pluginDelete != null && pluginDelete.Visible, "the non-built-in effect card has one visible 删除 button");
+            Check(cardsWithChildren == 1, "only plugin cards carry child buttons");
+            Check(pluginDelete != null && (string)pluginDelete.AccessibleName == "删除插件 面板测试特效", "delete button is labelled for accessibility with its effect name");
+            bool placedWell = false;
+            if (pluginDelete != null && pluginCard != null)
+            {
+                Rectangle b = pluginDelete.Bounds;
+                int rightMargin = pluginCard.Width - b.Right;
+                placedWell = b.Left > pluginCard.Width / 2 && rightMargin >= 8 && rightMargin <= 30 &&
+                    Math.Abs((b.Top + b.Bottom) / 2.0 - pluginCard.Height / 2.0) <= 1.0;
+            }
+            Check(placedWell, "delete button sits inside the card's right edge, vertically centred");
+            int tail = page.AutoScrollMinSize.Height - maxCardBottom;
+            Check(tail >= 20 && tail <= 75, "page content ends with the card grid (no empty manager band below it)");
+            object captionLabel = Field(page, "_effectsCaption");
+            string caption = captionLabel == null ? "" : (string)Field(captionLabel, "Trailing");
+            Check(caption.IndexOf("共 9 种", StringComparison.Ordinal) >= 0, "effects caption counts the plugin card in the single grid");
+
+            Type settingsType = _form.GetType().Assembly.GetType("DesktopTurntable.AppSettings");
+            MethodInfo getBackdrop = settingsType.GetMethod("GetBackdropEffect", Flags);
+            string backdropBefore = (string)getBackdrop.Invoke(null, null);
+            bool sawConfirmation = false;
+            // The modal MessageBox loop does not tick a WinForms Timer, so answer it from a
+            // short-lived background thread the same way an external UI-automation driver would.
+            uint testPid = (uint)Process.GetCurrentProcess().Id;
+            Thread answer = new Thread(delegate()
+            {
+                int misses = 0;
+                for (int i = 0; i < 120; i++)
+                {
+                    Thread.Sleep(60);
+                    bool found = false;
+                    bool fallback = i > 25;
+                    EnumWindows(delegate(IntPtr hWnd, IntPtr lParam)
+                    {
+                        if (!IsWindowVisible(hWnd)) return true;
+                        uint pid;
+                        GetWindowThreadProcessId(hWnd, out pid);
+                        if (pid != testPid) return true;
+                        StringBuilder cls = new StringBuilder(64);
+                        GetClassName(hWnd, cls, cls.Capacity);
+                        if (cls.ToString() != "#32770") return true;
+                        StringBuilder title = new StringBuilder(256);
+                        GetWindowText(hWnd, title, title.Capacity);
+                        string dialogTitle = title.ToString();
+                        if (dialogTitle == "删除插件")
+                        {
+                            found = true;
+                            sawConfirmation = true;
+                            PostMessage(hWnd, WM_COMMAND, new IntPtr(6), IntPtr.Zero); // IDYES
+                        }
+                        else if (fallback)
+                        {
+                            // Safety valve: never let a renamed dialog hang the test suite.
+                            PostMessage(hWnd, WM_COMMAND, new IntPtr(2), IntPtr.Zero); // IDCANCEL
+                        }
+                        return true;
+                    }, IntPtr.Zero);
+                    if (found) misses = 0;
+                    else if (sawConfirmation && ++misses >= 3) break;
+                }
+            });
+            answer.IsBackground = true;
+            answer.Start();
+            MethodInfo onClick = typeof(Control).GetMethod("OnClick", Flags, null, new Type[] { typeof(EventArgs) }, null);
+            onClick.Invoke(pluginDelete, new object[] { EventArgs.Empty });
+            answer.Join(10000);
+            Pump(250);
+            Check(sawConfirmation, "pressing the card's delete button opens the existing delete confirmation");
+            Check(!File.Exists(pluginDll), "confirming removes the plugin DLL");
+            Check(BackdropEffectRegistry.PluginCount == 0 && BackdropEffectRegistry.All().Count == 8, "registry drops the plugin after confirmation");
+            cards = (IList)Field(page, "_cards");
+            Check(cards.Count == 8, "grid refreshes back to the 8 built-in cards");
+            bool deleteButtonsLeft = false;
+            for (int i = 0; i < cards.Count; i++)
+                if (((Control)cards[i]).Controls.Count > 0) deleteButtonsLeft = true;
+            Check(!deleteButtonsLeft, "no delete buttons remain after the plugin is removed");
+            Check(CurrentKey() == "backdrop-home" && (string)getBackdrop.Invoke(null, null) == backdropBefore,
+                "removing a plugin keeps the current backdrop selection unchanged");
+            caption = (string)Field(Field(page, "_effectsCaption"), "Trailing");
+            Check(caption.IndexOf("共 8 种", StringComparison.Ordinal) >= 0, "caption updates to 8 effects after deletion");
+        }
+        finally
+        {
+            BackdropEffectRegistry.DirectoryOverride = oldOverride;
+            try { BackdropEffectRegistry.Reload(); } catch (Exception ex) { Console.WriteLine("  restore reload failed: " + ex.Message); }
+            try { if (_form != null && CurrentKey() == "backdrop-home") Invoke(_form, "RefreshAll"); } catch { }
+            try { Directory.Delete(tempDir, true); } catch { }
+        }
+    }
+
     [STAThread]
     private static int Main()
     {
@@ -367,6 +569,7 @@ internal static class PanelScrollTests
             TestRefreshKeepsScrollAndLayout();
             TestReportedBackdropReturnPath();
             TestWheelOverSliders();
+            TestBackdropGridInlineDelete();
         }
         catch (Exception ex)
         {

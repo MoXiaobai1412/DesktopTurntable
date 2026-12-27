@@ -443,8 +443,7 @@ namespace DesktopTurntable
 
         protected override void OnPaintBackground(PaintEventArgs e)
         {
-            Color bg = (Parent != null) ? Parent.BackColor : PanelTheme.PageBg;
-            e.Graphics.Clear(bg);
+            e.Graphics.Clear(BackColor);
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -2515,15 +2514,22 @@ namespace DesktopTurntable
 
     internal sealed class EffectCard : Control
     {
+        private const float DeleteWidth = 58f;
+        private const float DeleteHeight = 30f;
+        private const float DeleteRightMargin = 14f;
+        private const float DeleteGap = 12f;
         public readonly string EffectId;
         public readonly string DisplayName;
+        public readonly string SourcePath;
         public readonly string Description;
         public readonly bool Animated;
         public readonly bool BuiltIn;
         public event Action<string> SelectedRequested;
+        public event Action<EffectCard> DeleteRequested;
         private bool _selected;
         private bool _hover;
         private readonly HoverAnimator _glow;
+        private readonly PillButton _deleteButton;
 
         public EffectCard(BackdropEffectEntry entry, string description)
         {
@@ -2532,6 +2538,7 @@ namespace DesktopTurntable
             BackColor = PanelTheme.PageBg;
             EffectId = entry.Id;
             DisplayName = entry.DisplayName;
+            SourcePath = entry.Source ?? "";
             Description = description ?? "";
             Animated = entry.Animated;
             BuiltIn = entry.BuiltIn;
@@ -2540,12 +2547,34 @@ namespace DesktopTurntable
             AccessibleRole = AccessibleRole.RadioButton;
             AccessibleName = entry.DisplayName;
             _glow = new HoverAnimator(this);
+            if (!BuiltIn)
+            {
+                _deleteButton = new PillButton("删除", PillButtonStyle.Danger);
+                _deleteButton.Font = PanelTheme.GetFont(12.5f, FontStyle.Bold);
+                _deleteButton.AccessibleName = "删除插件 " + entry.DisplayName;
+                _deleteButton.BackColor = CardFill;
+                _deleteButton.Click += delegate { if (DeleteRequested != null) DeleteRequested(this); };
+                Controls.Add(_deleteButton);
+            }
+        }
+
+        private Color CardFill
+        {
+            get { return _selected ? Color.FromArgb(239, 246, 255) : (_hover ? Color.FromArgb(250, 251, 253) : PanelTheme.Card); }
         }
 
         public bool Selected
         {
             get { return _selected; }
-            set { if (_selected != value) { _selected = value; Invalidate(); } }
+            set
+            {
+                if (_selected != value)
+                {
+                    _selected = value;
+                    if (_deleteButton != null) _deleteButton.BackColor = CardFill;
+                    Invalidate();
+                }
+            }
         }
 
         public static string Describe(string id)
@@ -2663,12 +2692,23 @@ namespace DesktopTurntable
             float s = PanelTheme.UiScale;
             float w = Width / s, h = Height / s;
             RectangleF card = new RectangleF(1f, 1f, w - 2f, h - 2f);
-            PanelTheme.FillRound(g, card, 14f, _selected ? Color.FromArgb(239, 246, 255) : (_hover ? Color.FromArgb(250, 251, 253) : PanelTheme.Card));
+            PanelTheme.FillRound(g, card, 14f, CardFill);
             PanelTheme.DrawRound(g, card, 14f, _selected ? PanelTheme.Accent : (_hover ? PanelTheme.BorderStrong : PanelTheme.Border), _selected ? 1.8f : 1f);
             PaintSwatch(g, new RectangleF(12f, (h - 46f) / 2f, 46f, 46f), EffectId);
 
             float textX = 70f;
-            float titleW = w - textX - 46f;
+            float rx = w - 24f, ry = 21f;
+            float titleW;
+            if (!BuiltIn)
+            {
+                float buttonLeft = w - DeleteRightMargin - DeleteWidth;
+                rx = buttonLeft - DeleteGap - 10f;
+                titleW = rx - 10f - 8f - textX;
+            }
+            else
+            {
+                titleW = w - textX - 46f;
+            }
             PanelTheme.DrawText(g, DisplayName, PanelTheme.GetFont(14.5f, FontStyle.Bold), PanelTheme.TextPrimary, textX, 12f, titleW, 22f, StringAlignment.Near, StringAlignment.Center, false, true);
             PanelTheme.DrawText(g, Description, PanelTheme.GetFont(11.5f), PanelTheme.TextSecondary, textX, 33f, titleW, 17f, StringAlignment.Near, StringAlignment.Center, false, true);
 
@@ -2690,7 +2730,6 @@ namespace DesktopTurntable
                 PanelTheme.DrawText(g, "动态", bf, Color.FromArgb(3, 105, 161), b.X, b.Y, b.Width, b.Height, StringAlignment.Center, StringAlignment.Center);
             }
 
-            float rx = w - 24f, ry = 21f;
             if (_selected)
             {
                 using (SolidBrush fill = new SolidBrush(PanelTheme.Accent))
@@ -2705,8 +2744,21 @@ namespace DesktopTurntable
             if (!_selected) PanelTheme.DrawHoverGlow(g, card, 14f, _glow.Amount);
         }
 
-        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
-        protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            if (_deleteButton != null)
+            {
+                float s = PanelTheme.UiScale;
+                int bw = (int)Math.Round(DeleteWidth * s);
+                int bh = (int)Math.Round(DeleteHeight * s);
+                int right = Width - (int)Math.Round(DeleteRightMargin * s);
+                _deleteButton.SetBounds(right - bw, (Height - bh) / 2, bw, bh);
+            }
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; if (_deleteButton != null) _deleteButton.BackColor = CardFill; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; if (_deleteButton != null) _deleteButton.BackColor = CardFill; Invalidate(); base.OnMouseLeave(e); }
         protected override void OnClick(EventArgs e)
         {
             base.OnClick(e);

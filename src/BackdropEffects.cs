@@ -266,7 +266,9 @@ namespace DesktopTurntable
             e.DisplayName = name;
             e.Animated = animated;
             e.BuiltIn = builtIn;
-            e.Enabled = builtIn || _disabled == null || !_disabled.Contains(id.ToLowerInvariant());
+            // 灰幕特效的启用/停用入口已移除：所有已安装的灰幕特效都保持可用。
+            // 旧版本写入 effects\.disabled 的残留状态不再生效，避免特效被隐藏后无处重新启用。
+            e.Enabled = true;
             e.Source = source;
             e.Effect = fx;
             entries.Add(e);

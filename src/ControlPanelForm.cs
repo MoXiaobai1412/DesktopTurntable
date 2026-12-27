@@ -113,6 +113,20 @@ namespace DesktopTurntable
             catch { }
         }
 
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            // The bottom-right update progress bar yields to the large progress card on the update page.
+            UpdateProgress.Raise();
+        }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            base.OnFormClosed(e);
+            // If an update is still running, the bottom-right progress bar takes over again.
+            UpdateProgress.Raise();
+        }
+
         private void BuildChrome()
         {
             _sidebar = new SidebarControl();

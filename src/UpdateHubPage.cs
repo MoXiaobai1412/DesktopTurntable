@@ -65,6 +65,30 @@ namespace DesktopTurntable
                 AppSettings.SetAutoUpdate(_autoCard.Toggle.Checked);
                 _notify(_autoCard.Toggle.Checked ? "已开启自动更新：发现新版并校验通过后会自动重启安装。" : "已切换为手动更新：新版只提醒，由你确认下载。", true);
             };
+            UpdateProgress.Changed += OnUpdateProgressChanged;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) UpdateProgress.Changed -= OnUpdateProgressChanged;
+            base.Dispose(disposing);
+        }
+
+        private void OnUpdateProgressChanged()
+        {
+            if (IsDisposed) return;
+            try
+            {
+                if (IsHandleCreated)
+                {
+                    BeginInvoke(new Action(delegate
+                    {
+                        if (IsDisposed) return;
+                        UpdateButtons();
+                    }));
+                }
+            }
+            catch { }
         }
 
         public void RefreshState()
@@ -100,17 +124,18 @@ namespace DesktopTurntable
 
         private void UpdateButtons()
         {
-            bool busy = _checking || _updating;
+            bool updatingNow = UpdateProgress.Snapshot().Active;
+            bool busy = _checking || _updating || updatingNow;
             _checkButton.Enabled = !busy;
             _checkButton.Text = _checking ? "正在检查…" : "检查更新";
             if (!string.IsNullOrEmpty(_staged))
             {
-                _updateButton.Text = "重启并更新";
-                _updateButton.Enabled = !_updating && !_checking;
+                _updateButton.Text = updatingNow ? "正在更新…" : "重启并更新";
+                _updateButton.Enabled = !_updating && !_checking && !updatingNow;
             }
             else if (_latest != null && _latest.IsNewer)
             {
-                _updateButton.Text = _updating ? "正在下载并校验…" : "下载并安装 v" + _latest.Version;
+                _updateButton.Text = (_updating || updatingNow) ? "正在下载并校验…" : "下载并安装 v" + _latest.Version;
                 _updateButton.Enabled = !busy;
             }
             else
@@ -124,7 +149,7 @@ namespace DesktopTurntable
 
         private void StartCheck(bool silent)
         {
-            if (_checking || _updating) return;
+            if (_checking || _updating || UpdateProgress.Snapshot().Active) return;
             _checking = true;
             SetStatus(false, false, false, "正在检查新版本…", "正在连接 GitHub Releases，对照当前版本 v" + AppVersion.Current + "。");
             UpdateButtons();
@@ -206,10 +231,13 @@ namespace DesktopTurntable
 
         private void LaunchStaged()
         {
+            string version = _latest != null ? _latest.Version : "";
+            UpdateProgress.BeginInstall(version);
             string error;
             bool launched = UpdateInstaller.LaunchAndExit(_staged, out error);
             if (!launched)
             {
+                UpdateProgress.Fail("无法启动更新助手。");
                 _notify("无法启动更新助手：" + (error ?? "未知错误"), false);
                 return;
             }
@@ -288,6 +316,12 @@ namespace DesktopTurntable
             float w = Width / PanelTheme.UiScale, h = Height / PanelTheme.UiScale;
             RectangleF card = new RectangleF(0.5f, 0.5f, w - 1f, h - 1f);
             PanelTheme.FillRound(g, card, 16f, PanelTheme.Card);
+            UpdateProgressSnapshot progress = UpdateProgress.Snapshot();
+            if (progress.Active)
+            {
+                DrawProgress(g, card, w, h, progress);
+                return;
+            }
             PanelTheme.DrawRound(g, card, 16f, PanelTheme.Border, 1f);
 
             // Current version chip and caption, top-left.
@@ -319,6 +353,62 @@ namespace DesktopTurntable
             PanelTheme.DrawText(g, Detail, PanelTheme.GetFont(12f), PanelTheme.TextSecondary,
                 24f, 82f, w - 48f, 42f, StringAlignment.Near, StringAlignment.Near, true, true);
             PanelTheme.DrawHoverGlow(g, card, 16f, _glow.Amount);
+        }
+
+        private void DrawProgress(Graphics g, RectangleF card, float w, float h, UpdateProgressSnapshot progress)
+        {
+            float fraction = (float)Math.Max(0d, Math.Min(1d, progress.Fraction));
+            float thickness = 12f;
+            float inset = 0.5f + thickness / 2f;
+            RectangleF frame = new RectangleF(inset, inset, w - inset * 2f, h - inset * 2f);
+            using (GraphicsPath path = PanelTheme.RoundPath(frame, 12f))
+            {
+                using (Pen track = new Pen(Color.FromArgb(226, 232, 240), thickness))
+                {
+                    track.LineJoin = LineJoin.Round;
+                    g.DrawPath(track, path);
+                }
+                if (fraction > 0.001f)
+                {
+                    using (Pen fill = new Pen(PanelTheme.Accent, thickness))
+                    {
+                        fill.LineJoin = LineJoin.Round;
+                        fill.StartCap = LineCap.Round;
+                        fill.EndCap = LineCap.Round;
+                        GraphicsState saved = g.Save();
+                        try
+                        {
+                            using (GraphicsPath clip = new GraphicsPath())
+                            {
+                                clip.AddRectangle(new RectangleF(card.X, card.Y, w * fraction, h));
+                                g.SetClip(clip, CombineMode.Intersect);
+                                g.DrawPath(fill, path);
+                            }
+                        }
+                        finally { g.Restore(saved); }
+                    }
+                }
+            }
+
+            int percent = (int)Math.Floor(fraction * 100f);
+            PanelTheme.DrawText(g, percent.ToString() + "%", PanelTheme.GetFont(29f, FontStyle.Bold), PanelTheme.Accent,
+                24f, 28f, w - 48f, 38f, StringAlignment.Center, StringAlignment.Center);
+            string title = "正在更新桌面转盘" + (string.IsNullOrEmpty(progress.Version) ? "" : " v" + progress.Version);
+            PanelTheme.DrawText(g, title, PanelTheme.GetFont(13f, FontStyle.Bold), PanelTheme.TextPrimary,
+                24f, 68f, w - 48f, 20f, StringAlignment.Center, StringAlignment.Center, false, true);
+            string detail;
+            if (!string.IsNullOrEmpty(progress.Phase) && progress.Phase.StartsWith("正在下载", StringComparison.Ordinal))
+            {
+                if (progress.BytesTotal > 0)
+                    detail = "已下载 " + UpdateProgress.FormatBytes(progress.BytesReceived) + " / " + UpdateProgress.FormatBytes(progress.BytesTotal);
+                else if (progress.BytesReceived > 0)
+                    detail = "已下载 " + UpdateProgress.FormatBytes(progress.BytesReceived);
+                else
+                    detail = "正在连接下载服务器…";
+            }
+            else detail = string.IsNullOrEmpty(progress.Phase) ? "请稍候…" : progress.Phase;
+            PanelTheme.DrawText(g, detail, PanelTheme.GetFont(11.5f), PanelTheme.TextSecondary,
+                24f, 90f, w - 48f, 22f, StringAlignment.Center, StringAlignment.Center, false, true);
         }
     }
 }

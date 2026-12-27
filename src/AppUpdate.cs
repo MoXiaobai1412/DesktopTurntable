@@ -16,7 +16,7 @@ namespace DesktopTurntable
     /// <summary>Version of the desktop application itself (plugins and effects have their own versions).</summary>
     internal static class AppVersion
     {
-        public const string Current = "1.9.4";
+        public const string Current = "1.9.5";
         public static readonly string GitHubOwner = "MoXiaobai1412";
         public static readonly string GitHubRepo = "DesktopTurntable";
         public static string ReleasesPage { get { return "https://github.com/" + GitHubOwner + "/" + GitHubRepo + "/releases"; } }
@@ -184,6 +184,45 @@ namespace DesktopTurntable
 
         public static void DownloadToFile(string url, string path)
         {
+            DownloadToFile(url, path, null);
+        }
+
+        /// <summary>Downloads a single URL to disk, reporting received/total bytes as chunks arrive.</summary>
+        private static void DownloadOnce(string url, string path, Action<long, long> progress)
+        {
+            HttpWebRequest request = (HttpWebRequest)WebRequest.Create(url);
+            request.Timeout = 15000;
+            request.ReadWriteTimeout = 30000;
+            request.AllowAutoRedirect = true;
+            request.UserAgent = "DesktopTurntable/" + AppVersion.Current;
+            using (WebResponse response = request.GetResponse())
+            using (Stream input = response.GetResponseStream())
+            using (FileStream output = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                if (input == null) throw new WebException("服务器没有返回文件内容。");
+                long total = response.ContentLength;
+                if (total <= 0)
+                {
+                    HttpWebResponse httpResponse = response as HttpWebResponse;
+                    string length = httpResponse == null ? null : httpResponse.Headers["Content-Length"];
+                    long parsed;
+                    if (long.TryParse(length, out parsed) && parsed > 0) total = parsed;
+                }
+                byte[] buffer = new byte[65536];
+                long received = 0;
+                int read;
+                while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    output.Write(buffer, 0, read);
+                    received += read;
+                    if (progress != null) progress(received, total);
+                }
+                output.Flush();
+            }
+        }
+
+        public static void DownloadToFile(string url, string path, Action<long, long> progress)
+        {
             // raw.githubusercontent.com occasionally answers binary requests with a
             // cached 503 while the small JSON catalogue still loads. Retry the
             // canonical URL, and for repository files fall back to the jsDelivr
@@ -200,11 +239,7 @@ namespace DesktopTurntable
                 {
                     try
                     {
-                        using (TimeoutWebClient wc = new TimeoutWebClient(30000))
-                        {
-                            wc.Headers[HttpRequestHeader.UserAgent] = "DesktopTurntable/" + AppVersion.Current;
-                            wc.DownloadFile(candidates[i], path);
-                        }
+                        DownloadOnce(candidates[i], path, progress);
                         return;
                     }
                     catch (Exception ex)
@@ -600,29 +635,43 @@ namespace DesktopTurntable
 
         public static string DownloadUpdate(UpdateInfo info, out string stagedPath)
         {
+            return DownloadUpdate(info, out stagedPath, null);
+        }
+
+        public static string DownloadUpdate(UpdateInfo info, out string stagedPath, Action<long, long> progress)
+        {
             stagedPath = null;
             if (info == null || string.IsNullOrEmpty(info.DownloadUrl)) return "当前版本没有可下载的更新文件。";
+            UpdateProgress.Begin(info.Version);
             try
             {
                 Directory.CreateDirectory(UpdatesDirectory);
                 string target = Path.Combine(UpdatesDirectory, "DesktopTurntable-" + info.Version + ".exe");
                 string temp = target + ".download";
                 if (File.Exists(temp)) File.Delete(temp);
-                DownloadToFile(info.DownloadUrl, temp);
+                DownloadToFile(info.DownloadUrl, temp, delegate(long received, long total)
+                {
+                    UpdateProgress.ReportDownload(info.Version, received, total);
+                    if (progress != null) progress(received, total);
+                });
+                UpdateProgress.SetPhase("正在校验更新文件（SHA-256）…", 0.88d);
                 string actual = ComputeSha256(temp);
                 if (!string.IsNullOrEmpty(info.Sha256) && !string.Equals(actual, info.Sha256, StringComparison.OrdinalIgnoreCase))
                 {
                     try { File.Delete(temp); } catch { }
+                    UpdateProgress.Fail("更新文件校验失败，已取消安装。");
                     return "更新文件校验失败（SHA-256 不一致），已取消安装。";
                 }
                 if (File.Exists(target)) File.Delete(target);
                 File.Move(temp, target);
                 stagedPath = target;
+                UpdateProgress.Complete();
                 return null;
             }
             catch (Exception ex)
             {
                 AppLog.Error("Download update failed", ex);
+                UpdateProgress.Fail("下载更新失败。");
                 return "下载更新失败：" + ex.Message;
             }
         }
@@ -644,15 +693,21 @@ namespace DesktopTurntable
                 "  Start-Sleep -Milliseconds 250\r\n" +
                 "}\r\n" +
                 "if (Get-Process -Id $oldPid -ErrorAction SilentlyContinue) { Note 'old process is still running; replacing anyway' }\r\n" +
+                "$sourceHash=(Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash\r\n" +
                 "$done=$false\r\n" +
                 "for ($i=0; $i -lt 240; $i++) {\r\n" +
-                "  try { Copy-Item -LiteralPath $source -Destination $target -Force -ErrorAction Stop; $done=$true; break } catch { Start-Sleep -Milliseconds 250 }\r\n" +
+                "  try {\r\n" +
+                "    Copy-Item -LiteralPath $source -Destination $target -Force -ErrorAction Stop\r\n" +
+                "    $targetHash=(Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash\r\n" +
+                "    if ($targetHash -ne $sourceHash) { throw 'copied file hash mismatch' }\r\n" +
+                "    $done=$true; break\r\n" +
+                "  } catch { Start-Sleep -Milliseconds 250 }\r\n" +
                 "}\r\n" +
                 "if ($done) {\r\n" +
                 "  Note ('replaced ' + $target)\r\n" +
                 "  $dir=Split-Path -Parent $target\r\n" +
-                "  for ($i=0; $i -lt 3; $i++) {\r\n" +
-                "    try { Start-Process -FilePath $target -WorkingDirectory $dir; Note 'restarted'; break } catch { Note ('restart failed: ' + $_.Exception.Message); Start-Sleep -Milliseconds 500 }\r\n" +
+                "  for ($i=0; $i -lt 6; $i++) {\r\n" +
+                "    try { Start-Process -FilePath $target -WorkingDirectory $dir; Note 'restarted'; break } catch { Note ('restart failed: ' + $_.Exception.Message); Start-Sleep -Milliseconds 700 }\r\n" +
                 "  }\r\n" +
                 "} else { Note 'failed: could not replace the executable' }\r\n";
             return ps;

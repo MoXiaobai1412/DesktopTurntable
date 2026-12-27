@@ -59,6 +59,10 @@ namespace DesktopTurntable
         private int _pressDelayMs = LongPressMs;
         // Advanced wheel-space mode: left+right held together on a non-desktop window.
         private bool _advancedCandidate;
+        // A press whose desktop/non-desktop classification is still pending. Resolving it via
+        // DesktopListView/Explorer is deliberately deferred out of the low-level mouse hook so a
+        // busy or restarting shell can never stall global mouse input (and the taskbar) for everyone.
+        private bool _needsDesktopCheck;
         private bool _advancedArmed;
         private bool _advancedRightOwned;
         private int _advancedHoldTick;
@@ -543,6 +547,33 @@ namespace DesktopTurntable
                 int dy = cur.Y - _downY;
                 if (dx * dx + dy * dy > threshold * threshold) { CancelPress(); return; }
 
+                if (_needsDesktopCheck)
+                {
+                    _needsDesktopCheck = false;
+                    bool onDesktop = true;
+                    IntPtr lv = IntPtr.Zero;
+                    try
+                    {
+                        lv = DesktopListView.Find();
+                        if (lv == IntPtr.Zero || !DesktopListView.IsPointOnDesktop(lv, new Native.POINT { X = _downX, Y = _downY })) onDesktop = false;
+                    }
+                    catch (Exception ex)
+                    {
+                        AppLog.Debug("Deferred desktop lookup failed: " + ex.Message);
+                        onDesktop = false;
+                    }
+                    bool advancedCandidate = onDesktop == false && AppSettings.IsSpaceEnabled() && AppSettings.IsAdvancedSpaceEnabled() && !AppSettings.IsGameModeOn();
+                    if (!onDesktop && !advancedCandidate) { CancelPress(); return; }
+                    _pressLv = lv;
+                    _advancedCandidate = advancedCandidate;
+                    _advancedArmed = advancedCandidate && _hookRightDown;
+                    _advancedRightOwned = _advancedArmed;
+                    // If the right button was already held when the left press began, the sensitivity
+                    // delay counts from the original press; otherwise from the right-button press.
+                    _advancedHoldTick = _advancedArmed ? _downTick : 0;
+                    _advancedActive = false;
+                }
+
                 if (_advancedCandidate)
                 {
                     // Advanced mode waits until both buttons have been held for the sensitivity delay.
@@ -775,6 +806,7 @@ namespace DesktopTurntable
             if (!_enabled || _active || _pressed) return;
             IntPtr lv = IntPtr.Zero;
             bool onDesktop = true;
+            bool deferred = false;
 #if TESTHOOKS
             if (TestMode && TestNonDesktopPress) onDesktop = false;
 #endif
@@ -784,11 +816,18 @@ namespace DesktopTurntable
             }
             else
             {
-                lv = DesktopListView.Find();
-                if (lv == IntPtr.Zero || !DesktopListView.IsPointOnDesktop(lv, new Native.POINT(x, y))) onDesktop = false;
+                // Never call into Explorer from this low-level hook: DesktopListView.Find and the
+                // synchronous ListView messages can block while Explorer is restarting (for example
+                // right after an update), which used to make the taskbar and pointer feel frozen.
+                // Record the press now and classify it asynchronously in TimerProc.
+                deferred = true;
             }
-            bool advanced = onDesktop == false && AppSettings.IsSpaceEnabled() && AppSettings.IsAdvancedSpaceEnabled() && !AppSettings.IsGameModeOn();
-            if (!onDesktop && !advanced) return;
+            bool advanced = false;
+            if (!deferred)
+            {
+                advanced = onDesktop == false && AppSettings.IsSpaceEnabled() && AppSettings.IsAdvancedSpaceEnabled() && !AppSettings.IsGameModeOn();
+                if (!onDesktop && !advanced) return;
+            }
             _pressed = true;
             _downX = x;
             _downY = y;
@@ -803,6 +842,7 @@ namespace DesktopTurntable
             _advancedRightOwned = _advancedArmed;
             _advancedHoldTick = _advancedArmed ? _downTick : 0;
             _advancedActive = false;
+            _needsDesktopCheck = deferred;
             EnsureTimer();
         }
 
@@ -810,6 +850,7 @@ namespace DesktopTurntable
         {
             _pressed = false;
             _advancedCandidate = false;
+            _needsDesktopCheck = false;
             _advancedArmed = false;
             _advancedRightOwned = false;
             _advancedHoldTick = 0;
@@ -883,6 +924,7 @@ namespace DesktopTurntable
             bool ownedRightRelease = _advancedRightOwned;
             _pressed = false;
             _advancedCandidate = false;
+            _needsDesktopCheck = false;
             _advancedArmed = false;
             // Keep ownership across the hand-off from "candidate" to "active": when the right
             // button went down after our left press (or before it), the matching button-up
@@ -1858,6 +1900,7 @@ namespace DesktopTurntable
             _active = false;
             _pressed = false;
             _advancedCandidate = false;
+            _needsDesktopCheck = false;
             _advancedArmed = false;
             _advancedRightOwned = false;
             _advancedActive = false;

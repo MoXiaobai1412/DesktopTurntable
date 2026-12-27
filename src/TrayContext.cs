@@ -15,6 +15,7 @@ namespace DesktopTurntable
         private readonly ContextMenuStrip _menu;
         private readonly Form _invoker;
         private readonly Icon _icon;
+        private readonly UpdateProgressNotifier _progressNotifier;
         private ToolStripMenuItem _startupItem;
         private ToolStripMenuItem _spaceItem;
         private bool _exiting;
@@ -35,6 +36,7 @@ namespace DesktopTurntable
             _invoker.Size = new Size(1, 1);
             _invoker.Opacity = 0;
             IntPtr unused = _invoker.Handle;
+            _progressNotifier = new UpdateProgressNotifier(_invoker);
 
             _icon = LoadAppIcon();
             _menu = new ContextMenuStrip();
@@ -210,6 +212,15 @@ namespace DesktopTurntable
             try { tray._tray.Visible = false; } catch { }
         }
 
+        internal static bool IsRestartPending
+        {
+            get
+            {
+                TrayContext tray = _instance;
+                return tray != null && tray._restartPending;
+            }
+        }
+
         /// <summary>Called once after startup. Version checks only concern the app itself, never plugin catalog versions.</summary>
         internal static void RunStartupUpdateCheck()
         {
@@ -233,11 +244,13 @@ namespace DesktopTurntable
                             if (auto && !string.IsNullOrEmpty(staged))
                             {
                                 tray._tray.ShowBalloonTip(3500, "桌面转盘", "发现新版本 v" + info.Version + "，已自动下载，正在重启完成更新…", ToolTipIcon.Info);
+                                UpdateProgress.BeginInstall(info.Version);
                                 if (UpdateInstaller.LaunchAndExit(staged, out error))
                                 {
                                     tray.ShutdownAndExit();
                                     return;
                                 }
+                                UpdateProgress.Fail("无法启动更新助手。");
                             }
                             string message = "发现新版本 v" + info.Version + "。打开控制面板 → 更新与下载，可查看说明并手动更新。";
                             if (auto && !string.IsNullOrEmpty(error)) message += "（自动更新失败：" + error + "）";
@@ -293,6 +306,7 @@ namespace DesktopTurntable
             catch (Exception ex) { AppLog.Error("Controller shutdown failed", ex); }
             try
             {
+                if (_progressNotifier != null) _progressNotifier.Dispose();
                 _tray.Visible = false;
                 _tray.Dispose();
                 _menu.Dispose();

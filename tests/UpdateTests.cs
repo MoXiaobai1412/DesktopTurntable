@@ -62,7 +62,7 @@ namespace DesktopTurntable
         private static int Main()
         {
             // ---------- version ----------
-            Check(AppVersion.Current == "1.9.4", "current version is 1.9.4");
+            Check(AppVersion.Current == "1.9.5", "current version is 1.9.5");
             Check(VersionMath.IsNewer("1.6.0", "1.5.0"), "1.6.0 is newer than 1.5.0");
             Check(!VersionMath.IsNewer("1.5.0", "1.5.0"), "equal versions are not newer");
             Check(VersionMath.IsNewer("v1.6", "1.5.9"), "v-prefixed minor bump is newer");
@@ -180,6 +180,39 @@ namespace DesktopTurntable
             List<InstalledPluginRef> realInstalled = MarketService.InstalledPlugins();
             Check(realInstalled != null, "store: installed plugins can be listed");
 
+            // ---------- update progress state ----------
+            int progressEvents = 0;
+            Action progressHandler = delegate { progressEvents++; };
+            UpdateProgress.Changed += progressHandler;
+            try
+            {
+                UpdateProgress.Begin("1.9.5");
+                UpdateProgressSnapshot p = UpdateProgress.Snapshot();
+                Check(p.Active && p.Version == "1.9.5" && p.Fraction == 0d && progressEvents > 0, "progress: begin activates at 0% and notifies");
+                UpdateProgress.ReportDownload("1.9.5", 50, 100);
+                p = UpdateProgress.Snapshot();
+                Check(p.Active && p.BytesReceived == 50 && p.BytesTotal == 100 && Math.Abs(p.Fraction - 0.425d) < 1e-9d, "progress: download maps bytes into the first 85%");
+                UpdateProgress.Begin("1.9.5");
+                UpdateProgress.ReportDownload("1.9.5", 1234, 0);
+                p = UpdateProgress.Snapshot();
+                Check(p.Active && p.BytesReceived == 1234 && p.BytesTotal == 0 && p.Fraction == 0d, "progress: unknown total keeps byte count without a fake percentage");
+                UpdateProgress.SetPhase("正在校验更新文件（SHA-256）…", 0.88d);
+                p = UpdateProgress.Snapshot();
+                Check(p.Active && p.Phase.IndexOf("SHA-256", StringComparison.Ordinal) >= 0 && Math.Abs(p.Fraction - 0.88d) < 1e-9d, "progress: verification phase is reported");
+                UpdateProgress.BeginInstall("1.9.5");
+                p = UpdateProgress.Snapshot();
+                Check(p.Active && p.Phase.IndexOf("安装", StringComparison.Ordinal) >= 0 && Math.Abs(p.Fraction - 0.96d) < 1e-9d, "progress: install hand-off is reported");
+                UpdateProgress.Complete();
+                Check(!UpdateProgress.Snapshot().Active, "progress: complete clears the active state");
+                UpdateProgress.Begin("1.9.5");
+                UpdateProgress.Fail("下载更新失败。");
+                p = UpdateProgress.Snapshot();
+                Check(!p.Active && p.Error == "下载更新失败。", "progress: failure clears the active state and keeps the message");
+                Check(UpdateProgress.FormatBytes(512) == "512 B" && UpdateProgress.FormatBytes(1536) == "1.5 KB" &&
+                    UpdateProgress.FormatBytes(5L * 1024 * 1024) == "5.0 MB", "progress: byte formatting switches units");
+            }
+            finally { UpdateProgress.Changed -= progressHandler; }
+
             // ---------- update helper script ----------
             string script = UpdateInstaller.BuildApplyScript(@"C:\stage\it's.exe", @"D:\app\DesktopTurntable.exe", 4321);
             Check(script.IndexOf("$oldPid=4321", StringComparison.Ordinal) >= 0, "helper: waiting pid embedded");
@@ -190,6 +223,9 @@ namespace DesktopTurntable
             Check(script.IndexOf("Start-Process -FilePath $target -WorkingDirectory $dir", StringComparison.Ordinal) >= 0, "helper: restarts with working directory");
             Check(script.IndexOf("apply-update.log", StringComparison.Ordinal) >= 0, "helper: writes diagnostics log");
             Check(script.IndexOf("Wait-Process", StringComparison.Ordinal) < 0, "helper: no fixed short Wait-Process timeout");
+            Check(script.IndexOf("Get-FileHash -LiteralPath $source -Algorithm SHA256", StringComparison.Ordinal) >= 0 &&
+                script.IndexOf("Get-FileHash -LiteralPath $target -Algorithm SHA256", StringComparison.Ordinal) >= 0 &&
+                script.IndexOf("hash mismatch", StringComparison.Ordinal) >= 0, "helper: verifies the copied executable hash before restart");
 
             // Windows PowerShell 5.1 decodes BOM-less scripts with the ANSI code page.
             // The shipped helper must carry a UTF-8 BOM so Chinese install paths survive.

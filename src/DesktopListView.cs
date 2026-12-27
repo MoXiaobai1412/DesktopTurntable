@@ -262,7 +262,9 @@ namespace DesktopTurntable
                 int size = Marshal.SizeOf(typeof(Native.LVHITTESTINFO));
                 if (!WriteStruct(info, 0, size)) return false;
                 // Send LVM_HITTEST with the structure in the target process. The return value is the item index.
-                IntPtr result = Native.SendMessage(_lv, Native.LVM_HITTEST, IntPtr.Zero, _memory);
+                // A bounded wait keeps a busy or restarting Explorer from freezing our UI thread.
+                IntPtr result;
+                if (!SendWithTimeout(Native.LVM_HITTEST, IntPtr.Zero, _memory, out result)) return false;
                 object readBack = ReadStruct(0, typeof(Native.LVHITTESTINFO), size);
                 if (readBack == null) return false;
                 info = (Native.LVHITTESTINFO)readBack;
@@ -286,7 +288,8 @@ namespace DesktopTurntable
                 UIntPtr transferred;
                 if (!Native.WriteProcessMemoryBytes(_process, item.pszText, zero, new UIntPtr((uint)zero.Length), out transferred)) return null;
                 if (!WriteStruct(item, 0, size)) return null;
-                Native.SendMessage(_lv, Native.LVM_GETITEMTEXTW, new IntPtr(index), _memory);
+                IntPtr textResult;
+                if (!SendWithTimeout(Native.LVM_GETITEMTEXTW, new IntPtr(index), _memory, out textResult)) return null;
                 byte[] buffer = new byte[TextChars * 2];
                 if (!Native.ReadProcessMemoryBytes(_process, item.pszText, buffer, new UIntPtr((uint)buffer.Length), out transferred)) return null;
                 int length = 0;
@@ -307,7 +310,8 @@ namespace DesktopTurntable
                 rect.Bottom = 0;
                 int size = Marshal.SizeOf(typeof(Native.RECT));
                 if (!WriteStruct(rect, 0, size)) return false;
-                IntPtr result = Native.SendMessage(_lv, Native.LVM_GETITEMRECT, new IntPtr(index), _memory);
+                IntPtr result;
+                if (!SendWithTimeout(Native.LVM_GETITEMRECT, new IntPtr(index), _memory, out result)) return false;
                 if (result == IntPtr.Zero) return false;
                 object readBack = ReadStruct(0, typeof(Native.RECT), size);
                 if (readBack == null) return false;
@@ -332,6 +336,20 @@ namespace DesktopTurntable
                 finally
                 {
                     Marshal.FreeHGlobal(local);
+                }
+            }
+
+            private bool SendWithTimeout(uint message, IntPtr wParam, IntPtr lParam, out IntPtr result, uint timeoutMs = 250)
+            {
+                result = IntPtr.Zero;
+                try
+                {
+                    return Native.SendMessageTimeout(_lv, message, wParam, lParam, Native.SMTO_ABORTIFHUNG, timeoutMs, out result) != IntPtr.Zero;
+                }
+                catch
+                {
+                    result = IntPtr.Zero;
+                    return false;
                 }
             }
 
