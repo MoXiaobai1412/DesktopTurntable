@@ -205,7 +205,7 @@ namespace DesktopTurntable
             _blurCard = new SettingCard("背景模糊", "开启后进入灰幕时，桌面背景会呈毛玻璃效果；强度可在下方「模糊度」中调节。",
                 GlyphKind.Backdrop, Color.FromArgb(124, 58, 237), Color.FromArgb(245, 243, 255));
             _tuningCard = new BackdropSettingsCard();
-            _backgroundNote = new SectionLabel("灰幕背景特效的挑选、下载与管理，请前往左侧「外观与灰幕 → 灰幕背景」。", "", true);
+            _backgroundNote = new SectionLabel("在左侧「灰幕特效」中切换背景，或到「特效商店」下载更多特效。", "", true);
             Controls.Add(_arrowsCard);
             Controls.Add(_wheelCaption);
             Controls.Add(_shapeCard);

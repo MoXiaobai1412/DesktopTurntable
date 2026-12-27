@@ -16,39 +16,51 @@ namespace DesktopTurntable
         private readonly bool _effect;
         private readonly Action<string, bool> _notify;
         private readonly Action _refreshAll;
-        private readonly Action _goBack;
-        private readonly PillButton _backButton;
+        private readonly PillButton[] _filters = new PillButton[3];
+        private static readonly string[] FilterNames = { "未下载", "待更新", "全部" };
+        private int _selectedFilter = 2;
         private readonly PillButton _reloadButton;
         private readonly SectionLabel _hint;
         private readonly EmptyStateCard _empty;
         private readonly List<StoreRowCard> _cards = new List<StoreRowCard>();
         private List<MarketItem> _items = new List<MarketItem>();
         private string _signature = "";
-        private string _message = "正在准备插件商店…";
+        private string _message;
         private bool _loading;
         private bool _fetchStarted;
         private bool _autoQueued;
         private string _busyId;
 
-        public MarketStorePage(WheelController controller, string kind, Action<string, bool> notify, Action refreshAll, Action goBack)
+        public MarketStorePage(WheelController controller, string kind, Action<string, bool> notify, Action refreshAll)
         {
             _controller = controller;
             _effect = string.Equals(kind, "effect", StringComparison.OrdinalIgnoreCase);
             _notify = notify;
             _refreshAll = refreshAll;
-            _goBack = goBack;
+            _message = _effect ? "正在准备特效商店…" : "正在准备插件商店…";
             BackColor = PanelTheme.PageBg;
             AutoScroll = true;
-            _backButton = new PillButton(_effect ? "← 灰幕背景" : "← 插件拓展", PillButtonStyle.Secondary);
+            for (int i = 0; i < _filters.Length; i++)
+            {
+                int index = i;
+                PillButton button = new PillButton(FilterNames[i], PillButtonStyle.Secondary);
+                button.Click += delegate
+                {
+                    if (_selectedFilter == index) return;
+                    _selectedFilter = index;
+                    PanelScrollLayout.ResetToTop(this);
+                    RefreshState();
+                };
+                _filters[i] = button;
+                Controls.Add(button);
+            }
             _reloadButton = new PillButton("刷新目录", PillButtonStyle.Secondary);
             _hint = new SectionLabel(_message, "", true);
             _hint.HintAlignment = StringAlignment.Near;
             _empty = new EmptyStateCard("商店暂时是空的", "点击右上角「刷新目录」再试一次，或检查网络连接。");
-            Controls.Add(_backButton);
             Controls.Add(_reloadButton);
             Controls.Add(_hint);
             Controls.Add(_empty);
-            _backButton.Click += delegate { if (_goBack != null) _goBack(); };
             _reloadButton.Click += delegate { FetchStore(); };
             _empty.Visible = false;
         }
@@ -71,35 +83,31 @@ namespace DesktopTurntable
             return MarketService.Evaluate(_items, MarketService.InstalledPlugins());
         }
 
-        private static string StateLabel(MarketItemState state)
+        private List<MarketEvaluation> FilterItems(List<MarketEvaluation> all)
         {
-            switch (state)
+            int[] counts = { 0, 0, all.Count };
+            List<MarketEvaluation> result = new List<MarketEvaluation>();
+            foreach (MarketEvaluation item in all)
             {
-                case MarketItemState.Installed: return "已安装";
-                case MarketItemState.UpdateAvailable: return "可更新";
-                case MarketItemState.NameConflict: return "重名跳过";
-                default: return "未安装";
+                int category = item.State == MarketItemState.NotInstalled ? 0 :
+                    item.State == MarketItemState.UpdateAvailable ? 1 : 2;
+                if (category < 2) counts[category]++;
+                if (_selectedFilter == 2 || category == _selectedFilter) result.Add(item);
             }
-        }
-
-        private static string Summary(List<MarketEvaluation> evals)
-        {
-            int installed = 0, updates = 0, conflicts = 0;
-            for (int i = 0; i < evals.Count; i++)
+            for (int i = 0; i < _filters.Length; i++)
             {
-                if (evals[i].State == MarketItemState.Installed) installed++;
-                else if (evals[i].State == MarketItemState.UpdateAvailable) updates++;
-                else if (evals[i].State == MarketItemState.NameConflict) conflicts++;
+                _filters[i].Style = i == _selectedFilter ? PillButtonStyle.Primary : PillButtonStyle.Secondary;
+                _filters[i].Text = FilterNames[i] + "  " + counts[i];
+                _filters[i].AccessibleName = _filters[i].Text + (i == _selectedFilter ? "，已选中" : "");
             }
-            string text = "共 " + evals.Count + " 个" + (evals.Count > 0 ? " · 已安装 " + installed + " · 可更新 " + updates + (conflicts > 0 ? " · 重名跳过 " + conflicts : "") + " · SHA-256 校验" : "");
-            return text;
+            return result;
         }
 
         public void RefreshState()
         {
             using (PanelScrollLayout.Begin(this))
             {
-                List<MarketEvaluation> evals = EvaluateStore();
+                List<MarketEvaluation> evals = FilterItems(EvaluateStore());
                 StringBuilder sb = new StringBuilder();
                 for (int i = 0; i < evals.Count; i++)
                 {
@@ -116,9 +124,15 @@ namespace DesktopTurntable
                     RebuildCards(evals);
                     _signature = sig;
                 }
-                _hint.Title = _message.Length > 0 ? _message : Summary(evals);
+                _hint.Title = _message;
+                _hint.Visible = _message.Length > 0;
+                bool filtered = _items.Count > 0 && _selectedFilter != 2;
+                _empty.Title = filtered ? (_selectedFilter == 0 ? "暂无未下载的项目" : "暂无待更新的项目") :
+                    (_message.Length > 0 ? "暂无可用目录" : "商店暂时是空的");
+                _empty.Subtitle = filtered ? "选择“全部”查看完整目录。" : "点击右上角“刷新目录”重试。";
+                _empty.Invalidate();
                 _hint.Invalidate();
-                _empty.Visible = evals.Count == 0 && !_loading;
+                _empty.Visible = evals.Count == 0 && !_loading && _fetchStarted;
                 _reloadButton.Enabled = !_loading && _busyId == null;
                 _reloadButton.Text = _loading ? "正在拉取…" : "刷新目录";
                 ArrangeAll();
@@ -202,8 +216,8 @@ namespace DesktopTurntable
                     _loading = false;
                     if (error != null)
                     {
-                        _message = "插件商店目录拉取失败：" + error;
-                        if (_notify != null) _notify("插件商店拉取失败：" + error, false);
+                        _message = (_effect ? "特效商店" : "插件商店") + "目录拉取失败：" + error;
+                        if (_notify != null) _notify(_message, false);
                     }
                     else
                     {
@@ -327,18 +341,19 @@ namespace DesktopTurntable
 
         private void ArrangeAll()
         {
-            if (_backButton == null) return;
+            if (_reloadButton == null) return;
             using (PanelScrollLayout.Begin(this))
             {
                 int x = PanelTheme.P(24);
                 int w = Math.Max(PanelTheme.P(240), ClientSize.Width - PanelTheme.P(48));
                 int top = PanelTheme.P(2);
-                int backW = PanelTheme.P(116), reloadW = PanelTheme.P(96);
+                int reloadW = PanelTheme.P(104);
                 int btnH = PanelTheme.P(34);
                 _reloadButton.SetBounds(x + w - reloadW, top, reloadW, btnH);
-                _backButton.SetBounds(_reloadButton.Left - PanelTheme.P(8) - backW, top, backW, btnH);
-                _hint.SetBounds(x, top + PanelTheme.P(2), Math.Max(PanelTheme.P(120), w - backW - reloadW - PanelTheme.P(24)), PanelTheme.P(30));
-                int cardsY = top + PanelTheme.P(42);
+                for (int i = 0; i < _filters.Length; i++)
+                    _filters[i].SetBounds(x + i * PanelTheme.P(112), top, PanelTheme.P(104), btnH);
+                _hint.SetBounds(x, top + btnH + PanelTheme.P(4), w, PanelTheme.P(24));
+                int cardsY = top + btnH + PanelTheme.P(_message.Length > 0 ? 36 : 12);
                 int cardH = PanelTheme.P(86), gap = PanelTheme.P(8);
                 for (int i = 0; i < _cards.Count; i++) _cards[i].SetBounds(x, cardsY + i * (cardH + gap), w, cardH);
                 if (_empty != null) _empty.SetBounds(x, cardsY, w, PanelTheme.P(170));

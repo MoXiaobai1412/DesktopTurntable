@@ -8,37 +8,31 @@ using System.Windows.Forms;
 
 namespace DesktopTurntable
 {
-    /// <summary>外观与灰幕 · 灰幕背景: visual effect chooser (with inline plugin removal) and store entry.</summary>
+    /// <summary>外观与灰幕 · 灰幕特效: visual effect chooser (with inline plugin removal).</summary>
     internal sealed class BackdropCenterPage : Panel
     {
         private readonly WheelController _controller;
         private readonly Action<string, bool> _notify;
         private readonly Action _refreshAll;
-        private readonly Action _openStore;
-        private readonly PillButton _storeButton;
         private readonly PillButton _reloadButton;
         private readonly PillButton _openButton;
         private readonly SectionLabel _effectsCaption;
         private readonly List<EffectCard> _cards = new List<EffectCard>();
         private string _builtSignature = "";
 
-        public BackdropCenterPage(WheelController controller, Action<string, bool> notify, Action refreshAll, Action openStore)
+        public BackdropCenterPage(WheelController controller, Action<string, bool> notify, Action refreshAll)
         {
             _controller = controller;
             _notify = notify;
             _refreshAll = refreshAll;
-            _openStore = openStore;
             BackColor = PanelTheme.PageBg;
             AutoScroll = true;
-            _storeButton = new PillButton("特效商店 →", PillButtonStyle.Primary);
             _reloadButton = new PillButton("重新加载", PillButtonStyle.Secondary);
             _openButton = new PillButton("打开特效文件夹", PillButtonStyle.Secondary);
-            _effectsCaption = new SectionLabel("灰幕背景特效", "", false);
-            Controls.Add(_storeButton);
+            _effectsCaption = new SectionLabel("已安装的灰幕特效", "", false);
             Controls.Add(_reloadButton);
             Controls.Add(_openButton);
             Controls.Add(_effectsCaption);
-            _storeButton.Click += delegate { if (_openStore != null) _openStore(); };
             _reloadButton.Click += OnReload;
             _openButton.Click += OnOpenFolder;
         }
@@ -60,7 +54,7 @@ namespace DesktopTurntable
                     bool sel = currentAvailable && string.Equals(_cards[i].EffectId, current, StringComparison.OrdinalIgnoreCase);
                     _cards[i].Selected = sel;
                 }
-                _effectsCaption.Trailing = "共 " + entries.Count + " 种 · 点击卡片立即切换" + (currentAvailable ? "" : " · 当前设置不可用");
+                _effectsCaption.Trailing = "共 " + entries.Count + " 种" + (currentAvailable ? "" : " · 当前设置不可用");
                 _effectsCaption.Invalidate();
                 ArrangeAll();
             }
@@ -120,7 +114,7 @@ namespace DesktopTurntable
                 catch (Exception ex) { AppLog.Error("Enable effect plugin from card failed", ex); }
                 if (!ok)
                 {
-                    if (_notify != null) _notify("无法启用灰幕背景特效：" + entry.DisplayName, false);
+                    if (_notify != null) _notify("无法启用灰幕特效：" + entry.DisplayName, false);
                     return;
                 }
                 entry = BackdropEffectRegistry.Find(entry.Id);
@@ -128,7 +122,7 @@ namespace DesktopTurntable
             }
             AppSettings.SetBackdropEffect(entry.Id);
             try { _controller.SetBackdropEffect(entry.Id); } catch (Exception ex) { AppLog.Error("SetBackdropEffect from panel failed", ex); }
-            if (_notify != null) _notify("灰幕背景特效已切换为：" + entry.DisplayName, true);
+            if (_notify != null) _notify("灰幕特效已切换为：" + entry.DisplayName, true);
             if (_refreshAll != null) _refreshAll();
         }
 
@@ -212,20 +206,19 @@ namespace DesktopTurntable
 
         private void ArrangeAll()
         {
-            if (_storeButton == null) return;
+            if (_reloadButton == null) return;
             using (PanelScrollLayout.Begin(this))
             {
                 int x = PanelTheme.P(24);
                 int w = Math.Max(PanelTheme.P(240), ClientSize.Width - PanelTheme.P(48));
                 int top = PanelTheme.P(2);
-                _storeButton.SetBounds(x, top, PanelTheme.P(148), PanelTheme.P(38));
                 int openW = PanelTheme.P(132), reloadW = PanelTheme.P(94);
                 _openButton.SetBounds(x + w - openW, top + PanelTheme.P(3), openW, PanelTheme.P(32));
                 _reloadButton.SetBounds(_openButton.Left - PanelTheme.P(8) - reloadW, top + PanelTheme.P(3), reloadW, PanelTheme.P(32));
-                int captionY = top + PanelTheme.P(50);
+                int captionY = top + PanelTheme.P(8);
                 int captionH = PanelTheme.P(20);
-                _effectsCaption.SetBounds(x, captionY, w, captionH);
-                int cardTop = captionY + captionH + PanelTheme.P(8);
+                _effectsCaption.SetBounds(x, captionY, w - openW - reloadW - PanelTheme.P(24), captionH);
+                int cardTop = top + PanelTheme.P(46);
                 int gap = PanelTheme.P(10), colGap = PanelTheme.P(12);
                 int colW = (w - colGap) / 2;
                 int cardH = PanelTheme.P(72);

@@ -176,7 +176,7 @@ namespace DesktopTurntable
             _sidebar.AddChild("space", "space-store", "插件商店", GlyphKind.Store);
             _sidebar.AddGroup("appearance", "外观与灰幕", GlyphKind.Backdrop);
             _sidebar.AddChild("appearance", "appearance-settings", "视图设置", GlyphKind.ShortcutArrow);
-            _sidebar.AddChild("appearance", "backdrop-home", "灰幕背景", GlyphKind.Backdrop);
+            _sidebar.AddChild("appearance", "backdrop-home", "灰幕特效", GlyphKind.Backdrop);
             _sidebar.AddChild("appearance", "backdrop-store", "特效商店", GlyphKind.Store);
             _sidebar.AddItem("icons", "自定义图标", GlyphKind.Folder);
             _sidebar.AddItem("help", "使用说明", GlyphKind.Help);
@@ -214,11 +214,11 @@ namespace DesktopTurntable
             Action<string, bool> notify = delegate(string m, bool ok) { ShowToast(m, ok); };
             _generalPage = new GeneralSettingsPage(_controller, notify, ApplyShortcutArrows, RefreshAll);
             _spaceSettingsPage = new SpaceSettingsPage(notify, RefreshAll);
-            _spacePluginsPage = new PluginGroupPage(_controller, false, notify, RefreshAll, delegate { Navigate("space-store"); });
-            _spaceStorePage = new MarketStorePage(_controller, "expansion", notify, RefreshAll, delegate { Navigate("space-plugins"); });
+            _spacePluginsPage = new PluginGroupPage(_controller, false, notify, RefreshAll);
+            _spaceStorePage = new MarketStorePage(_controller, "expansion", notify, RefreshAll);
             _appearanceSettingsPage = new AppearanceSettingsPage(_controller, notify, RefreshAll, ApplyShortcutArrows);
-            _backdropPage = new BackdropCenterPage(_controller, notify, RefreshAll, delegate { Navigate("backdrop-store"); });
-            _backdropStorePage = new MarketStorePage(_controller, "effect", notify, RefreshAll, delegate { Navigate("backdrop-home"); });
+            _backdropPage = new BackdropCenterPage(_controller, notify, RefreshAll);
+            _backdropStorePage = new MarketStorePage(_controller, "effect", notify, RefreshAll);
             _iconsPage = new IconRepositoryPage(delegate(string m, bool ok) { ShowToast(m, ok); });
             _iconsPage.PinsChanged += delegate { RefreshAll(); };
             _helpPage = new HelpPage(delegate(string key) { Navigate(key); });
@@ -554,7 +554,7 @@ namespace DesktopTurntable
                     break;
                 case "space-store":
                     _header.Title = "转盘空间 · 插件商店";
-                    _header.Subtitle = "只展示转盘空间拓展插件；可直接下载、更新、启用或删除。";
+                    _header.Subtitle = "按下载和更新状态筛选转盘空间拓展。";
                     _spaceStorePage.RefreshState();
                     break;
                 case "appearance-settings":
@@ -563,13 +563,13 @@ namespace DesktopTurntable
                     _appearanceSettingsPage.RefreshState();
                     break;
                 case "backdrop-home":
-                    _header.Title = "外观与灰幕 · 灰幕背景";
+                    _header.Title = "外观与灰幕 · 灰幕特效";
                     _header.Subtitle = "挑选、启用或管理灰幕特效；灰幕外观参数请前往左侧「视图设置」。";
                     _backdropPage.RefreshState();
                     break;
                 case "backdrop-store":
                     _header.Title = "外观与灰幕 · 特效商店";
-                    _header.Subtitle = "只展示灰幕背景特效插件；可直接下载、更新、启用或删除。";
+                    _header.Subtitle = "按下载和更新状态筛选灰幕特效。";
                     _backdropStorePage.RefreshState();
                     break;
                 case "icons":

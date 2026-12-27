@@ -20,16 +20,13 @@ namespace DesktopTurntable
         public readonly List<WheelExpansionEntry> Expansions = new List<WheelExpansionEntry>();
     }
 
-    /// <summary>已安装插件管理：转盘空间-插件拓展或灰幕背景页共用。</summary>
+    /// <summary>已安装插件管理：转盘空间-插件拓展或灰幕特效页共用。</summary>
     internal sealed class PluginGroupPage : Panel
     {
         private readonly WheelController _controller;
         private readonly bool _isEffect;
         private readonly Action<string, bool> _notify;
         private readonly Action _refreshAll;
-        private readonly Action _openStore;
-        private readonly PillButton _storeButton;
-        private readonly SectionLabel _storeHint;
         private readonly SectionLabel _caption;
         private readonly PillButton _reloadButton;
         private readonly PillButton _openButton;
@@ -37,31 +34,23 @@ namespace DesktopTurntable
         private readonly List<PluginCard> _cards = new List<PluginCard>();
         private string _signature = "";
 
-        public PluginGroupPage(WheelController controller, bool isEffect, Action<string, bool> notify, Action refreshAll, Action openStore)
+        public PluginGroupPage(WheelController controller, bool isEffect, Action<string, bool> notify, Action refreshAll)
         {
             _controller = controller;
             _isEffect = isEffect;
             _notify = notify;
             _refreshAll = refreshAll;
-            _openStore = openStore;
             BackColor = PanelTheme.PageBg;
             AutoScroll = true;
-            _storeButton = new PillButton(isEffect ? "特效商店 →" : "插件商店 →", PillButtonStyle.Primary);
-            _storeHint = new SectionLabel(isEffect ? "想要更多灰幕特效？到特效商店下载、更新，自动检测重名。" : "想要更多转盘拓展？到插件商店下载、更新，自动检测重名。", "", true);
-            _storeHint.HintAlignment = StringAlignment.Near;
-            _storeHint.Trailing = "";
             _caption = new SectionLabel(isEffect ? "已下载的灰幕特效插件" : "已安装的转盘拓展插件", "", false);
             _reloadButton = new PillButton("重新加载", PillButtonStyle.Secondary);
             _openButton = new PillButton(isEffect ? "打开特效文件夹" : "打开拓展文件夹", PillButtonStyle.Secondary);
             _empty = new EmptyStateCard(isEffect ? "还没有下载灰幕特效插件" : "还没有安装转盘拓展插件",
-                isEffect ? "点击上方「特效商店」下载；下载后即可在这里启用、停用或删除。" : "点击上方「插件商店」下载；安装后即可在这里启用、停用或删除。");
-            Controls.Add(_storeButton);
-            Controls.Add(_storeHint);
+                isEffect ? "点击左侧「特效商店」下载；下载后即可在这里启用、停用或删除。" : "点击左侧「插件商店」下载；安装后即可在这里启用、停用或删除。");
             Controls.Add(_caption);
             Controls.Add(_reloadButton);
             Controls.Add(_openButton);
             Controls.Add(_empty);
-            _storeButton.Click += delegate { if (_openStore != null) _openStore(); };
             _reloadButton.Click += delegate { ReloadRegistry(true); };
             _openButton.Click += delegate { OpenFolder(); };
         }
@@ -194,7 +183,7 @@ namespace DesktopTurntable
             for (int i = 0; i < groups.Count; i++)
             {
                 ManagedPluginGroup g = groups[i];
-                string kind = _isEffect ? "灰幕背景特效" : (g.Resident ? "常驻插件" : "转盘空间拓展");
+                string kind = _isEffect ? "灰幕特效" : (g.Resident ? "常驻插件" : "转盘空间拓展");
                 List<PluginParameterSection> sections = _isEffect ? new List<PluginParameterSection>() : CollectParameterSections(g);
                 PluginCard card = new PluginCard(g.Id, g.DisplayName, kind,
                     g.Meta, g.Source, false, g.Enabled, _isEffect, g.Resident, sections);
@@ -253,16 +242,13 @@ namespace DesktopTurntable
 
         private void ArrangeAll()
         {
-            if (_storeButton == null) return;
+            if (_reloadButton == null) return;
             using (PanelScrollLayout.Begin(this))
             {
                 int x = PanelTheme.P(24);
                 int w = Math.Max(PanelTheme.P(240), ClientSize.Width - PanelTheme.P(48));
                 int top = PanelTheme.P(2);
-                int storeW = PanelTheme.P(148);
-                _storeButton.SetBounds(x, top, storeW, PanelTheme.P(38));
-                _storeHint.SetBounds(x + storeW + PanelTheme.P(12), top + PanelTheme.P(4), w - storeW - PanelTheme.P(12), PanelTheme.P(30));
-                int capY = top + PanelTheme.P(48);
+                int capY = top + PanelTheme.P(6);
                 _caption.SetBounds(x, capY, Math.Max(PanelTheme.P(120), w - PanelTheme.P(260)), PanelTheme.P(22));
                 int reloadW = PanelTheme.P(94), openW = PanelTheme.P(126);
                 _openButton.SetBounds(x + w - openW, capY - PanelTheme.P(4), openW, PanelTheme.P(30));
