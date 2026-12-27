@@ -122,6 +122,15 @@ $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 - 编译语法上限是 **C# 5**（这个 csc 不支持字符串内插 `$"..."`、`nameof`、表达式体成员、`?.` 等）；需要新语法可以自己用新版 Roslyn 编译，但输出必须是能引用老框架 exe 的 .NET Framework 程序集；
 - 可以引用 `System.dll` / `System.Core.dll` / `System.Drawing.dll` / `System.Windows.Forms.dll` 等框架程序集，以及 `dist\DesktopTurntable.exe` 里的 `DesktopTurntable.*` 公共类型。**不要**引用其它第三方 DLL，除非你确定运行时能解析到它（插件目录不会被当作依赖探测路径，稳妥起见把逻辑写在一个 DLL 里）。
 
+截图与录制插件由多个源文件组成，需要一起编译：
+
+```powershell
+$csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+& $csc /nologo /target:library /platform:anycpu /optimize+ /debug- /codepage:65001 /out:dist\ScreenCaptureResidentPlugin.dll /reference:dist\DesktopTurntable.exe /reference:System.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll examples\expansions\ScreenCapture*.cs
+```
+
+它不依赖系统截图工具：抓屏与窗口捕获使用 GDI / PrintWindow，选区、窗口悬停高亮与标注编辑器均由插件自绘；录制由后台线程按 10 帧/秒抓屏并编码为纯托管的 MJPEG AVI。截图编辑器支持画笔、荧光笔、矩形、箭头、文字、撤销、清空、复制和 PNG 另存为；录制控制条可停止保存或取消，视频保存在 `视频\桌面转盘录制\录制_*.avi`，录制为无声视频。
+
 ### 2.2 安装与生效
 
 1. 把编译好的 `.dll` 放进拓展目录（托盘右键 → **打开控制面板…** → **转盘空间 → 插件拓展** → **打开拓展文件夹** 会自动创建并打开它）：
@@ -227,7 +236,7 @@ public static class WheelExpansionRegistry   // 发现、解析；一般插件�
 | `edge-tabs-bookmarks` | `examples\EdgeExpansion.cs` + `BrowserExpansionCommon.cs` | Edge · 标签页与收藏夹 | `msedge.exe` | 同上（Edge 的 profile 与 favicon） |
 | `explorer-folders` | `examples\ExplorerFoldersExpansion.cs` | 资源管理器 · 所有文件夹窗口 | `explorer.exe` 的 `CabinetWClass` | 所有已打开的文件资源管理器窗口 → 任意多层子文件夹；松开文件夹项切到对应窗口/新开该路径 |
 | `example-settings` | `examples\expansions\SettingsResidentPlugin.cs` / `SettingsResidentPlugin` | 设置 | 常驻，不匹配窗口（继承 `WheelResidentPlugin`） | 转盘空间外环的「设置」入口；由商店的常驻插件安装，点击可展开系统快捷设置 |
-| `screen-capture` | `examples\expansions\ScreenCaptureResidentPlugin.cs` / `ScreenCaptureResidentPlugin` | 截图与录制 | 常驻，不匹配窗口（继承 `WheelResidentPlugin`） | 转盘空间外环的「截图与录制」入口（Windows 11 自带截图工具）：全屏截图、窗口截图、矩形截图、窗口录制、矩形录制。通过截图工具主窗口的「新建」发起捕获（不要用 `ms-screenclip:` 直接打开覆盖层，那样捕获后不会进入编辑器）；完成后留在截图工具的截图/视频编辑器里，可标注、裁剪并「另存为」 |
+| `screen-capture` | `examples\expansions\ScreenCaptureResidentPlugin.cs` 及同目录 `ScreenCapture*.cs` / `ScreenCaptureResidentPlugin` | 截图与录制 | 常驻，不匹配窗口（继承 `WheelResidentPlugin`） | 转盘空间外环的「截图与录制」入口，**完全自研、不调用系统截图工具**：全屏截图、窗口截图、矩形截图、窗口录制、矩形录制。截图使用 GDI / PrintWindow，选区与窗口悬停高亮为自绘冻结快照，完成后进入自带标注编辑器（画笔、荧光笔、矩形、箭头、文字、撤销、清空、复制、PNG 另存为）；录制为 10 帧/秒的无声 MJPEG AVI，置顶控制条可停止保存或取消，完成后可打开文件或另存为 |
 
 以前内置过的 `browser-tabs`（`BrowserTabsExpansion`）已移除；浏览器能力改由上面的 Chrome / Edge 两个独立插件提供，并通过 `WheelExpansionItem.Expandable` + `WheelExpansion.ExpandItem` + `WheelExpansionItem.IconPng` 支持可多层展开的收藏夹和网页 favicon。
 
