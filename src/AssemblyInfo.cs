@@ -5,5 +5,5 @@ using System.Runtime.InteropServices;
 [assembly: AssemblyDescription("长按桌面文件夹展开转盘的 Windows 11 桌面插件")]
 [assembly: AssemblyProduct("DesktopTurntable")]
 [assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.12.1.0")]
+[assembly: AssemblyFileVersion("1.12.2.0")]
 [assembly: ComVisible(false)]

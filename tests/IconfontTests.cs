@@ -150,6 +150,22 @@ internal static class IconfontTests
                 Check(defaults.ResultName == "iconfont 图标", "a blank friendly name falls back to a readable default");
             }
 
+            // The Iconfont search is its own focused dialog, not a page embedded in the main
+            // control panel. A navigation sidebar here wastes horizontal space and looks out of
+            // place; its search row and result gallery should instead span the whole window.
+            using (IconfontSearchDialog standalone = new IconfontSearchDialog())
+            {
+                bool hasSidebar = false;
+                foreach (Control child in standalone.Controls)
+                    if (child is PanelSidebar) hasSidebar = true;
+                IconfontSearchField field = (IconfontSearchField)Field(standalone, "_searchField");
+                IconfontResultsBoard board = (IconfontResultsBoard)Field(standalone, "_list");
+                int margin = PanelTheme.P(32);
+                Check(!hasSidebar, "Iconfont search is a standalone dialog with no control-panel navigation sidebar");
+                Check(field.Left == margin && board.Left == margin && standalone.ClientSize.Width - board.Right == margin,
+                    "Iconfont search controls start at symmetric page margins and the result gallery spans the full width");
+            }
+
             using (IconfontSearchDialog results = new IconfontSearchDialog())
             {
                 Invoke(results, "ApplyResult", "设置", parsed);

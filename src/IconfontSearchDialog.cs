@@ -285,7 +285,7 @@ namespace DesktopTurntable
         }
     }
 
-    /// <summary>Rounded, borderless search field with a drawn magnifier and placeholder text.</summary>
+    /// <summary>Rounded, borderless search field with a drawn magnifier and a scaled native placeholder.</summary>
     internal sealed class IconfontSearchField : Control
     {
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -369,16 +369,17 @@ namespace DesktopTurntable
     }
 
     /// <summary>
-    /// In-app Iconfont search, styled as a settings sub-page of the control panel. Network work
-    /// runs on a worker; the default mode imports clicked cards, while pick mode returns the
-    /// chosen SVG to an editor so the caller can commit it together with its own Save button.
+    /// Standalone Iconfont search in a calm Windows 11 settings style. The dialog is already a
+    /// focused surface of its own, so its header, search row and four-column gallery use the full
+    /// width instead of repeating the main control panel's navigation sidebar. Network work runs
+    /// on a worker; the default mode imports clicked cards, while pick mode returns the chosen SVG
+    /// to an editor so the caller can commit it together with its own Save button.
     /// </summary>
     internal sealed class IconfontSearchDialog : Form
     {
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
-        private readonly PanelSidebar _sidebar;
         private readonly WindowIconButton _windowClose;
         private readonly IconfontSearchField _searchField;
         private readonly TextBox _queryBox;
@@ -429,13 +430,6 @@ namespace DesktopTurntable
             }
             catch { dpiScale = Math.Max(1f, PanelTheme.UiScale); }
             ClientSize = PanelTheme.P(1040, 700);
-
-            _sidebar = new PanelSidebar();
-            _sidebar.ShowFooter = false;
-            _sidebar.BrandSubtitle = "图标中心 · ICONFONT";
-            _sidebar.AddItem("iconfont", "Iconfont 在线搜索", GlyphKind.Search);
-            _sidebar.SelectItem("iconfont");
-            Controls.Add(_sidebar);
 
             _windowClose = new WindowIconButton(true);
             _windowClose.TabStop = false;
@@ -533,13 +527,10 @@ namespace DesktopTurntable
         private void ApplyLayout()
         {
             int w = ClientSize.Width;
-            int h = ClientSize.Height;
-            int sideW = PanelTheme.P(228);
-            _sidebar.SetBounds(0, 0, sideW, h);
             _windowClose.SetBounds(w - PanelTheme.P(46), PanelTheme.P(14), PanelTheme.P(32), PanelTheme.P(32));
 
-            int left = sideW + PanelTheme.P(28);
-            int avail = w - left - PanelTheme.P(28);
+            int left = PanelTheme.P(32);
+            int avail = w - left - PanelTheme.P(32);
             int fieldW = avail - PanelTheme.P(96) - PanelTheme.P(172) - PanelTheme.P(20);
             _searchField.SetBounds(left, PanelTheme.P(112), fieldW, PanelTheme.P(44));
             _searchButton.SetBounds(left + fieldW + PanelTheme.P(10), PanelTheme.P(112), PanelTheme.P(96), PanelTheme.P(44));
@@ -550,7 +541,7 @@ namespace DesktopTurntable
             _previous.SetBounds(left, PanelTheme.P(548), PanelTheme.P(88), PanelTheme.P(36));
             _next.SetBounds(left + PanelTheme.P(96), PanelTheme.P(548), PanelTheme.P(88), PanelTheme.P(36));
             _pageLabel.SetBounds(left + PanelTheme.P(196), PanelTheme.P(548), PanelTheme.P(300), PanelTheme.P(36));
-            _closeButton.SetBounds(w - PanelTheme.P(28) - PanelTheme.P(104), PanelTheme.P(624), PanelTheme.P(104), PanelTheme.P(40));
+            _closeButton.SetBounds(w - PanelTheme.P(32) - PanelTheme.P(104), PanelTheme.P(624), PanelTheme.P(104), PanelTheme.P(40));
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -559,8 +550,8 @@ namespace DesktopTurntable
             Graphics g = e.Graphics;
             PanelTheme.SetQuality(g);
             float w = ClientSize.Width / PanelTheme.UiScale;
-            float left = 256f;
-            float right = w - 28f;
+            float left = 32f;
+            float right = w - 32f;
             float contentW = right - left;
 
             string title = _pickMode ? "从 Iconfont 选择图标" : "Iconfont 在线搜索";
@@ -570,7 +561,8 @@ namespace DesktopTurntable
             PanelTheme.DrawText(g, title, PanelTheme.GetFont(26f, FontStyle.Bold), PanelTheme.TextPrimary, left, 24f, 430f, 40f, StringAlignment.Near, StringAlignment.Center);
             PanelTheme.DrawText(g, subtitle, PanelTheme.GetFont(13f), PanelTheme.TextSecondary, left, 68f, contentW - 176f, 24f, StringAlignment.Near, StringAlignment.Center, false, true);
 
-            RectangleF badge = new RectangleF(right - 166f, 35f, 166f, 30f);
+            // Leave the top-right corner free for the window close button.
+            RectangleF badge = new RectangleF(right - 166f - 46f, 35f, 166f, 30f);
             PanelTheme.FillRound(g, badge, 15f, PanelTheme.AccentSoft);
             using (SolidBrush dot = new SolidBrush(PanelTheme.Accent))
                 g.FillEllipse(dot, badge.X + 14f, badge.Y + 11f, 8f, 8f);
@@ -588,7 +580,7 @@ namespace DesktopTurntable
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
-            if (e.Button == MouseButtons.Left && e.X >= PanelTheme.P(228) && e.Y <= PanelTheme.P(100))
+            if (e.Button == MouseButtons.Left && e.Y <= PanelTheme.P(100))
             {
                 _dragging = true;
                 _dragStart = Cursor.Position;
