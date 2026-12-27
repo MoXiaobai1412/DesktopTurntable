@@ -458,15 +458,25 @@ public sealed class PanelTestEffect : BackdropEffect
             Check(pluginDeleteButtons == 1 && pluginDelete != null && pluginDelete.Visible, "the non-built-in effect card has one visible 删除 button");
             Check(cardsWithChildren == 1, "only plugin cards carry child buttons");
             Check(pluginDelete != null && (string)pluginDelete.AccessibleName == "删除插件 面板测试特效", "delete button is labelled for accessibility with its effect name");
+            float uiScale = 1f;
+            if (pluginCard != null)
+            {
+                Type themeType = pluginCard.GetType().Assembly.GetType("DesktopTurntable.PanelTheme");
+                FieldInfo scaleField = themeType == null ? null : themeType.GetField("UiScale", Flags);
+                if (scaleField != null) uiScale = Convert.ToSingle(scaleField.GetValue(null));
+            }
             bool placedWell = false;
             if (pluginDelete != null && pluginCard != null)
             {
                 Rectangle b = pluginDelete.Bounds;
-                int rightMargin = pluginCard.Width - b.Right;
-                placedWell = b.Left > pluginCard.Width / 2 && rightMargin >= 8 && rightMargin <= 30 &&
+                int dotCenterX = pluginCard.Width - (int)Math.Round(24f * uiScale);
+                int dotLeft = dotCenterX - (int)Math.Round(10f * uiScale);
+                int gap = dotLeft - b.Right;
+                int expectedGap = (int)Math.Round(12f * uiScale);
+                placedWell = b.Left > pluginCard.Width / 2 && gap >= expectedGap - 4 && gap <= expectedGap + 4 &&
                     Math.Abs((b.Top + b.Bottom) / 2.0 - pluginCard.Height / 2.0) <= 1.0;
             }
-            Check(placedWell, "delete button sits inside the card's right edge, vertically centred");
+            Check(placedWell, "delete button sits immediately before (left of) the selection dot, vertically centred");
             int tail = page.AutoScrollMinSize.Height - maxCardBottom;
             Check(tail >= 20 && tail <= 75, "page content ends with the card grid (no empty manager band below it)");
             object captionLabel = Field(page, "_effectsCaption");

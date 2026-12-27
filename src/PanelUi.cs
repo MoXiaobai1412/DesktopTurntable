@@ -2516,8 +2516,9 @@ namespace DesktopTurntable
     {
         private const float DeleteWidth = 58f;
         private const float DeleteHeight = 30f;
-        private const float DeleteRightMargin = 14f;
         private const float DeleteGap = 12f;
+        private const float SelectionRadius = 10f;
+        private const float SelectionRightMargin = 24f;
         public readonly string EffectId;
         public readonly string DisplayName;
         public readonly string SourcePath;
@@ -2697,13 +2698,14 @@ namespace DesktopTurntable
             PaintSwatch(g, new RectangleF(12f, (h - 46f) / 2f, 46f, 46f), EffectId);
 
             float textX = 70f;
-            float rx = w - 24f, ry = 21f;
+            float rx = w - SelectionRightMargin, ry = 21f;
             float titleW;
             if (!BuiltIn)
             {
-                float buttonLeft = w - DeleteRightMargin - DeleteWidth;
-                rx = buttonLeft - DeleteGap - 10f;
-                titleW = rx - 10f - 8f - textX;
+                // The delete button sits before (to the left of) the selection dot,
+                // with the dot keeping its usual far-right position on every card.
+                float buttonLeft = rx - SelectionRadius - DeleteGap - DeleteWidth;
+                titleW = buttonLeft - 8f - textX;
             }
             else
             {
@@ -2752,7 +2754,7 @@ namespace DesktopTurntable
                 float s = PanelTheme.UiScale;
                 int bw = (int)Math.Round(DeleteWidth * s);
                 int bh = (int)Math.Round(DeleteHeight * s);
-                int right = Width - (int)Math.Round(DeleteRightMargin * s);
+                int right = Width - (int)Math.Round((SelectionRightMargin + SelectionRadius + DeleteGap) * s);
                 _deleteButton.SetBounds(right - bw, (Height - bh) / 2, bw, bh);
             }
         }
