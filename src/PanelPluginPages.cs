@@ -31,7 +31,20 @@ namespace DesktopTurntable
         private readonly PillButton _reloadButton;
         private readonly PillButton _openButton;
         private readonly EmptyStateCard _empty;
+        private readonly PanelSearchBox _search;
+        private readonly PanelPager _pager;
+        private readonly PillButton[] _statusFilters = new PillButton[3];
+        private readonly PillButton[] _kindFilters = new PillButton[3];
+        private static readonly string[] StatusNames = { "全部", "已开启", "未开启" };
+        private static readonly string[] KindNames = { "全部类型", "应用拓展", "常驻插件" };
         private readonly List<PluginCard> _cards = new List<PluginCard>();
+        private readonly string _emptyTitle;
+        private readonly string _emptySubtitle;
+        private const int PageSize = 4;
+        private int _statusFilter;
+        private int _kindFilter;
+        private int _pageIndex;
+        private string _query = "";
         private string _signature = "";
 
         public PluginGroupPage(WheelController controller, bool isEffect, Action<string, bool> notify, Action refreshAll)
@@ -45,11 +58,65 @@ namespace DesktopTurntable
             _caption = new SectionLabel(isEffect ? "已下载的灰幕特效插件" : "已安装的转盘拓展插件", "", false);
             _reloadButton = new PillButton("重新加载", PillButtonStyle.Secondary);
             _openButton = new PillButton(isEffect ? "打开特效文件夹" : "打开拓展文件夹", PillButtonStyle.Secondary);
-            _empty = new EmptyStateCard(isEffect ? "还没有下载灰幕特效插件" : "还没有安装转盘拓展插件",
-                isEffect ? "点击左侧「特效商店」下载；下载后即可在这里启用、停用或删除。" : "点击左侧「插件商店」下载；安装后即可在这里启用、停用或删除。");
+            _emptyTitle = isEffect ? "还没有下载灰幕特效插件" : "还没有安装转盘拓展插件";
+            _emptySubtitle = isEffect ? "点击左侧「特效商店」下载；下载后即可在这里启用、停用或删除。" : "点击左侧「插件商店」下载；安装后即可在这里启用、停用或删除。";
+            _empty = new EmptyStateCard(_emptyTitle, _emptySubtitle);
+            _search = new PanelSearchBox(isEffect ? "搜索已安装的灰幕特效…" : "搜索已安装的插件名称…", isEffect ? "搜索灰幕特效插件" : "搜索已安装的转盘拓展插件");
+            _search.QueryChanged += delegate
+            {
+                string query = _search.Query;
+                if (string.Equals(query, _query, StringComparison.Ordinal)) return;
+                _query = query;
+                _pageIndex = 0;
+                PanelScrollLayout.ResetToTop(this);
+                RefreshState();
+            };
+            for (int i = 0; i < _statusFilters.Length; i++)
+            {
+                int index = i;
+                PillButton button = new PillButton(StatusNames[i], PillButtonStyle.Secondary);
+                button.Click += delegate
+                {
+                    if (_statusFilter == index) return;
+                    _statusFilter = index;
+                    _pageIndex = 0;
+                    PanelScrollLayout.ResetToTop(this);
+                    RefreshState();
+                };
+                _statusFilters[i] = button;
+                Controls.Add(button);
+            }
+            if (!_isEffect)
+            {
+                for (int i = 0; i < _kindFilters.Length; i++)
+                {
+                    int index = i;
+                    PillButton button = new PillButton(KindNames[i], PillButtonStyle.Secondary);
+                    button.Click += delegate
+                    {
+                        if (_kindFilter == index) return;
+                        _kindFilter = index;
+                        _pageIndex = 0;
+                        PanelScrollLayout.ResetToTop(this);
+                        RefreshState();
+                    };
+                    _kindFilters[i] = button;
+                    Controls.Add(button);
+                }
+            }
+            _pager = new PanelPager();
+            _pager.Visible = false;
+            _pager.PageRequested += delegate(int page)
+            {
+                _pageIndex = page;
+                PanelScrollLayout.ResetToTop(this);
+                RefreshState();
+            };
             Controls.Add(_caption);
             Controls.Add(_reloadButton);
             Controls.Add(_openButton);
+            Controls.Add(_search);
+            Controls.Add(_pager);
             Controls.Add(_empty);
             _reloadButton.Click += delegate { ReloadRegistry(true); };
             _openButton.Click += delegate { OpenFolder(); };
@@ -149,15 +216,84 @@ namespace DesktopTurntable
             using (PanelScrollLayout.Begin(this))
             {
                 List<ManagedPluginGroup> groups = _isEffect ? CollectEffectGroups() : CollectExpansions();
-                string sig = SignatureOf(groups);
-                if (sig != _signature) RebuildCards(groups);
+                string sourceSig = SignatureOf(groups);
+                List<ManagedPluginGroup> matching = FilterGroups(groups);
+                int pageCount = Math.Max(1, (matching.Count + PageSize - 1) / PageSize);
+                _pageIndex = Math.Max(0, Math.Min(pageCount - 1, _pageIndex));
+                int start = _pageIndex * PageSize;
+                int take = Math.Max(0, Math.Min(PageSize, matching.Count - start));
+                List<ManagedPluginGroup> pageItems = matching.GetRange(start, take);
+                StringBuilder sigBuilder = new StringBuilder(sourceSig);
+                sigBuilder.Append("|status=").Append(_statusFilter).Append("|kind=").Append(_kindFilter)
+                    .Append("|query=").Append(_query).Append("|page=").Append(_pageIndex).Append('/').Append(pageCount)
+                    .Append("|size=").Append(PageSize);
+                string sig = sigBuilder.ToString();
+                if (sig != _signature) RebuildCards(pageItems, sig);
                 _caption.Trailing = groups.Count > 0
-                    ? "共 " + groups.Count + " 个 · 已启用 " + EnabledGroups(groups) + " 个"
+                    ? (matching.Count == groups.Count ? "共 " : "显示 " + matching.Count + " / 共 ") + groups.Count + " 个 · 已启用 " + EnabledGroups(groups) + " 个"
                     : "共 0 个";
                 _caption.Invalidate();
-                _empty.Visible = groups.Count == 0;
+                if (groups.Count == 0)
+                {
+                    _empty.Title = _emptyTitle;
+                    _empty.Subtitle = _emptySubtitle;
+                }
+                else if (matching.Count == 0)
+                {
+                    _empty.Title = "没有找到匹配的" + (_isEffect ? "灰幕特效" : "插件");
+                    _empty.Subtitle = "请尝试其他关键词，或调整上方分类条件。";
+                }
+                _empty.Invalidate();
+                _empty.Visible = matching.Count == 0;
+                _pager.Visible = matching.Count > 0;
+                _pager.UpdateState(_pageIndex, pageCount, PageSize, matching.Count);
+                for (int i = 0; i < _statusFilters.Length; i++)
+                {
+                    _statusFilters[i].Style = i == _statusFilter ? PillButtonStyle.Primary : PillButtonStyle.Secondary;
+                    _statusFilters[i].AccessibleName = StatusNames[i] + "，状态筛选" + (i == _statusFilter ? "，已选中" : "");
+                }
+                for (int i = 0; i < _kindFilters.Length; i++)
+                {
+                    if (_kindFilters[i] == null) continue;
+                    _kindFilters[i].Style = i == _kindFilter ? PillButtonStyle.Primary : PillButtonStyle.Secondary;
+                    _kindFilters[i].AccessibleName = KindNames[i] + "，类型筛选" + (i == _kindFilter ? "，已选中" : "");
+                }
                 ArrangeAll();
             }
+        }
+
+        private static bool ContainsQuery(string value, string query)
+        {
+            return !string.IsNullOrEmpty(value) && value.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private static bool MatchesQuery(ManagedPluginGroup group, string query)
+        {
+            if (string.IsNullOrEmpty(query)) return true;
+            if (ContainsQuery(group.Id, query) || ContainsQuery(group.DisplayName, query) ||
+                ContainsQuery(group.Meta, query) || ContainsQuery(group.Source, query)) return true;
+            for (int i = 0; i < group.Ids.Count; i++)
+                if (ContainsQuery(group.Ids[i], query)) return true;
+            return false;
+        }
+
+        private List<ManagedPluginGroup> FilterGroups(List<ManagedPluginGroup> groups)
+        {
+            List<ManagedPluginGroup> matching = new List<ManagedPluginGroup>();
+            for (int i = 0; i < groups.Count; i++)
+            {
+                ManagedPluginGroup g = groups[i];
+                bool statusOk = _statusFilter == 0 || (_statusFilter == 1 ? g.Enabled : !g.Enabled);
+                if (!statusOk) continue;
+                if (!_isEffect)
+                {
+                    bool kindOk = _kindFilter == 0 || (_kindFilter == 1 ? !g.Resident : g.Resident);
+                    if (!kindOk) continue;
+                }
+                if (!MatchesQuery(g, _query)) continue;
+                matching.Add(g);
+            }
+            return matching;
         }
 
         private static int EnabledGroups(List<ManagedPluginGroup> groups)
@@ -167,7 +303,7 @@ namespace DesktopTurntable
             return n;
         }
 
-        private void RebuildCards(List<ManagedPluginGroup> groups)
+        private void RebuildCards(List<ManagedPluginGroup> groups, string viewSignature)
         {
             for (int i = 0; i < _cards.Count; i++)
             {
@@ -179,7 +315,7 @@ namespace DesktopTurntable
                 card.Dispose();
             }
             _cards.Clear();
-            _signature = SignatureOf(groups);
+            _signature = viewSignature;
             for (int i = 0; i < groups.Count; i++)
             {
                 ManagedPluginGroup g = groups[i];
@@ -254,12 +390,34 @@ namespace DesktopTurntable
                 int x = PanelTheme.P(24);
                 int w = Math.Max(PanelTheme.P(240), ClientSize.Width - PanelTheme.P(48));
                 int top = PanelTheme.P(2);
-                int capY = top + PanelTheme.P(6);
-                _caption.SetBounds(x, capY, Math.Max(PanelTheme.P(120), w - PanelTheme.P(260)), PanelTheme.P(22));
                 int reloadW = PanelTheme.P(94), openW = PanelTheme.P(126);
-                _openButton.SetBounds(x + w - openW, capY - PanelTheme.P(4), openW, PanelTheme.P(30));
-                _reloadButton.SetBounds(_openButton.Left - PanelTheme.P(8) - reloadW, capY - PanelTheme.P(4), reloadW, PanelTheme.P(30));
-                int cardsY = capY + PanelTheme.P(30);
+                int buttonTop = top + PanelTheme.P(2);
+                int buttonH = PanelTheme.P(32);
+                _openButton.SetBounds(x + w - openW, buttonTop, openW, buttonH);
+                _reloadButton.SetBounds(_openButton.Left - PanelTheme.P(8) - reloadW, buttonTop, reloadW, buttonH);
+                int searchW = Math.Max(PanelTheme.P(160), w - openW - reloadW - PanelTheme.P(16));
+                _search.SetBounds(x, top, searchW, PanelTheme.P(36));
+                int capY = top + PanelTheme.P(44);
+                _caption.SetBounds(x, capY, w, PanelTheme.P(24));
+                int filterY = top + PanelTheme.P(72);
+                int[] statusWidths = { 62, 78, 78 };
+                int fx = x;
+                for (int i = 0; i < _statusFilters.Length; i++)
+                {
+                    _statusFilters[i].SetBounds(fx, filterY, PanelTheme.P(statusWidths[i]), PanelTheme.P(30));
+                    fx += PanelTheme.P(statusWidths[i]) + PanelTheme.P(6);
+                }
+                if (!_isEffect)
+                {
+                    fx += PanelTheme.P(8);
+                    int[] kindWidths = { 88, 88, 88 };
+                    for (int i = 0; i < _kindFilters.Length; i++)
+                    {
+                        _kindFilters[i].SetBounds(fx, filterY, PanelTheme.P(kindWidths[i]), PanelTheme.P(30));
+                        fx += PanelTheme.P(kindWidths[i]) + PanelTheme.P(6);
+                    }
+                }
+                int cardsY = top + PanelTheme.P(110);
                 int cardH = PanelTheme.P(92), gap = PanelTheme.P(8);
                 for (int i = 0; i < _cards.Count; i++) _cards[i].SetBounds(x, cardsY + i * (cardH + gap), w, cardH);
                 if (_empty != null)
@@ -267,7 +425,9 @@ namespace DesktopTurntable
                     _empty.SetBounds(x, cardsY, w, PanelTheme.P(150));
                     _empty.BringToFront();
                 }
-                int bottom = _cards.Count > 0 ? cardsY + _cards.Count * (cardH + gap) + PanelTheme.P(16) : cardsY + PanelTheme.P(174);
+                int pagerY = cardsY + _cards.Count * (cardH + gap) + PanelTheme.P(2);
+                _pager.SetBounds(x, pagerY, w, PanelTheme.P(34));
+                int bottom = _cards.Count > 0 ? pagerY + PanelTheme.P(34) + PanelTheme.P(12) : cardsY + PanelTheme.P(174);
                 AutoScrollMinSize = new Size(0, bottom);
             }
         }

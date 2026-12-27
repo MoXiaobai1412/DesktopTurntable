@@ -17,7 +17,13 @@ namespace DesktopTurntable
         private readonly PillButton _reloadButton;
         private readonly PillButton _openButton;
         private readonly SectionLabel _effectsCaption;
+        private readonly PanelSearchBox _search;
+        private readonly PanelPager _pager;
+        private readonly EmptyStateCard _empty;
         private readonly List<EffectCard> _cards = new List<EffectCard>();
+        private const int PageSize = 10;
+        private int _pageIndex;
+        private string _query = "";
         private string _builtSignature = "";
 
         public BackdropCenterPage(WheelController controller, Action<string, bool> notify, Action refreshAll)
@@ -30,9 +36,32 @@ namespace DesktopTurntable
             _reloadButton = new PillButton("重新加载", PillButtonStyle.Secondary);
             _openButton = new PillButton("打开特效文件夹", PillButtonStyle.Secondary);
             _effectsCaption = new SectionLabel("已安装的灰幕特效", "", false);
+            _search = new PanelSearchBox("搜索灰幕特效名称或风格…", "搜索已安装的灰幕特效");
+            _search.QueryChanged += delegate
+            {
+                string query = _search.Query;
+                if (string.Equals(query, _query, StringComparison.Ordinal)) return;
+                _query = query;
+                _pageIndex = 0;
+                PanelScrollLayout.ResetToTop(this);
+                RefreshState();
+            };
+            _empty = new EmptyStateCard("还没有可用的灰幕特效", "点击右上角「重新加载」试试，或检查特效插件是否已安装。");
+            _pager = new PanelPager();
+            _pager.Visible = false;
+            _pager.PageRequested += delegate(int page)
+            {
+                _pageIndex = page;
+                PanelScrollLayout.ResetToTop(this);
+                RefreshState();
+            };
             Controls.Add(_reloadButton);
             Controls.Add(_openButton);
             Controls.Add(_effectsCaption);
+            Controls.Add(_search);
+            Controls.Add(_pager);
+            Controls.Add(_empty);
+            _empty.Visible = false;
             _reloadButton.Click += OnReload;
             _openButton.Click += OnOpenFolder;
         }
@@ -44,8 +73,14 @@ namespace DesktopTurntable
                 // The grid is the single place to manage effects: every installed built-in or
                 // plugin effect is listed, and plugin cards carry their own 删除 button.
                 List<BackdropEffectEntry> entries = BackdropEffectRegistry.All();
-                string sig = EffectSignature(entries);
-                if (sig != _builtSignature) RebuildEffectCards(entries);
+                List<BackdropEffectEntry> matching = FilterEntries(entries);
+                int pageCount = Math.Max(1, (matching.Count + PageSize - 1) / PageSize);
+                _pageIndex = Math.Max(0, Math.Min(pageCount - 1, _pageIndex));
+                int start = _pageIndex * PageSize;
+                int take = Math.Max(0, Math.Min(PageSize, matching.Count - start));
+                List<BackdropEffectEntry> pageItems = matching.GetRange(start, take);
+                string sig = EffectSignature(entries) + "|query=" + _query + "|page=" + _pageIndex + "/" + pageCount + "|size=" + PageSize;
+                if (sig != _builtSignature) RebuildEffectCards(pageItems, sig);
                 string current = AppSettings.GetBackdropEffect();
                 BackdropEffectEntry active = BackdropEffectRegistry.Find(current);
                 bool currentAvailable = active != null && string.Equals(active.Id, current, StringComparison.OrdinalIgnoreCase);
@@ -54,10 +89,47 @@ namespace DesktopTurntable
                     bool sel = currentAvailable && string.Equals(_cards[i].EffectId, current, StringComparison.OrdinalIgnoreCase);
                     _cards[i].Selected = sel;
                 }
-                _effectsCaption.Trailing = "共 " + entries.Count + " 种" + (currentAvailable ? "" : " · 当前设置不可用");
+                _effectsCaption.Trailing = (matching.Count == entries.Count ? "共 " + entries.Count : "显示 " + matching.Count + " / 共 " + entries.Count) + " 种" +
+                    (currentAvailable ? "" : " · 当前设置不可用");
                 _effectsCaption.Invalidate();
+                if (entries.Count == 0)
+                {
+                    _empty.Title = "还没有可用的灰幕特效";
+                    _empty.Subtitle = "点击右上角「重新加载」试试，或检查特效插件是否已安装。";
+                }
+                else if (matching.Count == 0)
+                {
+                    _empty.Title = "没有找到匹配的灰幕特效";
+                    _empty.Subtitle = "请尝试其他关键词，或清空搜索后查看全部特效。";
+                }
+                _empty.Invalidate();
+                _empty.Visible = matching.Count == 0;
+                _pager.Visible = matching.Count > 0;
+                _pager.UpdateState(_pageIndex, pageCount, PageSize, matching.Count);
                 ArrangeAll();
             }
+        }
+
+        private static bool ContainsQuery(string value, string query)
+        {
+            return !string.IsNullOrEmpty(value) && value.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private static bool MatchesQuery(BackdropEffectEntry entry, string query)
+        {
+            if (string.IsNullOrEmpty(query)) return true;
+            if (ContainsQuery(entry.Id, query) || ContainsQuery(entry.DisplayName, query) ||
+                ContainsQuery(entry.Source, query) || ContainsQuery(EffectCard.Describe(entry.Id), query)) return true;
+            if (ContainsQuery(entry.BuiltIn ? "内置" : "插件", query) || (entry.Animated && ContainsQuery("动态", query))) return true;
+            return false;
+        }
+
+        private List<BackdropEffectEntry> FilterEntries(List<BackdropEffectEntry> entries)
+        {
+            List<BackdropEffectEntry> matching = new List<BackdropEffectEntry>();
+            for (int i = 0; i < entries.Count; i++)
+                if (entries[i] != null && MatchesQuery(entries[i], _query)) matching.Add(entries[i]);
+            return matching;
         }
 
         private static string EffectSignature(List<BackdropEffectEntry> entries)
@@ -72,7 +144,7 @@ namespace DesktopTurntable
             return sb.ToString();
         }
 
-        private void RebuildEffectCards(List<BackdropEffectEntry> entries)
+        private void RebuildEffectCards(List<BackdropEffectEntry> entries, string viewSignature)
         {
             for (int i = 0; i < _cards.Count; i++)
             {
@@ -83,7 +155,7 @@ namespace DesktopTurntable
                 c.Dispose();
             }
             _cards.Clear();
-            _builtSignature = EffectSignature(entries);
+            _builtSignature = viewSignature;
             for (int i = 0; i < entries.Count; i++)
             {
                 BackdropEffectEntry e = entries[i];
@@ -218,7 +290,8 @@ namespace DesktopTurntable
                 int captionY = top + PanelTheme.P(8);
                 int captionH = PanelTheme.P(20);
                 _effectsCaption.SetBounds(x, captionY, w - openW - reloadW - PanelTheme.P(24), captionH);
-                int cardTop = top + PanelTheme.P(46);
+                _search.SetBounds(x, top + PanelTheme.P(40), w, PanelTheme.P(36));
+                int cardTop = top + PanelTheme.P(86);
                 int gap = PanelTheme.P(10), colGap = PanelTheme.P(12);
                 int colW = (w - colGap) / 2;
                 int cardH = PanelTheme.P(72);
@@ -228,8 +301,15 @@ namespace DesktopTurntable
                     _cards[i].SetBounds(x + col * (colW + colGap), cardTop + row * (cardH + gap), colW, cardH);
                 }
                 int rows = (_cards.Count + 1) / 2;
-                int y = rows > 0 ? cardTop + rows * (cardH + gap) + PanelTheme.P(12) : cardTop + PanelTheme.P(20);
-                AutoScrollMinSize = new Size(0, y + PanelTheme.P(18));
+                int pagerY = cardTop + rows * (cardH + gap) + PanelTheme.P(4);
+                _pager.SetBounds(x, pagerY, w, PanelTheme.P(34));
+                if (_empty != null)
+                {
+                    _empty.SetBounds(x, cardTop, w, PanelTheme.P(150));
+                    if (_empty.Visible) _empty.BringToFront();
+                }
+                int bottom = _cards.Count > 0 ? pagerY + PanelTheme.P(34) + PanelTheme.P(12) : cardTop + PanelTheme.P(174);
+                AutoScrollMinSize = new Size(0, bottom);
             }
         }
     }

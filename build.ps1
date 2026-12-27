@@ -67,12 +67,18 @@ $clipboardSource = Join-Path $root "examples/expansions/ClipboardResidentPlugin.
 & $csc /nologo /target:library /platform:anycpu /optimize+ /debug- /codepage:65001 "/out:$clipboardOut" "/reference:$out" /reference:System.dll,System.Drawing.dll,System.Windows.Forms.dll $clipboardSource
 if ($LASTEXITCODE -ne 0) { throw "Clipboard plugin build failed." }
 
+$cleanupOut = Join-Path $pluginOutDir "QuickCleanupResidentPlugin.dll"
+$cleanupSource = Join-Path $root "examples/expansions/QuickCleanupResidentPlugin.cs"
+& $csc /nologo /target:library /platform:anycpu /optimize+ /debug- /codepage:65001 "/out:$cleanupOut" "/reference:$out" /reference:System.dll,System.Drawing.dll,System.Windows.Forms.dll $cleanupSource
+if ($LASTEXITCODE -ne 0) { throw "Quick cleanup plugin build failed." }
+
 $bundledArgs = @($cscOptions | Where-Object { $_ -notlike "/out:*" })
 $bundledArgs += ("/out:" + $out)
 $bundledArgs += ("/resource:" + $pluginOut + ",DesktopTurntable.Bundled.SettingsResidentPlugin.dll")
 $bundledArgs += ("/resource:" + $clipboardOut + ",DesktopTurntable.Bundled.ClipboardResidentPlugin.dll")
+$bundledArgs += ("/resource:" + $cleanupOut + ",DesktopTurntable.Bundled.QuickCleanupResidentPlugin.dll")
 $bundledArgs += $sources
-Write-Host "Embedding Settings resident plugin..."
+Write-Host "Embedding resident plugins..."
 & $csc @bundledArgs
 if ($LASTEXITCODE -ne 0) {
     Write-Error ("Build with bundled Settings plugin failed with exit code " + $LASTEXITCODE)

@@ -492,6 +492,56 @@ namespace DesktopTurntable
                 }
             }
 
+            // Ctrl+B quick pins live on the outer ring, alongside running windows. Keeping them
+            // inside the existing window region means they follow the same paging and hit-testing
+            // path while the six classic inner pins and resident plugins stay where users expect.
+            try
+            {
+                HashSet<string> seenQuick = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < pins.Count; i++) { string p = pins[i]; try { seenQuick.Add(Path.GetFullPath(p)); } catch { seenQuick.Add(p); } }
+                List<QuickPinStore.Entry> quick = QuickPinStore.Load();
+                quick.Sort(delegate(QuickPinStore.Entry a, QuickPinStore.Entry b)
+                {
+                    long at = a == null ? 0 : a.LastOpenedTicks, bt = b == null ? 0 : b.LastOpenedTicks;
+                    if (at != bt) return bt.CompareTo(at);
+                    return a == null ? 0 : b == null ? 0 : b.PinnedTicks.CompareTo(a.PinnedTicks);
+                });
+                for (int i = 0; i < quick.Count && items.Count < pinCount + residentCount + MaxSpaceWindows; i++)
+                {
+                    QuickPinStore.Entry e = quick[i];
+                    if (e == null || string.IsNullOrEmpty(e.Path)) continue;
+                    string p = e.Path;
+                    if (SpacePins.IsWebUrl(p)) continue;
+                    string full;
+                    try { full = Path.GetFullPath(p); } catch { continue; }
+                    if (!File.Exists(full) && !Directory.Exists(full)) continue;
+                    if (!seenQuick.Add(full)) continue;
+                    try
+                    {
+                        bool dir = Directory.Exists(full);
+                        FolderEntry entry = new FolderEntry();
+                        entry.Name = Path.GetFileName(full.TrimEnd('\\', '/'));
+                        if (string.IsNullOrEmpty(entry.Name)) entry.Name = full;
+                        entry.DisplayName = entry.Name;
+                        string stem = dir ? entry.Name : Path.GetFileNameWithoutExtension(entry.Name);
+                        if (!string.IsNullOrEmpty(stem)) entry.DisplayName = stem;
+                        entry.FullPath = full;
+                        entry.IsDirectory = dir;
+                        SpacePinProfile profile = SpacePinStore.Get(full);
+                        Bitmap icon = null;
+                        if (!string.IsNullOrEmpty(profile.IconId) && profile.IconId != "default") icon = CustomIconLibrary.Render(profile.IconId, sourceSize);
+                        if (icon == null) icon = IconExtractor.ExtractIconForPath(full, sourceSize);
+                        WheelItem qi = new WheelItem(entry, icon);
+                        qi.SpaceKind = dir ? WheelItem.KindSpaceFolder : WheelItem.KindSpaceApp;
+                        qi.QuickPinned = true;
+                        qi.QuickUnopened = e.LastOpenedTicks <= 0;
+                        items.Add(qi);
+                    }
+                    catch (Exception ex) { AppLog.Error("Build quick pin failed: " + p, ex); }
+                }
+            }
+            catch { }
+
             // Messaging apps stay on the outer ring even when their main window is hidden in the
             // notification area. They occupy the window region before ordinary windows, and their
             // handles are excluded below so an open chat is not listed a second time.

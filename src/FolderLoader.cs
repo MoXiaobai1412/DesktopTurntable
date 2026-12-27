@@ -104,6 +104,10 @@ namespace DesktopTurntable
         public string CommAppId;
         public bool CommUnreadKnown;
         public int CommUnreadCount;
+        /// <summary>Pinned with Ctrl+B in the wheel space and shown on the outer ring.</summary>
+        public bool QuickPinned;
+        /// <summary>True when a quick pin has never been opened since it was pinned.</summary>
+        public bool QuickUnopened;
         // Set when hovering this window opens a second-layer expansion (built-in browser
         // tabs or a plugin-provided WheelExpansion); null when the window has no expansion.
         public WheelExpansionTarget Expansion;

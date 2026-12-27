@@ -597,21 +597,23 @@ namespace DesktopTurntable
     internal sealed class IconRepositoryPage : Panel
     {
         public event Action PinsChanged;
+        public event Action GuideRequested;
         private readonly Action<string, bool> _notify;
         private readonly IconRepositoryBanner _banner;
         private readonly IconGalleryBoard _board;
-        private readonly IconGuideCard _guide;
         private readonly PillButton _importButton;
         private readonly PillButton _openButton;
+        private readonly PillButton _helpButton;
         private readonly PillButton _iconfontButton;
         private readonly PillButton _codeButton;
+        private readonly PanelSearchBox _search;
+        private readonly PanelPager _pager;
         private bool _relayouting;
-        private const int PageSize = 10;
-        private readonly PillButton _previous = new PillButton("上一页", PillButtonStyle.Secondary);
-        private readonly PillButton _next = new PillButton("下一页", PillButtonStyle.Secondary);
-        private readonly SectionLabel _position = new SectionLabel("", "", false);
+        private int _pageSize = 10;
         private List<IconRepositoryItem> _items = new List<IconRepositoryItem>();
+        private List<IconRepositoryItem> _viewItems = new List<IconRepositoryItem>();
         private int _pageIndex;
+        private string _query = "";
 
         public IconRepositoryPage(Action<string, bool> notify)
         {
@@ -620,14 +622,21 @@ namespace DesktopTurntable
             AutoScroll = true;
             _banner = new IconRepositoryBanner();
             _board = new IconGalleryBoard();
-            _guide = new IconGuideCard();
+            _search = new PanelSearchBox("搜索图标名称或类型…", "搜索自定义图标");
+            _pager = new PanelPager(true, new int[] { 10, 20, 50, 100 });
             _iconfontButton = new PillButton("搜索 Iconfont", PillButtonStyle.Primary);
             _codeButton = new PillButton("粘贴 SVG 代码", PillButtonStyle.Secondary);
             _importButton = new PillButton("导入 SVG", PillButtonStyle.Secondary);
             _openButton = new PillButton("打开文件夹", PillButtonStyle.Secondary);
-            _previous.Click += delegate { ShowPage(_pageIndex - 1); };
-            _next.Click += delegate { ShowPage(_pageIndex + 1); };
-            Controls.AddRange(new Control[] { _previous, _next, _position });
+            _helpButton = new PillButton("使用说明", PillButtonStyle.Secondary);
+            _search.QueryChanged += OnQueryChanged;
+            _pager.PageRequested += delegate(int index)
+            {
+                PanelScrollLayout.ResetToTop(this);
+                ShowPage(index);
+            };
+            _pager.PageSizeRequested += OnPageSizeRequested;
+            _helpButton.Click += delegate { if (GuideRequested != null) GuideRequested(); };
             _importButton.Click += OnImportSvg;
             _openButton.Click += OnOpenFolder;
             _iconfontButton.Click += OnSearchIconfont;
@@ -639,14 +648,18 @@ namespace DesktopTurntable
             Controls.Add(_openButton);
             Controls.Add(_iconfontButton);
             Controls.Add(_codeButton);
+            Controls.Add(_helpButton);
+            Controls.Add(_search);
             Controls.Add(_board);
-            Controls.Add(_guide);
+            Controls.Add(_pager);
         }
 
         public void ReleaseGallery()
         {
             _items = new List<IconRepositoryItem>();
-            _board.SetItems(_items);
+            _viewItems = new List<IconRepositoryItem>();
+            _board.SetItems(_viewItems);
+            _pageIndex = 0;
         }
 
         public void RefreshState()
@@ -658,23 +671,71 @@ namespace DesktopTurntable
                 for (int i = 0; i < items.Count; i++) { if (items[i].Kind == "library") library++; else desktop++; }
                 _banner.SetStats(items.Count, library, desktop);
                 _items = items;
+                _viewItems = FilterItems(items);
                 ShowPage(_pageIndex);
             }
+        }
+
+        private void OnQueryChanged(object sender, EventArgs e)
+        {
+            string query = _search.Query;
+            if (string.Equals(query, _query, StringComparison.Ordinal)) return;
+            _query = query;
+            _pageIndex = 0;
+            PanelScrollLayout.ResetToTop(this);
+            using (PanelScrollLayout.Begin(this))
+            {
+                _viewItems = FilterItems(_items);
+                ShowPage(0);
+            }
+        }
+
+        private void OnPageSizeRequested(int size)
+        {
+            if (size <= 0 || size == _pageSize) return;
+            _pageSize = size;
+            PanelScrollLayout.ResetToTop(this);
+            ShowPage(0);
+        }
+
+        internal static bool ContainsQuery(string value, string query)
+        {
+            return !string.IsNullOrEmpty(value) && !string.IsNullOrEmpty(query) &&
+                value.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private List<IconRepositoryItem> FilterItems(List<IconRepositoryItem> items)
+        {
+            List<IconRepositoryItem> result = new List<IconRepositoryItem>();
+            if (items == null) return result;
+            for (int i = 0; i < items.Count; i++)
+            {
+                IconRepositoryItem item = items[i];
+                if (item == null) continue;
+                if (string.IsNullOrEmpty(_query) ||
+                    ContainsQuery(item.Name, _query) ||
+                    ContainsQuery(item.Subtitle, _query) ||
+                    ContainsQuery(item.Id, _query) ||
+                    ContainsQuery(item.SourcePath, _query) ||
+                    ContainsQuery(item.Kind == "library" ? "SVG 图标库 自定义图标" : "桌面图标 桌面自定义图标", _query))
+                    result.Add(item);
+            }
+            return result;
         }
 
         private void ShowPage(int index)
         {
             using (PanelScrollLayout.Begin(this))
             {
-                int last = Math.Max(0, (_items.Count - 1) / PageSize);
+                List<IconRepositoryItem> source = string.IsNullOrEmpty(_query) ? _items : _viewItems;
+                int count = source.Count;
+                int last = Math.Max(0, (count - 1) / _pageSize);
                 _pageIndex = Math.Max(0, Math.Min(last, index));
-                int start = _pageIndex * PageSize;
-                _board.SetItems(_items.GetRange(start, Math.Min(PageSize, _items.Count - start)));
-                _position.Title = "第 " + (_pageIndex + 1) + " / " + (last + 1) + " 页";
-                _position.Invalidate();
-                _previous.Visible = _next.Visible = _position.Visible = last > 0;
-                _previous.Enabled = _pageIndex > 0;
-                _next.Enabled = _pageIndex < last;
+                int start = _pageIndex * _pageSize;
+                int take = Math.Max(0, Math.Min(_pageSize, count - start));
+                _board.SetItems(take == 0 ? new List<IconRepositoryItem>() : source.GetRange(start, take));
+                _pager.Visible = count > 0;
+                _pager.UpdateState(_pageIndex, last + 1, _pageSize, count);
                 Relayout();
             }
         }
@@ -703,21 +764,17 @@ namespace DesktopTurntable
                     _importButton.SetBounds(bx, top, PanelTheme.P(106), height);
                     bx += PanelTheme.P(106) + gap;
                     _openButton.SetBounds(bx, top, PanelTheme.P(106), height);
-                    top += height + PanelTheme.P(10);
-                    int bw = PanelTheme.P(106);
-                    if (_items.Count > PageSize)
-                    {
-                        _position.SetBounds(x, top, w - 2 * bw - gap, height);
-                        _next.SetBounds(x + w - bw, top, bw, height);
-                        _previous.SetBounds(_next.Left - gap - bw, top, bw, height);
-                        top += height + gap;
-                    }
+                    bx += PanelTheme.P(106) + gap;
+                    _helpButton.SetBounds(bx, top, PanelTheme.P(106), height);
+                    top += height + gap;
+                    _search.SetBounds(x, top, w, PanelTheme.P(36));
+                    top += PanelTheme.P(36) + gap;
+                    int pagerHeight = PanelTheme.P(34);
+                    _pager.SetBounds(x, top, w, pagerHeight);
+                    top += pagerHeight + gap;
                     int bh = _board.PreferredHeightForWidth(w);
                     _board.SetBounds(x, top, w, bh);
-                    int guideTop = top + bh + PanelTheme.P(18);
-                    int gh = PanelTheme.P(177);
-                    _guide.SetBounds(x, guideTop, w, gh);
-                    int bottom = guideTop + gh + PanelTheme.P(22);
+                    int bottom = top + bh + PanelTheme.P(22);
                     AutoScrollMinSize = new Size(0, bottom);
                 }
             }

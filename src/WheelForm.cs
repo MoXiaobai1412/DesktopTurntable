@@ -696,7 +696,7 @@ namespace DesktopTurntable
             _closeHot = false;
         }
 
-        /// <summary>Highlights the small "x" close badge of the hovered window icon.</summary>
+        /// <summary>Highlights the small "x" badge of the hovered window or quick-pinned icon.</summary>
         public void SetCloseHot(bool hot)
         {
             if (hot == _closeHot) return;
@@ -704,7 +704,8 @@ namespace DesktopTurntable
             RequestRender();
         }
 
-        /// <summary>True when the monitor-local point is inside the close badge of the hovered window item.</summary>
+        /// <summary>True when the monitor-local point is inside the top-left badge of the hovered
+        /// window (close) or quick-pinned item (remove from the outer ring).</summary>
         public bool IsCloseButtonAt(float monitorX, float monitorY)
         {
             if (_layout == null || _page == null) return false;
@@ -712,7 +713,7 @@ namespace DesktopTurntable
             PlacedItem p = _layout.Items[_hoverIndex];
             if (p.ItemIndex < 0 || p.ItemIndex >= _page.Items.Count) return false;
             WheelItem item = _page.Items[p.ItemIndex];
-            if (item.SpaceKind != WheelItem.KindSpaceWindow) return false;
+            if (item.SpaceKind != WheelItem.KindSpaceWindow && !item.QuickPinned) return false;
             RectangleF br = WheelLayout.GetCloseBadgeRect(p.X, p.Y, _layout.IconPx, _layout.DpiScale);
             float cx = br.X + br.Width * 0.5f;
             float cy = br.Y + br.Height * 0.5f;
@@ -1362,7 +1363,16 @@ namespace DesktopTurntable
                         float iconSize = L.IconPx * WheelLayout.IconTileScale * (1f + (WheelLayout.HoverIconScale - 1f) * hp);
                         if (item != null && item.Icon != null)
                         {
-                            g.DrawImage(item.Icon, new RectangleF(x - iconSize * 0.5f, y - iconSize * 0.5f, iconSize, iconSize));
+                            if (item != null && item.QuickUnopened)
+                            {
+                                using (ImageAttributes dim = new ImageAttributes())
+                                {
+                                    ColorMatrix cm = new ColorMatrix(); cm.Matrix33 = 0.64f; dim.SetColorMatrix(cm);
+                                    g.DrawImage(item.Icon, new Rectangle((int)Math.Round(x - iconSize * 0.5f), (int)Math.Round(y - iconSize * 0.5f), (int)Math.Round(iconSize), (int)Math.Round(iconSize)),
+                                        0, 0, item.Icon.Width, item.Icon.Height, GraphicsUnit.Pixel, dim);
+                                }
+                            }
+                            else g.DrawImage(item.Icon, new RectangleF(x - iconSize * 0.5f, y - iconSize * 0.5f, iconSize, iconSize));
                         }
                         else
                         {
@@ -1395,9 +1405,12 @@ namespace DesktopTurntable
                             (int)Math.Round(253 + (128 - 253) * hp));
                         string hoverLabel = item == null ? "" : item.Name;
                         if (expItem != null && expItem.WheelAdjustable && expItem.ArcProgress >= 0f)
-                            hoverLabel += " " + (int)Math.Round(Math.Max(0f, Math.Min(1f, expItem.ArcProgress)) * 100f) + "%";
+                            hoverLabel += " " + (!string.IsNullOrEmpty(expItem.ArcText)
+                                ? expItem.ArcText
+                                : (int)Math.Round(Math.Max(0f, Math.Min(1f, expItem.ArcProgress)) * 100f) + "%");
                         DrawItemLabelColored(g, hoverLabel, x, y, L.IconPx, lc, hp > 0.6f, expItem != null && expItem.AlwaysShowTitle);
-                        if (i == _hoverIndex && item != null && item.SpaceKind == WheelItem.KindSpaceWindow)
+                        if (i == _hoverIndex && item != null
+                            && (item.SpaceKind == WheelItem.KindSpaceWindow || item.QuickPinned))
                         {
                             DrawCloseBadge(g, x, y, L, hp, _closeHot);
                         }
@@ -1412,7 +1425,15 @@ namespace DesktopTurntable
                         {
                             int sx = (int)Math.Round(x - sprite.Width * 0.5f);
                             int sy = (int)Math.Round(y - WheelLayout.SpriteTileOffsetY(L.IconPx, dpi));
-                            g.DrawImage(sprite, new Rectangle(sx, sy, sprite.Width, sprite.Height), 0, 0, sprite.Width, sprite.Height, GraphicsUnit.Pixel);
+                            if (item != null && item.QuickUnopened)
+                            {
+                                using (ImageAttributes dim = new ImageAttributes())
+                                {
+                                    ColorMatrix cm = new ColorMatrix(); cm.Matrix33 = 0.60f; dim.SetColorMatrix(cm);
+                                    g.DrawImage(sprite, new Rectangle(sx, sy, sprite.Width, sprite.Height), 0, 0, sprite.Width, sprite.Height, GraphicsUnit.Pixel, dim);
+                                }
+                            }
+                            else g.DrawImage(sprite, new Rectangle(sx, sy, sprite.Width, sprite.Height), 0, 0, sprite.Width, sprite.Height, GraphicsUnit.Pixel);
                             DrawCommBadge(g, x, y, L, item, WheelLayout.TileRadius(L.IconPx), 1f);
                         }
                         else
@@ -2010,7 +2031,16 @@ namespace DesktopTurntable
             {
                 hover = true;
                 line1 = hovered.Name;
-                if (hovered.SpaceKind == WheelItem.KindSpaceFolder)
+                if (hovered.QuickPinned)
+                {
+                    // Quick pins share the red "x" visual with window closing, but only remove
+                    // the pin record (never close the app or delete the underlying file).
+                    if (hovered.SpaceKind == WheelItem.KindSpaceFolder)
+                        line2 = "松开打开文件夹  ·  停留 0.5 秒展开  ·  左上 × 移除固定  ·  拖到其他位置取消";
+                    else
+                        line2 = "松开启动  ·  左上 × 移除固定  ·  拖到其他位置取消";
+                }
+                else if (hovered.SpaceKind == WheelItem.KindSpaceFolder)
                     line2 = "松开打开文件夹  ·  停留 0.5 秒展开  ·  拖到其他位置取消";
                 else if (hovered.SpaceKind == WheelItem.KindSpaceApp)
                     line2 = "松开启动  ·  拖到其他位置取消";

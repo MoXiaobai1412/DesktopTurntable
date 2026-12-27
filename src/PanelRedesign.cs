@@ -42,6 +42,7 @@ namespace DesktopTurntable
         private MarketStorePage _backdropStorePage;
         private IconRepositoryPage _iconsPage;
         private HelpPage _helpPage;
+        private string _pendingHelpSection;
         private string _currentPage = "general";
         private bool _dragging;
         private Point _dragCursorStart;
@@ -221,6 +222,7 @@ namespace DesktopTurntable
             _backdropStorePage = new MarketStorePage(_controller, "effect", notify, RefreshAll);
             _iconsPage = new IconRepositoryPage(delegate(string m, bool ok) { ShowToast(m, ok); });
             _iconsPage.PinsChanged += delegate { RefreshAll(); };
+            _iconsPage.GuideRequested += delegate { _pendingHelpSection = HelpCanvas.IconsSection; Navigate("help"); };
             _helpPage = new HelpPage(delegate(string key) { Navigate(key); });
 
             _pages["general"] = _generalPage;
@@ -420,6 +422,7 @@ namespace DesktopTurntable
             if (_currentPage == key)
             {
                 RefreshPageForKey(key);
+                if (key == "help") ApplyPendingHelpSection();
                 _sidebar.SelectItem(key);
                 UpdateHeaderState();
                 return;
@@ -453,9 +456,18 @@ namespace DesktopTurntable
             _toast.BringToFront();
             target.PerformLayout();
             _currentPage = key;
+            if (key == "help") ApplyPendingHelpSection();
             ResetWheelGesture();
             _wheelCooldownUntilTick = Stopwatch.GetTimestamp() + WheelTicks(WheelAfterNavigateMs);
             ApplyWheelLanding(key);
+        }
+
+        private void ApplyPendingHelpSection()
+        {
+            if (string.IsNullOrEmpty(_pendingHelpSection)) return;
+            string section = _pendingHelpSection;
+            _pendingHelpSection = null;
+            _helpPage.ScrollToSection(section);
         }
 
         private Bitmap CaptureHostSnapshot()

@@ -15,6 +15,12 @@ namespace DesktopTurntable
         private readonly SettingCard _advancedCard;
         private readonly BrowserSettingBar _browserBar;
         private readonly PinsEditorCard _pinsCard;
+        private readonly SettingCard _quickGrabCard;
+        private readonly SettingCard _quickPinCard;
+        private readonly PillButton[] _grabButtons;
+        private readonly PillButton _pinShortcutButton;
+        private bool _capturingGrabKey;
+        private bool _capturingShortcut;
 
         public SpaceSettingsPage(Action<string, bool> notify, Action refreshAll)
         {
@@ -29,10 +35,61 @@ namespace DesktopTurntable
             _pinsCard.SetShowBrowserBar(false);
             _pinsCard.Notify += delegate(string m, bool ok) { if (_notify != null) _notify(m, ok); };
             _pinsCard.PinsChanged += delegate { if (_refreshAll != null) _refreshAll(); };
+            _quickGrabCard = new SettingCard("快捷抓取 · 右键",
+                "转盘打开后将鼠标停在文件或文件夹上，按住选定的鼠标键或按键即可直接拖出。只响应右键、中键、侧键或键盘，不占用左键。",
+                GlyphKind.ShortcutArrow, Color.FromArgb(14, 116, 144), Color.FromArgb(236, 254, 255));
+            _quickPinCard = new SettingCard("快捷固定 · Ctrl+B",
+                "在转盘空间里将鼠标停在文件或文件夹上，按此快捷键固定到外圈，再按一次取消。",
+                GlyphKind.Sparkle, Color.FromArgb(124, 58, 237), Color.FromArgb(245, 243, 255));
+            _grabButtons = new PillButton[]
+            {
+                new PillButton("鼠标右键", PillButtonStyle.Primary),
+                new PillButton("鼠标中键", PillButtonStyle.Secondary),
+                new PillButton("侧键 X1", PillButtonStyle.Secondary),
+                new PillButton("侧键 X2", PillButtonStyle.Secondary),
+                new PillButton("键盘按键", PillButtonStyle.Secondary)
+            };
+            _pinShortcutButton = new PillButton("录制快捷键", PillButtonStyle.Secondary);
 
             Controls.Add(_advancedCard);
             Controls.Add(_browserBar);
             Controls.Add(_pinsCard);
+            Controls.Add(_quickGrabCard);
+            Controls.AddRange(_grabButtons);
+            Controls.Add(_quickPinCard);
+            Controls.Add(_pinShortcutButton);
+
+            _quickGrabCard.Toggle.CheckedChanged += delegate
+            {
+                AppSettings.SetQuickGrabEnabled(_quickGrabCard.Toggle.Checked);
+                if (_notify != null) _notify(_quickGrabCard.Toggle.Checked ? "已开启快捷抓取：在转盘空间里按住选定鼠标键拖出文件。" : "已关闭快捷抓取。", true);
+            };
+            for (int i = 0; i < _grabButtons.Length; i++)
+            {
+                int index = i;
+                _grabButtons[i].Click += delegate
+                {
+                    if (index == 4) BeginGrabKeyCapture();
+                    else SetGrabButton(index + 1);
+                };
+                _grabButtons[i].KeyDown += OnGrabButtonKeyDown;
+                _grabButtons[i].LostFocus += delegate { if (_capturingGrabKey) { _capturingGrabKey = false; RefreshGrabButtons(); } };
+            }
+            _quickPinCard.Toggle.CheckedChanged += delegate
+            {
+                AppSettings.SetQuickPinEnabled(_quickPinCard.Toggle.Checked);
+                string shortcut = AppSettings.GetQuickPinShortcut();
+                if (_notify != null) _notify(_quickPinCard.Toggle.Checked ? "已开启快捷固定：在转盘空间悬停文件后按 " + shortcut + " 即可固定或取消。" : "已关闭 " + shortcut + " 快捷固定。", true);
+            };
+            _pinShortcutButton.Click += delegate
+            {
+                if (_capturingShortcut) { _capturingShortcut = false; RefreshShortcutUi(); return; }
+                _capturingShortcut = true;
+                _pinShortcutButton.Text = "请按下新快捷键…";
+                _pinShortcutButton.Focus();
+            };
+            _pinShortcutButton.KeyDown += OnPinShortcutKeyDown;
+            _pinShortcutButton.LostFocus += delegate { if (_capturingShortcut) { _capturingShortcut = false; RefreshShortcutUi(); } };
 
             _advancedCard.Toggle.CheckedChanged += delegate
             {
@@ -90,6 +147,12 @@ namespace DesktopTurntable
                     _advancedCard.Invalidate();
                 }
                 _browserBar.BrowserPath = AppSettings.GetPreferredBrowser();
+                _quickGrabCard.Toggle.Checked = AppSettings.IsQuickGrabEnabled();
+                _quickPinCard.Toggle.Checked = AppSettings.IsQuickPinEnabled();
+                _capturingGrabKey = false;
+                _capturingShortcut = false;
+                RefreshGrabButtons();
+                RefreshShortcutUi();
                 ArrangeChildren();
             }
         }
@@ -113,7 +176,98 @@ namespace DesktopTurntable
                 int pinsH = PanelTheme.P(64 + count * 56 + 22);
                 if (pinsH < PanelTheme.P(230)) pinsH = PanelTheme.P(230);
                 _pinsCard.SetBounds(x, pinsY, w, pinsH);
-                AutoScrollMinSize = new Size(0, pinsY + pinsH + PanelTheme.P(18));
+                int extraY = pinsY + pinsH + PanelTheme.P(20);
+                _quickGrabCard.SetBounds(x, extraY, w, PanelTheme.P(92));
+                int grabButtonY = extraY + PanelTheme.P(96);
+                int buttonW = PanelTheme.P(98);
+                int buttonGap = PanelTheme.P(8);
+                int startX = x + PanelTheme.P(54);
+                for (int i = 0; i < _grabButtons.Length; i++)
+                    _grabButtons[i].SetBounds(startX + i * (buttonW + buttonGap), grabButtonY, buttonW, PanelTheme.P(34));
+                int pinY = grabButtonY + PanelTheme.P(58);
+                _quickPinCard.SetBounds(x, pinY, w, PanelTheme.P(92));
+                int shortcutY = pinY + PanelTheme.P(104);
+                _pinShortcutButton.SetBounds(startX, shortcutY, PanelTheme.P(190), PanelTheme.P(34));
+                AutoScrollMinSize = new Size(0, shortcutY + PanelTheme.P(34) + PanelTheme.P(24));
+            }
+        }
+
+        private void SetGrabButton(int button)
+        {
+            AppSettings.SetQuickGrabButton(button);
+            _capturingGrabKey = false;
+            RefreshGrabButtons();
+            if (_notify != null) _notify("快捷抓取已设置为" + (button == 1 ? "鼠标右键" : button == 2 ? "鼠标中键" : button == 3 ? "侧键 X1" : "侧键 X2") + "；仅在转盘打开时生效，不会改变左右键同时按住的转盘空间激活。", true);
+        }
+
+        private void BeginGrabKeyCapture()
+        {
+            _capturingGrabKey = true;
+            _capturingShortcut = false;
+            _grabButtons[4].Text = "请按键…";
+            _grabButtons[4].Focus();
+            if (_notify != null) _notify("请按下一个键盘按键作为快捷抓取键（Esc 取消）；转盘打开后可用它直接抓取文件。", true);
+        }
+
+        private void OnGrabButtonKeyDown(object sender, KeyEventArgs e)
+        {
+            if (!_capturingGrabKey) return;
+            e.Handled = true;
+            e.SuppressKeyPress = true;
+            Keys code = e.KeyCode & Keys.KeyCode;
+            if (code == Keys.Escape) { _capturingGrabKey = false; RefreshGrabButtons(); return; }
+            if (QuickInputBinding.IsModifierKey(code)) return;
+            _capturingGrabKey = false;
+            AppSettings.SetQuickGrabKeyboard((int)code);
+            RefreshGrabButtons();
+            if (_notify != null) _notify("快捷抓取已设置为键盘" + QuickInputBinding.GrabKeyName((int)code).Replace("按键 ", "「按键 ") + "」；仅在转盘打开时生效。", true);
+        }
+
+        private void OnPinShortcutKeyDown(object sender, KeyEventArgs e)
+        {
+            if (!_capturingShortcut) return;
+            e.Handled = true;
+            e.SuppressKeyPress = true;
+            Keys code = e.KeyCode & Keys.KeyCode;
+            if (code == Keys.Escape) { _capturingShortcut = false; RefreshShortcutUi(); return; }
+            if (QuickInputBinding.IsModifierKey(code)) return;
+            bool functionKey = code >= Keys.F1 && code <= Keys.F24;
+            if (!e.Control && !e.Alt && !e.Shift && !functionKey)
+            {
+                if (_notify != null) _notify("请同时按住 Ctrl、Alt 或 Shift 再按一个键；也可以使用 F1～F24。Esc 取消。", false);
+                return;
+            }
+            string shortcut = QuickInputBinding.FormatShortcut(code, e.Control, e.Alt, e.Shift, false);
+            AppSettings.SetQuickPinShortcut(shortcut);
+            _capturingShortcut = false;
+            RefreshShortcutUi();
+            if (_notify != null) _notify("快捷固定已改为 " + shortcut + (_quickPinCard.Toggle.Checked ? "；在转盘空间悬停文件时按下即可固定或取消。" : "；开启「快捷固定」后生效。"), true);
+        }
+
+        private void RefreshGrabButtons()
+        {
+            int selected = _capturingGrabKey ? -1 : AppSettings.GetQuickGrabButton();
+            for (int i = 0; i < 4; i++)
+                _grabButtons[i].Style = selected == i + 1 ? PillButtonStyle.Primary : PillButtonStyle.Secondary;
+            _grabButtons[4].Style = selected == 0 ? PillButtonStyle.Primary : PillButtonStyle.Secondary;
+            if (_capturingGrabKey) _grabButtons[4].Text = "请按键…";
+            else if (selected == 0) _grabButtons[4].Text = QuickInputBinding.GrabKeyName(AppSettings.GetQuickGrabKey());
+            else _grabButtons[4].Text = "键盘按键";
+            string title = selected == 0 ? "快捷抓取 · " + QuickInputBinding.GrabKeyName(AppSettings.GetQuickGrabKey()) : "快捷抓取 · " + (selected == 4 ? "侧键 X2" : selected == 3 ? "侧键 X1" : selected == 2 ? "鼠标中键" : "鼠标右键");
+            if (!string.Equals(_quickGrabCard.Title, title, StringComparison.Ordinal)) { _quickGrabCard.Title = title; _quickGrabCard.Invalidate(); }
+        }
+
+        private void RefreshShortcutUi()
+        {
+            string shortcut = AppSettings.GetQuickPinShortcut();
+            _pinShortcutButton.Text = _capturingShortcut ? "请按下新快捷键…" : "录制快捷键 · " + shortcut;
+            string title = "快捷固定 · " + shortcut;
+            string subtitle = "在转盘空间里将鼠标停在文件或文件夹上，按 " + shortcut + " 固定到外圈，再按一次取消。";
+            if (!string.Equals(_quickPinCard.Title, title, StringComparison.Ordinal) || !string.Equals(_quickPinCard.Subtitle, subtitle, StringComparison.Ordinal))
+            {
+                _quickPinCard.Title = title;
+                _quickPinCard.Subtitle = subtitle;
+                _quickPinCard.Invalidate();
             }
         }
 

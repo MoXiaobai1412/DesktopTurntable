@@ -255,6 +255,57 @@ namespace DesktopTurntable
             catch (Exception ex) { AppLog.Error("Save auto-update setting failed", ex); }
         }
 
+        /// <summary>Quick grab: while a file is hovered in the open wheel, hold this mouse button and drag it out.</summary>
+        public static bool IsQuickGrabEnabled() { return ReadBool("QuickGrabEnabled", true); }
+        public static void SetQuickGrabEnabled(bool enabled) { WriteValue("QuickGrabEnabled", enabled ? 1 : 0, RegistryValueKind.DWord); }
+
+        /// <summary>1 = right button, 2 = middle button, 3 = X1 (back), 4 = X2 (forward), 0 = configured keyboard key.</summary>
+        public static int GetQuickGrabButton()
+        {
+            if (GetQuickGrabKey() != 0) return 0;
+            return Math.Max(1, Math.Min(4, ReadInt("QuickGrabButton", 1)));
+        }
+        public static void SetQuickGrabButton(int button)
+        {
+            WriteValue("QuickGrabButton", Math.Max(1, Math.Min(4, button)), RegistryValueKind.DWord);
+            WriteValue("QuickGrabKey", 0, RegistryValueKind.DWord);
+        }
+        public static int GetQuickGrabKey() { return Math.Max(0, Math.Min(255, ReadInt("QuickGrabKey", 0))); }
+        public static void SetQuickGrabKeyboard(int virtualKey)
+        {
+            WriteValue("QuickGrabKey", Math.Max(1, Math.Min(255, virtualKey)), RegistryValueKind.DWord);
+        }
+
+        public static bool IsQuickPinEnabled() { return ReadBool("QuickPinEnabled", true); }
+        public static void SetQuickPinEnabled(bool enabled) { WriteValue("QuickPinEnabled", enabled ? 1 : 0, RegistryValueKind.DWord); }
+        public static string GetQuickPinShortcut()
+        {
+            string value = "";
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(SettingsKey))
+                    if (key != null) value = key.GetValue("QuickPinShortcut") as string;
+            }
+            catch { }
+            value = QuickInputBinding.NormalizeShortcut(value);
+            return value.Length == 0 ? "Ctrl+B" : value;
+        }
+        public static void SetQuickPinShortcut(string shortcut)
+        {
+            string value = QuickInputBinding.NormalizeShortcut(shortcut);
+            if (value.Length == 0) return;
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(SettingsKey))
+                    if (key != null) key.SetValue("QuickPinShortcut", value, RegistryValueKind.String);
+            }
+            catch { }
+        }
+        public static bool IsQuickCleanupEnabled() { return ReadBool("QuickCleanupEnabled", false); }
+        public static void SetQuickCleanupEnabled(bool enabled) { WriteValue("QuickCleanupEnabled", enabled ? 1 : 0, RegistryValueKind.DWord); }
+        public static int GetQuickCleanupDays() { return Math.Max(1, Math.Min(365, ReadInt("QuickCleanupDays", 30))); }
+        public static void SetQuickCleanupDays(int days) { WriteValue("QuickCleanupDays", Math.Max(1, Math.Min(365, days)), RegistryValueKind.DWord); }
+
         private static int ReadInt(string name, int fallback)
         {
             try

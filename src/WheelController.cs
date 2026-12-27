@@ -56,6 +56,10 @@ namespace DesktopTurntable
         private IntPtr _pressLv = IntPtr.Zero;
         private bool _hookLeftDown;
         private bool _hookRightDown;
+        private bool _swallowQuickPin;
+        private int _quickPinVk;
+        private int _swallowQuickGrabKey;
+        private bool _quickGrabBusy;
         private int _pressDelayMs = LongPressMs;
         // Advanced wheel-space mode: left+right held together on a non-desktop window.
         private bool _advancedCandidate;
@@ -103,6 +107,7 @@ namespace DesktopTurntable
         private WheelExpansionTarget _pendingExpansionTarget;
         private WheelExpansionItem _pendingExpansionItem;
         private IntPtr _pendingCloseHwnd;
+        private string _pendingRemoveQuickPin;
         private IntPtr _noExpansionHwnd;
         private volatile string _backdropEffectId;
 
@@ -158,11 +163,14 @@ namespace DesktopTurntable
         internal string TestFolderPath;
         internal string TestLaunchedPath;
         internal int TestLaunchCount;
+        internal string[] TestGrabbedPaths;
+        internal int TestGrabCount;
         internal bool TestActive { get { return _active; } }
         internal int TestHover { get { return _hoverIndex; } }
         internal int TestPageIndex { get { return _pageIndex; } }
         internal int TestCenterX;
         internal int TestCenterY;
+        internal Rectangle TestMonitorRect { get { return _monitorRect; } }
         internal string TestSourcePath;
         internal bool TestBlank;
         internal IntPtr TestSwitchedHwnd;
@@ -178,6 +186,8 @@ namespace DesktopTurntable
         internal WheelExpansionTarget TestExpansionTarget { get { return _expansionTarget; } }
         internal IntPtr TestClosedHwnd;
         internal int TestCloseCount;
+        internal string TestRemovedQuickPath;
+        internal int TestQuickRemoveCount;
         internal int TestDepth { get { return _levels.Count; } }
         internal string TestCurrentFolderPath { get { return _folderPath; } }
         internal string TestCurrentSourcePath { get { return _sourcePath; } }
@@ -690,6 +700,19 @@ namespace DesktopTurntable
 
                     if (down)
                     {
+                        if (_swallowQuickGrabKey != 0 && vk == _swallowQuickGrabKey)
+                            return new IntPtr(1);
+                        if (AppSettings.IsQuickPinEnabled() && (_swallowQuickPin || (_active ? !_expansionMode : !_pressed))
+                            && QuickInputBinding.MatchesKeyDown(AppSettings.GetQuickPinShortcut(), vk))
+                        {
+                            if (_swallowQuickPin && vk == _quickPinVk) return new IntPtr(1);
+                            _swallowQuickPin = true;
+                            _quickPinVk = vk;
+                            if (_active) ToggleQuickPinHovered();
+                            else ThreadPool.QueueUserWorkItem(delegate { PinExplorerSelection(); });
+                            return new IntPtr(1);
+                        }
+                        if (_active && !_swallowQuickPin && TryBeginQuickGrabKey(vk)) return new IntPtr(1);
                         if (vk == Native.VK_ESCAPE)
                         {
                             if (_active)
@@ -720,6 +743,17 @@ namespace DesktopTurntable
                     }
                     else if (up)
                     {
+                        if (_swallowQuickPin && vk == _quickPinVk)
+                        {
+                            _swallowQuickPin = false;
+                            _quickPinVk = 0;
+                            return new IntPtr(1);
+                        }
+                        if (_swallowQuickGrabKey != 0 && vk == _swallowQuickGrabKey)
+                        {
+                            _swallowQuickGrabKey = 0;
+                            return new IntPtr(1);
+                        }
                         if (vk == Native.VK_ESCAPE && _swallowEsc)
                         {
                             _swallowEsc = false;
@@ -759,7 +793,18 @@ namespace DesktopTurntable
             }
             else if (msg == Native.WM_RBUTTONDOWN)
             {
-                if (!_advancedActive) EndWheel(null);
+                // A right-button quick grab is only armed while the wheel is already open.
+                // Let it win here; otherwise the ordinary right-click still cancels the wheel.
+                if (!TryBeginQuickGrab(1) && !_advancedActive) EndWheel(null);
+            }
+            else if (msg == 0x0207) // WM_MBUTTONDOWN
+            {
+                TryBeginQuickGrab(2);
+            }
+            else if (msg == 0x020B) // WM_XBUTTONDOWN
+            {
+                int xButton = (mouseData >> 16) & 0xFFFF;
+                TryBeginQuickGrab(xButton == 2 ? 4 : 3);
             }
             else if (msg == Native.WM_MOUSEWHEEL)
             {
@@ -774,6 +819,128 @@ namespace DesktopTurntable
                 if (delta > 0) ChangePage(1);
                 else if (delta < 0) ChangePage(-1);
             }
+        }
+
+        /// <summary>Ctrl+B while the space is open pins/unpins the hovered local file or folder.</summary>
+        private void ToggleQuickPinHovered()
+        {
+            if (!_spaceMode || _expansionMode) return;
+            WheelItem item = GetHoveredItem();
+            if (item == null || string.IsNullOrEmpty(item.FullPath)) return;
+            if (item.SpaceKind == WheelItem.KindSpaceWindow || item.SpaceKind == WheelItem.KindSpaceResident
+                || item.SpaceKind == WheelItem.KindSpaceComm) return;
+            string path = item.FullPath;
+            if (SpacePins.IsWebUrl(path)) return;
+            try { if (!File.Exists(path) && !Directory.Exists(path)) return; } catch { return; }
+            bool pinned = QuickPinStore.Toggle(path);
+            AppLog.Debug((pinned ? "Quick pinned: " : "Quick unpinned: ") + path);
+            BeginLoadSpace();
+        }
+
+        /// <summary>Global Ctrl+B (or the configured shortcut): pin selected files/folders in Explorer.</summary>
+        private void PinExplorerSelection()
+        {
+            try
+            {
+                List<string> selected = ExplorerSelection.ReadForeground();
+                int changed = 0;
+                foreach (string path in selected)
+                    if (QuickPinStore.Pin(path)) changed++;
+                AppLog.Debug("Quick pin from Explorer selection: " + changed + "/" + selected.Count);
+            }
+            catch (Exception ex) { AppLog.Error("Quick pin selection failed", ex); }
+        }
+
+        private bool TryBeginQuickGrabKey(int vk)
+        {
+            if (!_active || !AppSettings.IsQuickGrabEnabled() || AppSettings.GetQuickGrabKey() != vk) return false;
+            if (!TryBeginQuickGrab(0)) return false;
+            _swallowQuickGrabKey = vk;
+            return true;
+        }
+
+        /// <summary>
+        /// Starts an out-of-window drag from the open wheel. The wheel is dismissed before OLE
+        /// drag-drop begins so the target (Explorer, an editor, etc.) is no longer covered by the overlay.
+        /// </summary>
+        private bool TryBeginQuickGrab(int button)
+        {
+            if (!_active || (!_spaceMode && !_expansionMode) || _quickGrabBusy || !AppSettings.IsQuickGrabEnabled()) return false;
+            if (AppSettings.GetQuickGrabButton() != button) return false;
+            WheelItem item = GetHoveredItem();
+            string[] paths;
+            if (item == null) return false;
+            if (_expansionMode)
+            {
+                // Only the built-in clipboard history exposes real files as regular expansion items.
+                if (_expansionTarget == null || _expansionTarget.Expansion == null || _expansionTarget.Expansion.Id != "clipboard-history") return false;
+                WheelExpansionItem expItem = item.Entry == null ? null : item.Entry.ExpansionItem;
+                if (expItem == null) return false;
+                List<string> files = new List<string>();
+                if (expItem.FilePaths != null)
+                    foreach (string candidate in expItem.FilePaths)
+                        if (IsExistingFile(candidate) && !files.Contains(candidate)) files.Add(candidate);
+                if (files.Count == 0 && IsExistingFile(expItem.IconPath)) files.Add(expItem.IconPath);
+                paths = files.ToArray();
+            }
+            else
+            {
+                if (item.SpaceKind == WheelItem.KindSpaceWindow || item.SpaceKind == WheelItem.KindSpaceResident
+                    || item.SpaceKind == WheelItem.KindSpaceComm || item.SpaceKind == WheelItem.KindSpaceUrl) return false;
+                paths = IsExistingFile(item.FullPath) ? new string[] { item.FullPath } : new string[0];
+            }
+            if (paths.Length == 0) return false;
+            _quickGrabBusy = true;
+            try
+            {
+                AppLog.Debug("Quick grab: " + string.Join(" | ", paths));
+                EndWheel(null);
+#if TESTHOOKS
+                if (_testMode)
+                {
+                    TestGrabbedPaths = paths;
+                    TestGrabCount++;
+                    _quickGrabBusy = false;
+                    return true;
+                }
+#endif
+                WheelForm dragForm = _form;
+                if (dragForm == null || dragForm.IsDisposed || !dragForm.IsHandleCreated)
+                {
+                    _quickGrabBusy = false;
+                    return false;
+                }
+                // A low-level hook must return promptly; otherwise Windows can remove it for
+                // exceeding LowLevelHooksTimeout. Run the modal OLE drag loop afterwards.
+                dragForm.BeginInvoke((MethodInvoker)delegate { RunQuickGrab(dragForm, paths); });
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _quickGrabBusy = false;
+                AppLog.Error("Quick grab could not start", ex);
+                return false;
+            }
+        }
+
+        private bool IsExistingFile(string path)
+        {
+            if (string.IsNullOrEmpty(path) || SpacePins.IsWebUrl(path)) return false;
+            try { return File.Exists(path) && !Directory.Exists(path); }
+            catch { return false; }
+        }
+
+        private void RunQuickGrab(WheelForm dragForm, string[] paths)
+        {
+            try
+            {
+                if (dragForm == null || dragForm.IsDisposed || !dragForm.IsHandleCreated) return;
+                DataObject data = new DataObject();
+                data.SetData(DataFormats.FileDrop, paths);
+                dragForm.DoDragDrop(data, DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link);
+            }
+            catch (Exception ex) { AppLog.Error("Quick grab drag-drop failed", ex); }
+            finally { _quickGrabBusy = false; }
         }
 
         /// <summary>Mouse wheel on a percentage control (volume / brightness) adjusts it instead of flipping the wheel page.</summary>
@@ -951,6 +1118,7 @@ namespace DesktopTurntable
             _pendingExpansionTarget = null;
             _pendingExpansionItem = null;
             _pendingCloseHwnd = IntPtr.Zero;
+            _pendingRemoveQuickPin = null;
             _noExpansionHwnd = IntPtr.Zero;
 
             try
@@ -1852,13 +2020,26 @@ namespace DesktopTurntable
                         if (_form.IsCloseButtonAt(x - _monitorRect.Left, y - _monitorRect.Top))
                             _pendingCloseHwnd = item.WindowHandle;
                         else
+                        {
                             switchHwnd = item.WindowHandle;
+                            try { QuickPinStore.RecordOpened(item.FullPath); } catch { }
+                        }
+                    }
+                    else if (item.QuickPinned && _form.IsCloseButtonAt(x - _monitorRect.Left, y - _monitorRect.Top))
+                    {
+                        // The badge on a quick pin only detaches it from the wheel; never close
+                        // the app or remove/launch the real file or folder.
+                        _pendingRemoveQuickPin = item.FullPath;
                     }
                     else if (item.SpaceKind == WheelItem.KindSpaceComm)
                     {
                         // Switch to the app's real main window (it may be hidden in the tray), or
                         // launch it again when the window disappeared after the wheel was built.
-                        if (item.WindowHandle != IntPtr.Zero) switchHwnd = item.WindowHandle;
+                        if (item.WindowHandle != IntPtr.Zero)
+                        {
+                            switchHwnd = item.WindowHandle;
+                            try { QuickPinStore.RecordOpened(item.FullPath); } catch { }
+                        }
                         else launchPath = item.FullPath;
                     }
                     else launchPath = item.FullPath;
@@ -1964,12 +2145,15 @@ namespace DesktopTurntable
             // (and disposes the pending page when it finishes); otherwise stop it right away.
             if (_form == null || !_form.IsFadingOut) StopTimer();
             IntPtr closeHwnd = _pendingCloseHwnd;
+            string removeQuickPin = _pendingRemoveQuickPin;
             WheelExpansionTarget expansionTarget = _pendingExpansionTarget;
             WheelExpansionItem expansionItem = _pendingExpansionItem;
             _pendingCloseHwnd = IntPtr.Zero;
+            _pendingRemoveQuickPin = null;
             _pendingExpansionTarget = null;
             _pendingExpansionItem = null;
             if (closeHwnd != IntPtr.Zero) CloseWindowForGesture(closeHwnd);
+            if (!string.IsNullOrEmpty(removeQuickPin)) RemoveQuickPinForGesture(removeQuickPin);
             if (expansionItem != null) ActivateExpansionItem(expansionTarget, expansionItem);
             if (switchHwnd != IntPtr.Zero) SwitchToWindow(switchHwnd);
             if (!string.IsNullOrEmpty(launchPath)) Launch(launchPath);
@@ -1987,6 +2171,23 @@ namespace DesktopTurntable
             }
 #endif
             WindowSwitcher.Close(hwnd);
+        }
+
+        private void RemoveQuickPinForGesture(string path)
+        {
+            AppLog.Debug("Wheel remove quick pin: " + path);
+            bool wasPinned = QuickPinStore.IsPinned(path);
+            try { QuickPinStore.Remove(path); }
+            catch (Exception ex) { AppLog.Error("Wheel remove quick pin failed", ex); return; }
+            if (!wasPinned) return;
+#if TESTHOOKS
+            if (_testMode)
+            {
+                TestRemovedQuickPath = path;
+                TestQuickRemoveCount++;
+                return;
+            }
+#endif
         }
 
         private void ActivateExpansionItem(WheelExpansionTarget target, WheelExpansionItem item)
@@ -2010,6 +2211,7 @@ namespace DesktopTurntable
 
         private void Launch(string path)
         {
+            try { QuickPinStore.RecordOpened(path); } catch { }
 #if TESTHOOKS
             if (_testMode)
             {

@@ -22,6 +22,8 @@ namespace DesktopTurntable
         private readonly PillButton _reloadButton;
         private readonly SectionLabel _hint;
         private readonly EmptyStateCard _empty;
+        private readonly PanelSearchBox _search;
+        private readonly PanelPager _pager;
         private readonly List<StoreRowCard> _cards = new List<StoreRowCard>();
         private List<MarketItem> _items = new List<MarketItem>();
         private string _signature = "";
@@ -30,6 +32,9 @@ namespace DesktopTurntable
         private bool _fetchStarted;
         private bool _autoQueued;
         private string _busyId;
+        private const int PageSize = 5;
+        private int _pageIndex;
+        private string _query = "";
 
         public MarketStorePage(WheelController controller, string kind, Action<string, bool> notify, Action refreshAll)
         {
@@ -55,10 +60,30 @@ namespace DesktopTurntable
                 Controls.Add(button);
             }
             _reloadButton = new PillButton("刷新目录", PillButtonStyle.Secondary);
+            _search = new PanelSearchBox(_effect ? "搜索灰幕特效名称…" : "搜索插件名称…", _effect ? "搜索灰幕特效" : "搜索转盘插件");
+            _search.QueryChanged += delegate
+            {
+                string query = _search.Query;
+                if (string.Equals(query, _query, StringComparison.Ordinal)) return;
+                _query = query;
+                _pageIndex = 0;
+                PanelScrollLayout.ResetToTop(this);
+                RefreshState();
+            };
+            _pager = new PanelPager();
+            _pager.Visible = false;
+            _pager.PageRequested += delegate(int page)
+            {
+                _pageIndex = page;
+                PanelScrollLayout.ResetToTop(this);
+                RefreshState();
+            };
             _hint = new SectionLabel(_message, "", true);
             _hint.HintAlignment = StringAlignment.Near;
             _empty = new EmptyStateCard("商店暂时是空的", "点击右上角「刷新目录」再试一次，或检查网络连接。");
             Controls.Add(_reloadButton);
+            Controls.Add(_search);
+            Controls.Add(_pager);
             Controls.Add(_hint);
             Controls.Add(_empty);
             _reloadButton.Click += delegate { FetchStore(); };
@@ -85,10 +110,12 @@ namespace DesktopTurntable
 
         private List<MarketEvaluation> FilterItems(List<MarketEvaluation> all)
         {
-            int[] counts = { 0, 0, all.Count };
+            int[] counts = { 0, 0, 0 };
             List<MarketEvaluation> result = new List<MarketEvaluation>();
             foreach (MarketEvaluation item in all)
             {
+                if (item == null || item.Item == null || !MatchesQuery(item.Item, _query)) continue;
+                counts[2]++;
                 int category = item.State == MarketItemState.NotInstalled ? 0 :
                     item.State == MarketItemState.UpdateAvailable ? 1 : 2;
                 if (category < 2) counts[category]++;
@@ -103,11 +130,29 @@ namespace DesktopTurntable
             return result;
         }
 
+        private static bool ContainsQuery(string value, string query)
+        {
+            return !string.IsNullOrEmpty(value) && value.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        private static bool MatchesQuery(MarketItem item, string query)
+        {
+            if (string.IsNullOrEmpty(query)) return true;
+            if (ContainsQuery(item.Name, query) || ContainsQuery(item.Id, query) || ContainsQuery(item.Description, query)) return true;
+            if (ContainsQuery(item.Resident ? "常驻插件" : "转盘空间拓展", query)) return true;
+            return false;
+        }
+
         public void RefreshState()
         {
             using (PanelScrollLayout.Begin(this))
             {
-                List<MarketEvaluation> evals = FilterItems(EvaluateStore());
+                List<MarketEvaluation> matching = FilterItems(EvaluateStore());
+                int pageCount = Math.Max(1, (matching.Count + PageSize - 1) / PageSize);
+                _pageIndex = Math.Max(0, Math.Min(pageCount - 1, _pageIndex));
+                int start = _pageIndex * PageSize;
+                int take = Math.Max(0, Math.Min(PageSize, matching.Count - start));
+                List<MarketEvaluation> evals = matching.GetRange(start, take);
                 StringBuilder sb = new StringBuilder();
                 for (int i = 0; i < evals.Count; i++)
                 {
@@ -118,6 +163,8 @@ namespace DesktopTurntable
                       .Append(_busyId == ev.Item.Id ? '1' : '0').Append(';');
                 }
                 sb.Append("|busy=").Append(_busyId ?? "").Append("|loading=").Append(_loading).Append("|msg=").Append(_message);
+                sb.Append("|filter=").Append(_selectedFilter).Append("|query=").Append(_query)
+                  .Append("|page=").Append(_pageIndex).Append('/').Append(pageCount).Append("|size=").Append(PageSize);
                 string sig = sb.ToString();
                 if (sig != _signature)
                 {
@@ -127,12 +174,22 @@ namespace DesktopTurntable
                 _hint.Title = _message;
                 _hint.Visible = _message.Length > 0;
                 bool filtered = _items.Count > 0 && _selectedFilter != 2;
-                _empty.Title = filtered ? (_selectedFilter == 0 ? "暂无未下载的项目" : "暂无待更新的项目") :
-                    (_message.Length > 0 ? "暂无可用目录" : "商店暂时是空的");
-                _empty.Subtitle = filtered ? "选择“全部”查看完整目录。" : "点击右上角“刷新目录”重试。";
+                if (_query.Length > 0)
+                {
+                    _empty.Title = _effect ? "没有找到匹配的灰幕特效" : "没有找到匹配的插件";
+                    _empty.Subtitle = "请尝试其他关键词，或清空搜索后查看完整目录。";
+                }
+                else
+                {
+                    _empty.Title = filtered ? (_selectedFilter == 0 ? "暂无未下载的项目" : "暂无待更新的项目") :
+                        (_message.Length > 0 ? "暂无可用目录" : "商店暂时是空的");
+                    _empty.Subtitle = filtered ? "选择“全部”查看完整目录。" : "点击右上角“刷新目录”重试。";
+                }
                 _empty.Invalidate();
                 _hint.Invalidate();
-                _empty.Visible = evals.Count == 0 && !_loading && _fetchStarted;
+                _empty.Visible = matching.Count == 0 && !_loading && _fetchStarted;
+                _pager.Visible = matching.Count > 0;
+                _pager.UpdateState(_pageIndex, pageCount, PageSize, matching.Count);
                 _reloadButton.Enabled = !_loading && _busyId == null;
                 _reloadButton.Text = _loading ? "正在拉取…" : "刷新目录";
                 ArrangeAll();
@@ -352,12 +409,17 @@ namespace DesktopTurntable
                 _reloadButton.SetBounds(x + w - reloadW, top, reloadW, btnH);
                 for (int i = 0; i < _filters.Length; i++)
                     _filters[i].SetBounds(x + i * PanelTheme.P(112), top, PanelTheme.P(104), btnH);
-                _hint.SetBounds(x, top + btnH + PanelTheme.P(4), w, PanelTheme.P(24));
-                int cardsY = top + btnH + PanelTheme.P(_message.Length > 0 ? 36 : 12);
+                int searchX = x + PanelTheme.P(340);
+                int searchW = Math.Max(PanelTheme.P(120), x + w - reloadW - PanelTheme.P(12) - searchX);
+                _search.SetBounds(searchX, top, searchW, PanelTheme.P(36));
+                _hint.SetBounds(x, top + PanelTheme.P(36) + PanelTheme.P(2), w, PanelTheme.P(24));
+                int cardsY = top + PanelTheme.P(36) + PanelTheme.P(_message.Length > 0 ? 34 : 10);
                 int cardH = PanelTheme.P(86), gap = PanelTheme.P(8);
                 for (int i = 0; i < _cards.Count; i++) _cards[i].SetBounds(x, cardsY + i * (cardH + gap), w, cardH);
                 if (_empty != null) _empty.SetBounds(x, cardsY, w, PanelTheme.P(170));
-                int bottom = _cards.Count > 0 ? cardsY + _cards.Count * (cardH + gap) + PanelTheme.P(14) : cardsY + PanelTheme.P(190);
+                int pagerY = cardsY + _cards.Count * (cardH + gap) + PanelTheme.P(2);
+                _pager.SetBounds(x, pagerY, w, PanelTheme.P(34));
+                int bottom = _cards.Count > 0 ? pagerY + PanelTheme.P(34) + PanelTheme.P(12) : cardsY + PanelTheme.P(190);
                 AutoScrollMinSize = new Size(0, bottom);
             }
         }

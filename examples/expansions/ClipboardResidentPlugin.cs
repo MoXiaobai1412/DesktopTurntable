@@ -74,7 +74,11 @@ namespace DesktopTurntable
                 foreach (Clip c in history)
                 {
                     var item = new WheelExpansionItem { Title=c.Time.ToString("HH:mm:ss", CultureInfo.InvariantCulture), Data=c, AlwaysShowTitle=true };
-                    if (c.Paths != null) item.IconPath = c.Paths[0];
+                    if (c.Paths != null)
+                    {
+                        item.IconPath = c.Paths[0];
+                        item.FilePaths = (string[])c.Paths.Clone();
+                    }
                     else item.IconSvg = c.Text != null ? TextIcon : ImageIcon;
                     list.Add(item);
                 }

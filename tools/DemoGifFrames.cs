@@ -383,6 +383,10 @@ namespace DesktopTurntable.Tests
             _out = Path.GetFullPath(args[0]);
             Directory.CreateDirectory(_out);
             string only = args.Length > 1 ? args[1] : "all";
+            // Render every frame to the supplied bitmap. Without this guard, ShowSpaceOverlay
+            // displays a real layered window and OnPaint renders to that window instead.
+            bool oldSuppress = WheelForm.SuppressWindow;
+            WheelForm.SuppressWindow = true;
             try
             {
                 if (only == "all" || only == "wheel") WheelHero("wheel-hero");
@@ -397,6 +401,7 @@ namespace DesktopTurntable.Tests
                 Console.Error.WriteLine(ex.ToString());
                 return 1;
             }
+            finally { WheelForm.SuppressWindow = oldSuppress; }
         }
     }
 }

@@ -26,6 +26,21 @@ namespace DesktopTurntable
             catch { }
         }
 
+        public void ScrollToSection(string section)
+        {
+            if (string.IsNullOrEmpty(section)) { ScrollToTop(); return; }
+            try
+            {
+                Relayout();
+                int y = 0;
+                if (string.Equals(section, HelpCanvas.IconsSection, StringComparison.Ordinal))
+                    y = Math.Max(0, PanelTheme.P((int)HelpCanvas.IconsSectionY) - PanelTheme.P(10));
+                AutoScrollPosition = new Point(0, y);
+                PerformLayout();
+            }
+            catch { }
+        }
+
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
@@ -47,7 +62,9 @@ namespace DesktopTurntable
 
     internal sealed class HelpCanvas : Control
     {
-        internal const int LogicalHeight = 1376;
+        internal const int LogicalHeight = 1574;
+        internal const string IconsSection = "icons";
+        internal const float IconsSectionY = 313f;
 
         private sealed class Topic
         {
@@ -196,6 +213,30 @@ namespace DesktopTurntable
                     stepTexts[i], stepGlyphs[i], stepAccents[i], stepSoft[i]);
             y += stepH + 18f;
 
+            DrawSectionTitle(g, 0f, y, w, "自定义图标", "搜索 Iconfont、导入或粘贴 SVG，再绑定到文件夹或快捷方式");
+            y += 30f;
+            float iconGap = 14f;
+            float iconW = (w - iconGap * 2f) / 3f;
+            float iconH = 148f;
+            string[] iconTitles = { "添加图标", "绑定图标", "恢复默认" };
+            string[] iconTexts =
+            {
+                "在图标库点击「搜索 Iconfont」在线选图标，也可以粘贴 SVG 代码或导入本地 SVG 文件。",
+                "点击图标卡片上的「绑定」，再选择要更改的文件夹或快捷方式。普通文件可先创建桌面快捷方式。",
+                "右键已更改图标的文件夹或快捷方式，选择「更改图标」，再点击「恢复默认图标」。"
+            };
+            Color[] iconAccents =
+            {
+                Color.FromArgb(37, 99, 235), Color.FromArgb(13, 148, 136), Color.FromArgb(217, 119, 6)
+            };
+            Color[] iconSoft =
+            {
+                Color.FromArgb(239, 246, 255), Color.FromArgb(204, 251, 241), Color.FromArgb(254, 243, 199)
+            };
+            for (int i = 0; i < 3; i++)
+                DrawIconGuide(g, new RectangleF(i * (iconW + iconGap), y, iconW, iconH), numbers[i], iconTitles[i], iconTexts[i], iconAccents[i], iconSoft[i]);
+            y += iconH + 20f;
+
             DrawSectionTitle(g, 0f, y, w, "核心玩法", "拖动、多层展开、转盘空间与窗口切换");
             y += 30f;
             float colGap = 14f;
@@ -330,6 +371,20 @@ namespace DesktopTurntable
             UiGlyphs.Draw(g, glyph, new RectangleF(r.Right - 40f, r.Y + 19f, 22f, 22f), accent);
             PanelTheme.DrawText(g, text, PanelTheme.GetFont(12.2f), PanelTheme.TextSecondary,
                 r.X + 16f, r.Y + 48f, r.Width - 32f, r.Height - 55f, StringAlignment.Near, StringAlignment.Near, true);
+        }
+
+        private static void DrawIconGuide(Graphics g, RectangleF r, string number, string title, string text, Color accent, Color soft)
+        {
+            PanelTheme.FillRound(g, r, 6f, PanelTheme.Card);
+            PanelTheme.DrawRound(g, r, 6f, PanelTheme.Border, 1f);
+            RectangleF tile = new RectangleF(r.X + 16f, r.Y + 15f, 38f, 30f);
+            PanelTheme.FillRound(g, tile, 9f, soft);
+            PanelTheme.DrawText(g, number, PanelTheme.GetFont(12f, FontStyle.Bold), accent,
+                tile.X, tile.Y, tile.Width, tile.Height, StringAlignment.Center, StringAlignment.Center);
+            PanelTheme.DrawText(g, title, PanelTheme.GetFont(15.5f, FontStyle.Bold), PanelTheme.TextPrimary,
+                r.X + 64f, r.Y + 14f, r.Width - 82f, 32f, StringAlignment.Near, StringAlignment.Center);
+            PanelTheme.DrawText(g, text, PanelTheme.GetFont(12.2f), PanelTheme.TextSecondary,
+                r.X + 18f, r.Y + 53f, r.Width - 36f, r.Height - 62f, StringAlignment.Near, StringAlignment.Near, true);
         }
 
         private static void DrawTopic(Graphics g, RectangleF r, Topic topic)

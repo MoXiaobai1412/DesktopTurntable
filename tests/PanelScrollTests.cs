@@ -288,27 +288,32 @@ internal static class PanelScrollTests
 
     private static void TestReportedBackdropReturnPath()
     {
-        Console.WriteLine("reported path / backdrop bottom -> custom icons -> wheel up");
-        NavigateAndWait("backdrop-home", 650);
-        Panel backdrop = CurrentPage();
-        backdrop.AutoScrollPosition = new Point(0, MaxScroll(backdrop));
+        Console.WriteLine("reported path / scrolled help -> custom icons -> wheel up");
+        // The effects center now pages its cards, so its short pages fit without scrolling.
+        // Use the long help page to exercise the original stale-scroll path before returning
+        // through the effects store to the top of the effects center.
+        NavigateAndWait("help", 650);
+        Panel help = CurrentPage();
+        help.AutoScrollPosition = new Point(0, MaxScroll(help));
         Pump(120);
-        int backdropBottom = MaxScroll(backdrop);
-        Check(ScrollY(backdrop) == backdropBottom && backdropBottom > 0, "backdrop settings is at its bottom before leaving");
+        int helpBottom = MaxScroll(help);
+        Check(ScrollY(help) == helpBottom && helpBottom > 0, "help page is at its bottom before leaving");
 
         NavigateAndWait("icons", 650);
         Panel icons = CurrentPage();
         Check(CurrentKey() == "icons" && ScrollY(icons) == 0 && LayoutIsSane(icons),
-            "leaving a scrolled page shows the custom icon page at its top without a blank band");
+            "leaving the scrolled help page shows the custom icon page at its top without a blank band");
         WheelBurst(120, 3, 25);
         Pump(900);
         Check(CurrentKey() == "backdrop-store" && ScrollY(CurrentPage()) == 0,
             "effect store is directly above custom icons");
         WheelBurst(120, 3, 25);
         Pump(900);
-        backdrop = CurrentPage();
+        Panel backdrop = CurrentPage();
         Check(CurrentKey() == "backdrop-home" && ScrollY(backdrop) == 0,
             "wheel up from effect store returns to the backdrop page top");
+        Check(MaxScroll(backdrop) == 0 && ScrollY(backdrop) == 0,
+            "paginated backdrop page fits its viewport and is not left at an old scroll offset");
         Check(LayoutIsSane(backdrop), "returned backdrop page has no oversized blank area");
     }
 

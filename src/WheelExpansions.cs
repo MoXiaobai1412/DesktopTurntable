@@ -42,6 +42,12 @@ namespace DesktopTurntable
         /// </summary>
         public string IconPath { get; set; }
         /// <summary>
+        /// Optional real files represented by this item. The wheel may hand these to OLE
+        /// drag-and-drop (for example a clipboard-history entry copied from Explorer).
+        /// Kept separate from IconPath because a thumbnail can come from any path.
+        /// </summary>
+        public string[] FilePaths { get; set; }
+        /// <summary>
         /// Optional SVG markup for a custom vector icon. When set, the host renders it with
         /// its built-in SVG renderer at the size the wheel needs and ignores IconPath.
         /// </summary>
@@ -71,6 +77,12 @@ namespace DesktopTurntable
         /// A negative value means this item is not a percentage control.
         /// </summary>
         public float ArcProgress { get; set; }
+        /// <summary>
+        /// Optional caption shown next to the item while it is hovered, in place of the
+        /// default percentage. Plugins that adjust a count or another non-percent value use
+        /// this while still driving the ring with <see cref="ArcProgress"/>.
+        /// </summary>
+        public string ArcText { get; set; }
         /// <summary>When true the mouse wheel adjusts this item while it is hovered.</summary>
         public bool WheelAdjustable { get; set; }
     }
@@ -436,6 +448,7 @@ namespace DesktopTurntable
             LoadStateLocked(dir);
             EnsureBundledResidentPluginLocked(dir, "SettingsResidentPlugin.dll", ".bundled-settings-v1");
             EnsureBundledResidentPluginLocked(dir, "ClipboardResidentPlugin.dll", ".bundled-clipboard-v1");
+            EnsureBundledResidentPluginLocked(dir, "QuickCleanupResidentPlugin.dll", ".bundled-quick-cleanup-v1");
             CleanupPendingDeletesLocked(dir);
             List<WheelExpansionEntry> entries = new List<WheelExpansionEntry>();
             HashSet<string> ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
