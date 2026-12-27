@@ -107,7 +107,7 @@ namespace DesktopTurntable
             "只有指向文件夹的 .lnk 才能长按展开；指向程序或文件的快捷方式不会触发。",
             "窗口或标签页较多时，滚轮、PageUp、PageDown 只翻外环，内环常用项保持不变。",
             "切换时会重启 Windows 资源管理器，已打开的文件夹窗口会被关闭；关闭开关即可恢复。",
-            "「更改图标」支持文件夹、.lnk 和 .url；「自定义图标」页可把图标绑定到任意文件或文件夹。",
+            "「更改图标」支持文件夹、.lnk 和 .url；「自定义图标」页可搜索 Iconfont、粘贴 SVG 代码、导入或绑定图标。",
             "左侧分组直接展开，无需悬停折叠。长按响应时间、转盘开关等通用选项在「通用设置」；开启转盘空间后才显示其分组。两个专属商店各自只显示对应插件，重名插件不会重复下载；安装后可独立更新、启用、禁用或删除。"
         };
 
@@ -252,7 +252,7 @@ namespace DesktopTurntable
                 PanelTheme.GetFont(11.5f), PanelTheme.TextMuted, 0f, y, w, 18f,
                 StringAlignment.Center, StringAlignment.Center);
             PanelTheme.DrawText(g,
-                "设置与图标保存在本机 · 仅在检查更新或访问商店时连接 GitHub，不会移动或修改你的文件",
+                "设置与图标保存在本机 · 仅在检查更新、访问商店或搜索 Iconfont 时联网，不会上传本地文件",
                 PanelTheme.GetFont(11.5f), PanelTheme.TextMuted, 0f, y + 21f, w, 18f,
                 StringAlignment.Center, StringAlignment.Center);
         }

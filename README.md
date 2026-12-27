@@ -8,7 +8,7 @@
 [![.NET Framework 4.8](https://img.shields.io/badge/.NET%20Framework-4.8-512BD4?logo=dotnet&logoColor=white)](#)
 [![C# 5.0](https://img.shields.io/badge/C%23-5.0-239120?logo=csharp&logoColor=white)](#)
 [![EXE 553 KB](https://img.shields.io/badge/EXE-553%20KB-22c55e)](#)
-[![Version 1.10.3](https://img.shields.io/badge/Version-1.10.3-6366f1)](#)
+[![Version 1.11.0](https://img.shields.io/badge/Version-1.11.0-6366f1)](#)
 [![License MIT](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
 [![AI Agent · DeepSeek Harness](https://img.shields.io/badge/AI%20Agent-DeepSeek%20Harness-4D6BFE?logo=deepseek&logoColor=white)](#)
 
@@ -63,6 +63,7 @@
 - **滑条滚轮冲突修复（v1.9.4）**：修复鼠标悬停在滑条上滚动页面时滑条数值被同时改变的问题。移除了控制面板消息过滤器对滑条的额外豁免和滑条自身的滚轮调值处理：鼠标位于任意滑条（通用设置的长按响应时间卡片、视图设置与灰幕微调的全部滑条）上时，滚轮与页面其他区域走完全相同的路径——页面可滚动时只滚动页面，到达顶部继续向上或底部继续向下时按既有连续滚动手势翻页；滑条数值不再被滚轮改变，拖拽、点击与键盘调整保持不变。
 - **修复转盘卡在「正在读取…」（v1.7.3）**：分层窗口由 `UpdateLayeredWindow` 直接提供像素，Windows 不再为它可靠地派发 `WM_PAINT`。所有动画与数据加载完成后的刷新改为直接调用 `RenderLayered` 重绘并提交新帧，转盘内容、窗口切换和悬停动画都能即时出现；离屏测试与文档绘制仍走原 `RenderSurface` 路径。
 - **更新进度与任务栏卡死修复（v1.9.5）**：更新下载、校验、安装全程显示进度。控制面板的更新状态卡片显示大号百分比、外框进度条、当前版本标题和阶段文字（下载时显示已下载 / 总大小）；控制面板关闭时，桌面右下角任务栏上方同步显示一张小型进度卡片（标题、百分比、横向进度条、明细），不抢焦点、可穿透点击，更新结束或失败后自动收起。修复部分电脑自动更新重启后任务栏 / 鼠标卡顿时有响应：桌面子图标命中测试与文字查询从底层鼠标钩子同步阻塞调用改为异步后台处理，并给 Explorer 跨进程消息加上超时；更新助手在复制新程序后校验 SHA-256，校验不一致会重试，避免替换到不完整的文件后反复重启。
+- **图标来源更顺手（v1.11.0）**：在「自定义图标」页可以直接搜索 Iconfont，分页浏览结果并点击卡片导入自定义图标仓库；也可以粘贴完整 SVG 代码，先看实时预览再命名保存。「自定义常用项」和编辑窗口同样支持粘贴 SVG 代码并预览。
 - **剪贴板与托盘（v1.10.3）**：在「转盘空间 → 插件拓展 → 剪贴板 → 记录上限」设置 6～48 条。拖到二级转盘的红色垃圾桶松开，立即清空插件记录和当前剪贴板。托盘菜单支持重启。
 - **商店筛选（v1.10.2）**：插件商店和特效商店均可按「未下载」「待更新」「全部」筛选并查看数量。「灰幕背景」更名为「灰幕特效」，管理页和商店统一通过侧栏切换。
 - **控制面板与图标库（v1.10.1）**：通用设置可切换 Windows 原生、经典、海蓝和暮紫四种面板配色。两个商店可从侧栏直接进入。图标库按页加载预览，离开后释放缓存。重复刷新插件时复用未变化的程序集。转盘空间支持通讯应用和未读角标。
@@ -72,9 +73,9 @@
 - **应用更新（并入通用设置）**：检查 GitHub Releases 上的正式版本、下载并校验 SHA-256，确认后自动退出、替换并重启。遇到 API 404/403 时仍自动回退到 Releases 页面与 Atom 订阅源；支持启动时静默检查与发现新版后自动下载安装两个开关。旧「更新与下载」独立页已移除。
 - **位置感知特效**：**太阳系仪**（`OrreryEffect`）与内置**水波涟漪**以鼠标长按位置为圆心（固定于按下点，不跟随后续移动）；其他特效默认屏幕中心，特效作者可用 `BackdropEffect.SetOrigin(x, y)` / `HasOrigin` / `OriginX` / `OriginY` 接入。
 - **转盘交互**：桌面文件夹/文件夹快捷方式长按进入 1–3 层环（每页最多 48 槽位），悬停子文件夹 0.5 秒下钻；在展开的子层空白处停 1 秒或拖回空白/圆心时，**返回上一层也复用径向扩散入场动画，缩回更丝滑**；滚轮 / PageUp / PageDown 翻页，拖到目标上松开启动。灰幕用静态缓存 + GDI 快速贴图与动态特效 30 fps 合成，按住期间才显示。
-- **自定义图标仓库**：控制面板「自定义图标」页以卡片展示 SVG 图标库与桌面自定义图标，支持导入多个 SVG、打开图标文件夹、**绑定**到任意文件/快捷方式/文件夹（普通文件会创建指向原文件的快捷方式）、**删除**恢复默认、阿里图标库入口与三步教程。常用项编辑、桌面文件夹/快捷方式「更改图标」保存的 SVG 会自动进入仓库；`.lnk` 只改图标位置不改目标，`.url` 可逐字节还原。
+- **自定义图标仓库**：控制面板「自定义图标」页以卡片展示 SVG 图标库与桌面自定义图标，支持搜索 Iconfont、粘贴 SVG 代码实时预览后保存、导入多个本地 SVG、打开图标文件夹、**绑定**到任意文件/快捷方式/文件夹（普通文件会创建指向原文件的快捷方式）、**删除**恢复默认与三步教程。常用项编辑、桌面文件夹/快捷方式「更改图标」保存的 SVG 会自动进入仓库；`.lnk` 只改图标位置不改目标，`.url` 可逐字节还原。
 - **使用说明**：控制面板「使用说明」页图文卡片已按 v1.8 导航更新（通用设置、转盘空间设置与插件拓展、视图设置与灰幕背景、自定义图标、常驻设置扩展、插件参数与能力探测），并附上 **灰幕特效开发指南** [`docs/effects-guide.md`](docs/effects-guide.md) 与 **转盘拓展开发文档** [`docs/expansions.md`](docs/expansions.md) 的 GitHub 链接，可在页内直接点击。
-- **轻量安全**：单文件 `dist/DesktopTurntable.exe` 约 **531 KB**，仅依赖系统自带 .NET Framework 4.8；不装驱动、不需管理员权限，无遥测；下载插件校验大小与 SHA-256，只写入当前用户目录；默认仅启动时静默检查更新，打开对应商店页才联网拉取目录。**插件参数文件是仅当前用户可访问的本地明文 XML，不是系统凭据保险库**：界面上的 API Key 遮蔽只用于防止肩窥，请勿在不受信任的电脑上保存高权限密钥。
+- **轻量安全**：单文件 `dist/DesktopTurntable.exe` 约 **0.6 MB**，仅依赖系统自带 .NET Framework 4.8；不装驱动、不需管理员权限，无遥测；下载插件校验大小与 SHA-256，只写入当前用户目录；默认仅启动时静默检查更新，打开对应商店页才联网拉取目录，只有主动搜索 Iconfont 时才将关键词和页码发送到 iconfont.cn。**插件参数文件是仅当前用户可访问的本地明文 XML，不是系统凭据保险库**：界面上的 API Key 遮蔽只用于防止肩窥，请勿在不受信任的电脑上保存高权限密钥。
 
 ## 🎛️ 控制面板
 
@@ -91,7 +92,7 @@
 | 视图设置（原外观与灰幕 · 设置） | 隐藏快捷方式小箭头；边框形状、名称显示模式、图标大小/环形间距/层间半径；灰幕不透明度、亮度、打开/关闭渐变、背景模糊开关与模糊度 |
 | 外观与灰幕 · 灰幕背景 | **特效商店 →**；切换内置与已安装的下载特效；非预装特效卡片带删除按钮；重新加载 / 打开文件夹 |
 | 插件商店 · 灰幕特效 | 只显示灰幕背景特效插件：下载、更新、删除、重名保护 |
-| 自定义图标 | SVG 图标仓库、桌面自定义图标、绑定/删除、导入、教程、阿里图标库入口 |
+| 自定义图标 | SVG 图标仓库、桌面自定义图标、绑定/删除、导入、搜索 Iconfont、粘贴 SVG 代码预览、教程 |
 | 使用说明 | v1.8 图文玩法与两块开发者文档 GitHub 链接；卡片可直达对应设置页 |
 
 ![通用设置：两列总开关、长按响应时间滑块与内置应用更新](docs/screenshots/update-center.png)
@@ -222,18 +223,26 @@
 
 **自定义图标仓库（控制面板）**
 
-![控制面板“自定义图标”页：渐变统计头显示全部 6 个、SVG 图标仓库 4 个、桌面自定义 2 个，下方卡片显示 GitHub 图标、工作台、设计素材、云端备份及两个桌面自定义图标，每张卡片右侧都有“绑定”和“删除”按钮，顶部有阿里巴巴图标库入口和三步教程](docs/screenshots/icon-repository.png)
+![控制面板“自定义图标”页（v1.11.0）：顶部统计当前图标数量，工具栏提供搜索 Iconfont、粘贴 SVG 代码、导入 SVG 和打开文件夹四个入口；下方是带“绑定”“删除”按钮的图标卡片和更新后的使用说明](docs/screenshots/icon-repository-v111.png)
 
 - 左侧导航的「自定义图标」页顶部渐变横幅实时统计图标总数、SVG 图标仓库数量、桌面自定义图标数量；下方卡片网格统一展示两类图标：**SVG 图标仓库**（按内容 SHA-1 去重保存的可复用 SVG，带友好名称、使用次数）和**桌面自定义图标**（通过「更改图标」替换过、目前仍应用于桌面文件夹 / 快捷方式的图标，标注原路径与对应 SVG）。**每一张卡片（无论 SVG 图标仓库还是桌面自定义图标）右侧都始终显示「绑定」「删除」两个按钮**。
 - **删除仓库图标**：「删除」并确认后，从仓库和磁盘移除对应 SVG 与名称记录。如果它还被转盘空间的常用项引用，确认框会列出数量：这些常用项解除图标绑定并恢复默认图标（保留自定义显示名称），不会留下指向空文件的图标。**已经通过「绑定」应用到桌面文件夹、快捷方式或文件的图标是独立副本，删除仓库原图不会影响它们，也不会恢复那些桌面图标**。
 - **删除桌面自定义图标**：确认后调用与「恢复默认图标」相同的还原流程：文件夹恢复原 `desktop.ini` 与属性，`.lnk` / `.url` 快捷方式恢复原图标位置，并清理该桌面路径的 `.svg` / `.ico`；如果桌面印记已不存在，则清理孤立的图标残留。它只恢复该桌面对象，不会删除可复用仓库副本，也不会恢复其它已经绑定了该图标的文件。
 - 点「导入 SVG 到仓库」可一次选择多个 `.svg` 加入图标库，之后在常用项的「编辑」里上传同一份 SVG 时会按内容自动复用这个条目，不会重复保存；点「打开图标文件夹」可在资源管理器中查看本地仓库文件。
+- **搜索 Iconfont 并点击导入**：点「搜索 Iconfont」打开软件内的图标搜索窗口，输入关键词（例如“设置”“火箭”）即可分页浏览 iconfont.cn 的图标；每张卡片显示图标预览、原始尺寸和名称，点击任意卡片就会把它保存到本地自定义图标仓库并立即显示「已导入」。状态行会提示导入结果与本次数量，关闭后仓库卡片和统计数字自动刷新。搜索只在你点击「搜索」「上一页」或「下一页」时向 iconfont.cn 发送关键词与页码，不会上传本地文件或图标。
+
+![软件内的 Iconfont 搜索窗口：搜索“设置”后显示三列图标结果、原始尺寸和导入状态，第一张卡片显示绿色对勾和“已导入图标仓库”](docs/screenshots/iconfont-search.png)
+
+- **粘贴 SVG 代码并预览**：点「粘贴 SVG 代码」打开编辑窗口，可从剪贴板粘贴或直接输入完整 SVG 代码并设置图标名称；右侧实时预览，只有能正常解析的 SVG 才允许保存，解析失败会在预览区显示具体原因。代码只在本机解析和保存，不会上传到网络。常用项编辑窗口的「粘贴 SVG 代码…」也有同样的预览与校验，保存修改后才会加入仓库并绑定到该常用项。
+
+![粘贴 SVG 代码窗口：左侧为名称输入框和 SVG 代码编辑区，右侧实时显示解析后的图标预览和保存状态](docs/screenshots/svg-code-editor.png)
+
 - 通过桌面文件夹/快捷方式的「更改图标」窗口保存的 SVG 也会自动收录到仓库中，因此不必为同一张图重复上传；仓库里保存的是原样的 SVG 源码，方便备份、复用和迁移。
 
 **内置图标绑定教程**
 
-- 教程常驻在「自定义图标」页下方的图标卡片区域（向下滚动即可看到），不需要跳转外部文档：**01 找图标**——打开 [阿里巴巴矢量图标库 iconfont.cn](https://www.iconfont.cn/) 搜索并下载 SVG，也可在「自定义图标」页直接导入自己的 SVG；**02 复制 SVG 代码**——用记事本或 VS Code 打开下载的 `.svg`，全选复制 `<svg …>…</svg>`，或直接保存该文件用于上传；**03 粘贴或绑定到文件**——在桌面图标「右键 → 更改图标」左侧编辑框粘贴 SVG 代码，或在常用项「编辑」里点「从图标库选择」，或直接点仓库卡片「绑定」后选择任意文件夹、快捷方式或文件。
-- 页面顶部的「阿里巴巴图标库 ↗」按钮会调用系统默认浏览器打开 [https://www.iconfont.cn/](https://www.iconfont.cn/)；找到喜欢的图标后下载 SVG 回到本页即可使用。iconfont 的部分作者图标需要登录或授权，请留意素材许可。
+- 教程常驻在「自定义图标」页下方的图标卡片区域（向下滚动即可看到），不需要跳转外部文档：**01 找图标**——在「自定义图标」页点「搜索 Iconfont」在软件内查找并点击导入，也可直接导入本地 SVG 或粘贴 SVG 代码；**02 复制 SVG 代码**——从 [阿里巴巴矢量图标库 iconfont.cn](https://www.iconfont.cn/) 下载 `.svg` 后，用记事本或 VS Code 打开并全选复制 `<svg …>…</svg>`；**03 粘贴或绑定到文件**——在「自定义图标」页或常用项「编辑」里粘贴 SVG 代码并预览保存，或直接点仓库卡片「绑定」后选择任意文件夹、快捷方式或文件。
+- 搜索窗口右上角的「打开 iconfont.cn ↗」会调用系统默认浏览器打开 [https://www.iconfont.cn/](https://www.iconfont.cn/)；需要下载原始 SVG 文件时可到网站查找。iconfont 的部分作者图标需要登录或授权，请留意素材许可。
 
 **桌面文件夹 / 快捷方式图标**
 
@@ -480,7 +489,7 @@ DesktopTurntable/
 │  ├─ BackdropEffects.cs        灰幕背景特效基类/注册表/插件加载 + 8 个内置静态/动态特效
 │  ├─ WheelSpace.cs             转盘空间：常用项存储、已打开窗口枚举、页面构建、窗口切换、常驻「设置」插件（WLAN/飞行模式/游戏/节能/夜间/亮度/音量）与系统无线电控制
 │  ├─ PinCustomization.cs       常用项名称与图标 sidecar、可复用 SVG 图标库、图标仓库聚合并支持桌面图标绑定/删除
-│  ├─ PinEditDialog.cs          「自定义常用项」窗口（改名、上传/预览 SVG、从图标库选择）与绑定/选择弹窗
+│  ├─ PinEditDialog.cs          「自定义常用项」窗口（改名、上传/粘贴并预览 SVG、从图标库选择）与绑定/选择弹窗
 │  ├─ BrowserTabs.cs            浏览器标签页枚举与切换（Windows UI Automation）
 │  ├─ WheelExpansions.cs        转盘拓展：基类/上下文/项目（含 ExpandItem/Expandable/IconPng）、注册表与插件发现（无内置拓展）
 │  ├─ PanelRedesign.cs          新版控制面板窗口与动画：分组侧栏、淡出淡入翻页、通用设置导航、左下版本胶囊
@@ -491,7 +500,10 @@ DesktopTurntable/
 │  ├─ MarketStorePage.cs        分立插件商店页：转盘拓展版 / 灰幕特效版，下载/更新/启用/删除/重名保护
 │  ├─ SystemQuickControls.cs    常驻设置能力层：亮度（dxva2 + WMI）、音量（Core Audio）、节能电源方案、夜间模式
 │  ├─ PanelUi.cs                控制面板自绘控件：开关、滑块卡片、BackdropSettingsCard、按钮、提示等
-│  ├─ IconRepositoryPage.cs     控制面板「自定义图标」页：统计头、图标仓库网格、导入、绑定/删除、三步教程
+│  ├─ IconRepositoryPage.cs     控制面板「自定义图标」页：统计头、图标仓库网格、搜索 Iconfont、粘贴/导入、绑定/删除、三步教程
+│  ├─ IconfontSearch.cs         Iconfont 公开搜索接口：关键词/分页、JSON 解析、结果清洗与友好名称
+│  ├─ IconfontSearchDialog.cs   软件内 Iconfont 搜索窗口：结果卡片预览、分页、收藏状态与点击导入
+│  ├─ SvgCodeDialog.cs          粘贴 SVG 代码窗口：实时解析预览、错误提示、命名与保存
 │  ├─ UpdateHubPage.cs          内嵌于「通用设置」的更新卡片：检查/下载/安装、启动检查与自动更新开关、实时进度条
 │  ├─ UpdateProgress.cs         更新进度状态中心：下载百分比与字节进度、校验/安装/重启阶段、订阅通知与线程封送
 │  ├─ UpdateProgressUi.cs       更新进度浮窗：桌面右下角进度卡片与统一进度通知入口
@@ -542,7 +554,8 @@ DesktopTurntable/
 | `tests\ShortcutTests.cs` | 6 | 文件夹快捷方式解析、文件快捷方式返回 null、失效/链式快捷方式 |
 | `tests\DesktopIconTests.cs` | 60 | 多尺寸 ICO 结构、文件夹 desktop.ini 写入/替换/保留其余条目、只读属性、文件夹触碰刷新、原文件备份还原、快捷方式图标位置写入/恢复、重复应用只保留一份 IconResource、非法目标拒绝 |
 | `tests\ShortcutArrowTests.cs`（`/define:TESTHOOKS`） | 31 | 透明多尺寸 ICO 结构、隐藏/恢复快捷方式箭头注册表与备份（含缺失值、无关值、重复开启幂等）、失败重启提示，以及转盘在隐藏模式下解析 `.lnk` 并去除箭头叠加层（使用临时测试注册表键，不会改动真实系统设置） |
-| `tests\UpdateTests.cs` | 69 | 版本比较（当前版本断言 1.10.3）、Releases Atom 订阅源解析（标签/标题/说明/下载与校验地址/时间、首选标签与最新条目）、无 API 时按标签回退、网络错误描述；插件商店实时目录传输与解析（Contents API 地址、资源 URL、分支固定与防缓存参数）、重名检测（同名/同 Id 已安装插件、目录内重复名称/重复 Id、同文件不算冲突、大小写不敏感、重复项不阻塞无关条目）；更新进度状态（开始/下载百分比与未知总量/校验与安装阶段/完成/失败/字节格式化/事件通知）；更新助手脚本（轮询等待旧进程退出、重试替换、复制后 SHA-256 校验、带工作目录重启、诊断日志与单引号路径转义、UTF-8 BOM 与中文安装路径保持）（v1.9.3，版本断言 v1.9.6） |
+| `tests\UpdateTests.cs` | 69 | 版本比较（当前版本断言 1.11.0）、Releases Atom 订阅源解析（标签/标题/说明/下载与校验地址/时间、首选标签与最新条目）、无 API 时按标签回退、网络错误描述；插件商店实时目录传输与解析（Contents API 地址、资源 URL、分支固定与防缓存参数）、重名检测（同名/同 Id 已安装插件、目录内重复名称/重复 Id、同文件不算冲突、大小写不敏感、重复项不阻塞无关条目）；更新进度状态（开始/下载百分比与未知总量/校验与安装阶段/完成/失败/字节格式化/事件通知）；更新助手脚本（轮询等待旧进程退出、重试替换、复制后 SHA-256 校验、带工作目录重启、诊断日志与单引号路径转义、UTF-8 BOM 与中文安装路径保持）（v1.9.3，版本断言 v1.11.0） |
+| `tests\IconfontTests.cs` | 25 | Iconfont 搜索响应解析（结果、总数、空结果、缺 data、错误码、非法 JSON 与空关键词拒绝）、接口常量、iconfont SVG 在 `currentColor` 下的渲染、内容去重导入与仓库名称、粘贴 SVG 编辑器初始状态/非法与正常代码的预览校验/保存及默认名称、搜索窗口的翻页状态/导入提示/逐卡点击与去重、失败结果提示 |
 | `tests\AdvancedFeatureTests.cs` | 56 | 长按响应时间/灰幕不透明度、亮度、淡入淡出时长的默认值、范围夹取与注册表往返；高级模式开关与游戏模式标记；常驻插件进入第二圈（含无窗口/混合槽位）的布局与旧重载兼容；太阳系仪/水波涟漪记录长按起点并可正常绘制；常驻「设置」插件按系统能力动态生成 WLAN / 飞行模式 / 节能模式 / 夜间模式 / 亮度 / 音量 / 游戏模式条目，能力探测与旧重载兼容；亮度滚轮每格 ±5%、0–100% 边界夹取（v1.7.4） |
 | `tests\ViewSettingsTests.cs` | 66 | 背景模糊开关默认关闭、模糊度范围与透明混合、模糊图像实际像素变化；边框形状默认圆形与圆形/圆角方形/方形/菱形绘制差异；名称始终/悬停/仅图标三种模式；图标大小、环形间距、层间半径独立缩放与基准半径不变；控制面板四组新设置控件、名称文案、滚轮仅在页面顶部/底部时翻页、翻页落点与页序；转盘重载后当前布局立即更新（v1.8.0） |
 | `tests\PanelScrollTests.cs` | 59 | 真实 `ControlPanelForm` 中单格和缓慢滚轮不误翻页，连续滚动达到阈值才翻页；仅在本页顶部向上、底部向下时按顺序切换且不绕回；翻页落点、暂停后的手势重置与冷却；滚动后点击刷新保留位置且不出现重复偏移/顶部空白，实际复现「灰幕背景底部 → 自定义图标顶部向上滚轮 → 返回灰幕背景」路径；**滑条滚轮回归（v1.9.4）**：悬停在 `SliderCard` 上滚轮只滚动页面、悬停在 `SliderRow` 上滚轮可回滚页面且连续三格在页底翻页，两种滑条的数值在每次滚轮后均保持不变；**灰幕背景页布局（v1.9.5）**：不再出现「已下载的灰幕特效插件」分区与启用/停用开关，非预装特效卡片带删除按钮而内置特效没有；确认删除后插件被卸载并从网格移除，取消则保留，运行中的 DLL 删除延后到下次启动；**删除按钮位置（v1.9.6）**：断言非预装卡片的删除按钮位于选中圆点左侧、间距一致且垂直居中（v1.9.2，v1.9.4，v1.9.5，v1.9.6） |
@@ -577,6 +590,10 @@ $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 # 版本更新解析与插件商店重名检测测试（离线，不访问网络）
 & $csc /nologo /target:exe /optimize+ /out:tests\bin\UpdateTests.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Xml.dll src\Native.cs src\AppLog.cs src\PluginAssemblyCache.cs src\AppSettings.cs src\BackdropEffects.cs src\PluginSettings.cs src\WheelExpansions.cs src\AppUpdate.cs src\UpdateProgress.cs tests\UpdateTests.cs
 .\tests\bin\UpdateTests.exe
+
+# Iconfont 搜索、粘贴 SVG 代码与图标仓库导入测试（离线校验，图标只写入临时目录）
+& $csc /nologo /target:exe /optimize+ /debug- /codepage:65001 /out:tests\bin\IconfontTests.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Windows.Forms.dll /reference:System.Xml.dll /reference:System.Web.Extensions.dll /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationClient.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\UIAutomationTypes.dll" /reference:"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\WPF\WindowsBase.dll" src\*.cs tests\IconfontTests.cs
+.\tests\bin\IconfontTests.exe
 
 # 十四个示例特效源码测试（直接编译 examples\effects\*.cs，不写入用户插件目录）
 & $csc /nologo /target:exe /optimize+ /debug- /out:tests\bin\ExampleEffectTests.exe /reference:System.dll /reference:System.Drawing.dll /reference:System.Xml.dll src\Native.cs src\AppLog.cs src\PluginAssemblyCache.cs src\BackdropEffects.cs examples\effects\NebulaDriftEffect.cs examples\effects\FirefliesEffect.cs examples\effects\OceanTidesEffect.cs examples\effects\OrreryEffect.cs examples\effects\DuskRidgeEffect.cs examples\effects\FrostBloomEffect.cs examples\effects\JellyfishDriftEffect.cs examples\effects\SakuraBreezeEffect.cs examples\effects\GalaxyEffect.cs examples\effects\BlackHoleEffect.cs examples\effects\MandalaEffect.cs examples\effects\LotusEffect.cs examples\effects\SnowflakeEffect.cs examples\effects\ButterflyEffect.cs tests\ExampleEffectTests.cs
@@ -624,12 +641,12 @@ Copy-Item dist\DesktopTurntable.exe tests\bin\DesktopTurntable.exe -Force
 
 ## 🔒 隐私
 
-程序默认仅在启动时静默访问 GitHub Releases 检查主程序更新（可在「通用设置」的更新卡片关闭），并在你打开「转盘空间 → 插件拓展 → 插件商店」或「灰幕背景 → 特效商店」页面时拉取 GitHub 上的插件商店目录；只有点击更新、安装所选插件或主动点击外部链接时才会下载对应文件或交给浏览器，不启用 Token、不上传遥测或个人信息，下载的 DLL 会做 SHA-256 校验。示例特效本身不联网；除你主动选择上传的 SVG 或图片外不读取文件内容；只枚举项目名称/图标，读取 .url 的 IconFile 指向与文件夹快捷方式目标并按需启动；转盘空间会读取已打开窗口的标题与对应进程路径（仅用于显示图标、切换窗口，以及给转盘拓展提供 `ProcessName/ProcessPath/WindowTitle` 等上下文）；通讯应用未读角标会在本机读取相关窗口的标题，以及可见主窗口通过 Windows UI Automation 暴露的文字；这些信息只用于在转盘上显示角标，不写入磁盘、不上传网络；转盘空间的浏览器标签页通过 Windows UI Automation 读取打开的浏览器标签标题并在你选择时选中对应标签；仅在本机注册表保存「是否启用」「开机自启」「灰幕背景特效」「空白处长按转盘空间」「隐藏快捷方式小箭头」「启动时检查更新」「自动更新」等用户设置，小箭头隐藏的原值备份与临时透明图标保存在本地 `%LOCALAPPDATA%\DesktopTurntable\no-shortcut-arrow.ico`，以及当前用户下的「更改图标」和「固定到转盘」右键菜单；常用项路径/网址保存在本地 `%LOCALAPPDATA%\DesktopTurntable\space.txt`，常用项自定义显示名称与图标引用保存在同目录的 `space.txt.meta`；自定义图标保存在本地 `%LOCALAPPDATA%\DesktopTurntable\icons`，其中可复用的 SVG 图标仓库在 `icons\library`（同名索引 `names.tsv`）；特效插件从 `%LOCALAPPDATA%\DesktopTurntable\effects` 的 DLL 加载，转盘拓展插件从 `%LOCALAPPDATA%\DesktopTurntable\expansions` 的 DLL 加载（都仅在你主动放入并重载/下次进入转盘时）；仅在你点击「保存/恢复默认图标」或「自定义图标 → 绑定」时会改动对应文件夹的 `desktop.ini`（及只读属性）、对应 `.lnk` 的图标位置或 `.url` 的 `IconFile` / `IconIndex`；普通文件本身不会被修改，只会在你确认后创建桌面快捷方式；日志只写在 `%LOCALAPPDATA%\DesktopTurntable\log.txt`（设置环境变量 `DESKTOP_TURNTABLE_DEBUG=1` 时才会写入调试日志）。
+程序默认仅在启动时静默访问 GitHub Releases 检查主程序更新（可在「通用设置」的更新卡片关闭），并在你打开「转盘空间 → 插件拓展 → 插件商店」或「灰幕背景 → 特效商店」页面时拉取 GitHub 上的插件商店目录；只有点击更新、安装所选插件或主动点击外部链接时才会下载对应文件或交给浏览器，不启用 Token、不上传遥测或个人信息，下载的 DLL 会做 SHA-256 校验。只有你主动在「自定义图标」页搜索 Iconfont 时，程序才会向 iconfont.cn 的搜索接口发送关键词与页码；图标代码在该请求的响应中返回并在本机解析，不会上传你的本地图标、常用项或文件。粘贴的 SVG 代码只在本机解析和保存。示例特效本身不联网；除你主动选择上传的 SVG 或图片外不读取文件内容；只枚举项目名称/图标，读取 .url 的 IconFile 指向与文件夹快捷方式目标并按需启动；转盘空间会读取已打开窗口的标题与对应进程路径（仅用于显示图标、切换窗口，以及给转盘拓展提供 `ProcessName/ProcessPath/WindowTitle` 等上下文）；通讯应用未读角标会在本机读取相关窗口的标题，以及可见主窗口通过 Windows UI Automation 暴露的文字；这些信息只用于在转盘上显示角标，不写入磁盘、不上传网络；转盘空间的浏览器标签页通过 Windows UI Automation 读取打开的浏览器标签标题并在你选择时选中对应标签；仅在本机注册表保存「是否启用」「开机自启」「灰幕背景特效」「空白处长按转盘空间」「隐藏快捷方式小箭头」「启动时检查更新」「自动更新」等用户设置，小箭头隐藏的原值备份与临时透明图标保存在本地 `%LOCALAPPDATA%\DesktopTurntable\no-shortcut-arrow.ico`，以及当前用户下的「更改图标」和「固定到转盘」右键菜单；常用项路径/网址保存在本地 `%LOCALAPPDATA%\DesktopTurntable\space.txt`，常用项自定义显示名称与图标引用保存在同目录的 `space.txt.meta`；自定义图标保存在本地 `%LOCALAPPDATA%\DesktopTurntable\icons`，其中可复用的 SVG 图标仓库在 `icons\library`（同名索引 `names.tsv`）；特效插件从 `%LOCALAPPDATA%\DesktopTurntable\effects` 的 DLL 加载，转盘拓展插件从 `%LOCALAPPDATA%\DesktopTurntable\expansions` 的 DLL 加载（都仅在你主动放入并重载/下次进入转盘时）；仅在你点击「保存/恢复默认图标」或「自定义图标 → 绑定」时会改动对应文件夹的 `desktop.ini`（及只读属性）、对应 `.lnk` 的图标位置或 `.url` 的 `IconFile` / `IconIndex`；普通文件本身不会被修改，只会在你确认后创建桌面快捷方式；日志只写在 `%LOCALAPPDATA%\DesktopTurntable\log.txt`（设置环境变量 `DESKTOP_TURNTABLE_DEBUG=1` 时才会写入调试日志）。
 1.6.0 新增的灵敏度、高级模式、游戏模式、灰幕不透明度/亮度/渐变时长同样只保存在当前用户本机 HKCU\Software\DesktopTurntable；展开常驻「设置」插件时才通过系统 WinRT Radio 接口读取/切换本机 WLAN 与蓝牙无线电状态，不联网、不上传任何信息。
 
 > 插件参数（v1.8.0）由各插件在自己的 `GetParameters()` 中声明，控制面板只负责在本机编辑。保存的值位于 `%LOCALAPPDATA%\DesktopTurntable\plugin-parameters.xml`，是**当前用户可读的明文 XML**；`IsSecret=true` 的字段（如 `APIKey`）仅在界面输入时遮蔽显示，不等同于系统凭据保险库，也请勿在共享电脑上保存高权限密钥。主程序不会主动上传这些参数；声明了参数的第三方插件如何、向哪里使用参数由该插件决定，安装前请确认来源可信并阅读其说明。
 
-> 隐私补充：网址常用项只有在你选中网址并松开左键时才交给系统默认浏览器或控制面板中指定的浏览器程序打开；程序本身不访问网络、不读取网页内容。指定的浏览器仅保存为本机注册表 `HKCU\Software\DesktopTurntable\PreferredBrowser`，可随时点「使用系统默认」清除。
+> 隐私补充：网址常用项只有在你选中网址并松开左键时才交给系统默认浏览器或控制面板中指定的浏览器程序打开；对于网址常用项，程序本身不访问网络、不读取网页内容。指定的浏览器仅保存为本机注册表 `HKCU\Software\DesktopTurntable\PreferredBrowser`，可随时点「使用系统默认」清除。
 
 ## 📄 License
 

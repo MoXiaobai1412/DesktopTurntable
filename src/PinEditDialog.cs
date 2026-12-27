@@ -105,6 +105,7 @@ namespace DesktopTurntable
         private readonly Label _status;
         private readonly PillButton _uploadButton;
         private readonly PillButton _libraryButton;
+        private readonly PillButton _pasteButton;
         private readonly PillButton _defaultButton;
         private readonly PillButton _saveButton;
         private readonly PillButton _cancelButton;
@@ -132,7 +133,7 @@ namespace DesktopTurntable
             BackColor = PanelTheme.PageBg;
             Font = new Font("Microsoft YaHei UI", 9f);
             AutoScaleMode = AutoScaleMode.None;
-            ClientSize = PanelTheme.P(620, 464);
+            ClientSize = PanelTheme.P(750, 464);
             DoubleBuffered = true;
             KeyPreview = true;
 
@@ -159,6 +160,11 @@ namespace DesktopTurntable
             _libraryButton.Font = PanelTheme.GetFont(12.5f, FontStyle.Bold);
             _libraryButton.Click += delegate { OnPickFromLibrary(); };
             Controls.Add(_libraryButton);
+
+            _pasteButton = new PillButton("粘贴 SVG 代码…", PillButtonStyle.Secondary);
+            _pasteButton.Font = PanelTheme.GetFont(12.5f, FontStyle.Bold);
+            _pasteButton.Click += delegate { OnPasteSvg(); };
+            Controls.Add(_pasteButton);
 
             _defaultButton = new PillButton("恢复默认图标", PillButtonStyle.Secondary);
             _defaultButton.Font = PanelTheme.GetFont(12.5f, FontStyle.Bold);
@@ -196,9 +202,9 @@ namespace DesktopTurntable
             }
             if (_preview.ImageMissing) SetDefaultPreview();
             if (_preview.IsCustom)
-                _status.Text = "当前使用图标仓库中的 SVG。可更换图标库中的其他图标、重新上传，或恢复默认。";
+                _status.Text = "当前使用自定义 SVG。可更换图标库中的其他图标、重新上传、粘贴代码，或恢复默认。";
             else
-                _status.Text = "当前使用默认图标。可上传 SVG、从图标库选择，或恢复默认。";
+                _status.Text = "当前使用默认图标。可上传 SVG、从图标库选择、粘贴代码，或恢复默认。";
 
             ApplyLayout();
         }
@@ -210,7 +216,8 @@ namespace DesktopTurntable
             _preview.SetBounds(PanelTheme.P(40), PanelTheme.P(272), PanelTheme.P(108), PanelTheme.P(108));
             _uploadButton.SetBounds(PanelTheme.P(164), PanelTheme.P(276), PanelTheme.P(128), PanelTheme.P(36));
             _libraryButton.SetBounds(PanelTheme.P(300), PanelTheme.P(276), PanelTheme.P(142), PanelTheme.P(36));
-            _defaultButton.SetBounds(PanelTheme.P(450), PanelTheme.P(276), PanelTheme.P(124), PanelTheme.P(36));
+            _pasteButton.SetBounds(PanelTheme.P(450), PanelTheme.P(276), PanelTheme.P(128), PanelTheme.P(36));
+            _defaultButton.SetBounds(PanelTheme.P(586), PanelTheme.P(276), PanelTheme.P(124), PanelTheme.P(36));
             _status.SetBounds(PanelTheme.P(165), PanelTheme.P(322), Math.Max(PanelTheme.P(120), w - PanelTheme.P(205)), PanelTheme.P(44));
             _saveButton.SetBounds(w - PanelTheme.P(40) - PanelTheme.P(124), PanelTheme.P(406), PanelTheme.P(124), PanelTheme.P(36));
             _cancelButton.SetBounds(_saveButton.Left - PanelTheme.P(8) - PanelTheme.P(96), PanelTheme.P(406), PanelTheme.P(96), PanelTheme.P(36));
@@ -315,6 +322,36 @@ namespace DesktopTurntable
             _pendingIconId = "";
             SetDefaultPreview();
             SetStatus("保存后将恢复为默认图标。", false);
+        }
+
+        private void OnPasteSvg()
+        {
+            string initial = null;
+            try
+            {
+                if (Clipboard.ContainsText())
+                {
+                    string clip = Clipboard.GetText();
+                    if (!string.IsNullOrEmpty(clip) && clip.IndexOf("<svg", StringComparison.OrdinalIgnoreCase) >= 0) initial = clip;
+                }
+            }
+            catch { }
+            using (SvgCodeDialog editor = new SvgCodeDialog(initial))
+            {
+                if (editor.ShowDialog(this) != DialogResult.OK || string.IsNullOrEmpty(editor.ResultSvg)) return;
+                string error;
+                Bitmap test = SvgRenderer.Render(editor.ResultSvg, 128, out error);
+                if (test == null)
+                {
+                    SetStatus("SVG 无法解析：" + (error ?? "格式不受支持"), true);
+                    return;
+                }
+                _pendingSvg = editor.ResultSvg;
+                _suggestedName = string.IsNullOrEmpty(editor.ResultName) ? "iconfont 图标" : editor.ResultName;
+                _pendingIconId = "";
+                _preview.SetImage(test, true);
+                SetStatus("已选择粘贴的「" + _suggestedName + "」。保存后会加入图标仓库并作为该常用项的图标。", false);
+            }
         }
 
         private void OnPickFromLibrary()
@@ -591,7 +628,7 @@ namespace DesktopTurntable
             float w = ClientSize.Width / s;
             PanelTheme.DrawText(g, "从图标库选择图标", PanelTheme.GetFont(21f, FontStyle.Bold), PanelTheme.TextPrimary, 32f, 18f, w - 64f, 32f, StringAlignment.Near, StringAlignment.Center);
             PanelTheme.DrawText(g, "点选一个已收藏的 SVG，立即预览；保存修改后即可绑定到当前常用项。", PanelTheme.GetFont(12.5f), PanelTheme.TextSecondary, 32f, 54f, w - 64f, 22f, StringAlignment.Near, StringAlignment.Center);
-            PanelTheme.DrawText(g, "素材不够？到阿里巴巴矢量图标库 iconfont.cn 下载 SVG，再返回上传。", PanelTheme.GetFont(11f), PanelTheme.TextSecondary, 32f, 80f, w - 64f, 18f, StringAlignment.Near, StringAlignment.Center);
+            PanelTheme.DrawText(g, "素材不够？到「自定义图标」页搜索 Iconfont，或粘贴 SVG 代码并保存。", PanelTheme.GetFont(11f), PanelTheme.TextSecondary, 32f, 80f, w - 64f, 18f, StringAlignment.Near, StringAlignment.Center);
             PanelTheme.DrawText(g, "共 " + _entries.Count + " 个可复用图标 · 单击即可选择 · Esc 取消", PanelTheme.GetFont(11f), PanelTheme.TextSecondary, 28f, ClientSize.Height / s - 44f, 420f, 24f, StringAlignment.Near, StringAlignment.Center);
         }
 

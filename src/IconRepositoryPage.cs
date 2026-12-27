@@ -285,7 +285,7 @@ namespace DesktopTurntable
             PanelTheme.DrawRound(g, card, 6, PanelTheme.Border, 1);
             string[] titles = { "添加图标", "应用图标", "恢复默认" };
             string[] tips = {
-                "导入本地 SVG 文件，或在“更改图标”窗口中粘贴 SVG 代码。",
+                "在软件内搜索 Iconfont、粘贴 SVG 代码，或导入本地 SVG 文件。",
                 "点击“绑定”，选择文件夹或快捷方式。普通文件可先创建桌面快捷方式。",
                 "右键点击已更改的对象，选择“更改图标”，再点击“恢复默认图标”。"
             };
@@ -604,6 +604,7 @@ namespace DesktopTurntable
         private readonly PillButton _importButton;
         private readonly PillButton _openButton;
         private readonly PillButton _iconfontButton;
+        private readonly PillButton _codeButton;
         private bool _relayouting;
         private const int PageSize = 10;
         private readonly PillButton _previous = new PillButton("上一页", PillButtonStyle.Secondary);
@@ -620,21 +621,24 @@ namespace DesktopTurntable
             _banner = new IconRepositoryBanner();
             _board = new IconGalleryBoard();
             _guide = new IconGuideCard();
-            _importButton = new PillButton("导入 SVG", PillButtonStyle.Primary);
+            _iconfontButton = new PillButton("搜索 Iconfont", PillButtonStyle.Primary);
+            _codeButton = new PillButton("粘贴 SVG 代码", PillButtonStyle.Secondary);
+            _importButton = new PillButton("导入 SVG", PillButtonStyle.Secondary);
             _openButton = new PillButton("打开文件夹", PillButtonStyle.Secondary);
-            _iconfontButton = new PillButton("Iconfont ↗", PillButtonStyle.Secondary);
             _previous.Click += delegate { ShowPage(_pageIndex - 1); };
             _next.Click += delegate { ShowPage(_pageIndex + 1); };
             Controls.AddRange(new Control[] { _previous, _next, _position });
             _importButton.Click += OnImportSvg;
             _openButton.Click += OnOpenFolder;
-            _iconfontButton.Click += OnOpenIconfont;
+            _iconfontButton.Click += OnSearchIconfont;
+            _codeButton.Click += OnPasteSvg;
             _board.RemoveRequested += OnRemoveRequested;
             _board.BindRequested += OnBindRequested;
             Controls.Add(_banner);
             Controls.Add(_importButton);
             Controls.Add(_openButton);
             Controls.Add(_iconfontButton);
+            Controls.Add(_codeButton);
             Controls.Add(_board);
             Controls.Add(_guide);
         }
@@ -687,13 +691,20 @@ namespace DesktopTurntable
                 {
                     int x = PanelTheme.P(24);
                     int w = Math.Max(PanelTheme.P(300), ClientSize.Width - PanelTheme.P(48));
-                    int bw = PanelTheme.P(106), gap = PanelTheme.P(8);
-                    int by = PanelTheme.P(10), height = PanelTheme.P(32);
-                    _importButton.SetBounds(x + w - bw, by, bw, height);
-                    _openButton.SetBounds(_importButton.Left - gap - bw, by, bw, height);
-                    _iconfontButton.SetBounds(_openButton.Left - gap - bw, by, bw, height);
-                    _banner.SetBounds(x, 0, _iconfontButton.Left - gap - x, PanelTheme.P(52));
-                    int top = PanelTheme.P(64);
+                    int gap = PanelTheme.P(8);
+                    int height = PanelTheme.P(32);
+                    _banner.SetBounds(x, 0, w, PanelTheme.P(50));
+                    int top = PanelTheme.P(60);
+                    int bx = x;
+                    _iconfontButton.SetBounds(bx, top, PanelTheme.P(140), height);
+                    bx += PanelTheme.P(140) + gap;
+                    _codeButton.SetBounds(bx, top, PanelTheme.P(132), height);
+                    bx += PanelTheme.P(132) + gap;
+                    _importButton.SetBounds(bx, top, PanelTheme.P(106), height);
+                    bx += PanelTheme.P(106) + gap;
+                    _openButton.SetBounds(bx, top, PanelTheme.P(106), height);
+                    top += height + PanelTheme.P(10);
+                    int bw = PanelTheme.P(106);
                     if (_items.Count > PageSize)
                     {
                         _position.SetBounds(x, top, w - 2 * bw - gap, height);
@@ -761,15 +772,34 @@ namespace DesktopTurntable
             }
         }
 
-        private void OnOpenIconfont(object sender, EventArgs e)
+        private void OnSearchIconfont(object sender, EventArgs e)
         {
-            try
+            using (IconfontSearchDialog dialog = new IconfontSearchDialog())
             {
-                Process.Start(new ProcessStartInfo { FileName = IconRepository.IconfontUrl, UseShellExecute = true });
+                dialog.ShowDialog(FindForm());
+                int imported = dialog.ImportedCount;
+                if (imported > 0)
+                {
+                    RefreshState();
+                    if (_notify != null) _notify("已从 Iconfont 导入 " + imported + " 个图标到自定义图标仓库。", true);
+                }
             }
-            catch (Exception ex)
+        }
+
+        private void OnPasteSvg(object sender, EventArgs e)
+        {
+            using (SvgCodeDialog dialog = new SvgCodeDialog())
             {
-                if (_notify != null) _notify("无法打开浏览器，请手动访问 " + IconRepository.IconfontUrl + "（" + ex.Message + "）", false);
+                if (dialog.ShowDialog(FindForm()) != DialogResult.OK || string.IsNullOrEmpty(dialog.ResultSvg)) return;
+                string error;
+                string id = CustomIconLibrary.ImportSvg(dialog.ResultSvg, dialog.ResultName, out error);
+                if (string.IsNullOrEmpty(id))
+                {
+                    if (_notify != null) _notify("导入粘贴的 SVG 失败：" + (error ?? "无法保存图标。"), false);
+                    return;
+                }
+                RefreshState();
+                if (_notify != null) _notify("已导入「" + dialog.ResultName + "」到自定义图标仓库。", true);
             }
         }
 

@@ -18,7 +18,7 @@ if (-not $csc) {
     exit 1
 }
 
-$refs = @("System.dll", "System.Core.dll", "System.Drawing.dll", "System.Windows.Forms.dll", "System.Xml.dll")
+$refs = @("System.dll", "System.Core.dll", "System.Drawing.dll", "System.Windows.Forms.dll", "System.Xml.dll", "System.Web.Extensions.dll")
 $wpfDir = Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319\WPF"
 if (-not (Test-Path $wpfDir)) { $wpfDir = Join-Path $env:WINDIR "Microsoft.NET\Framework\v4.0.30319\WPF" }
 $extraRefs = @("UIAutomationClient.dll", "UIAutomationTypes.dll", "WindowsBase.dll") | ForEach-Object { Join-Path $wpfDir $_ }
