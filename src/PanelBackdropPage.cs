@@ -149,6 +149,9 @@ namespace DesktopTurntable
             string text = "确定要删除这个灰幕特效插件吗？\r\n\r\n" + card.DisplayName + "\r\n" + card.SourcePath +
                 "\r\n\r\n插件文件将被删除，随后仍可从特效商店重新下载。";
             if (MessageBox.Show(FindForm(), text, "删除插件", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            string selectedId = AppSettings.GetBackdropEffect();
+            BackdropEffectEntry before = BackdropEffectRegistry.Find(selectedId);
+            bool selectedWasLoaded = before != null && string.Equals(before.Id, selectedId, StringComparison.OrdinalIgnoreCase);
             bool deferred = false, ok = false;
             string error = null;
             try { ok = BackdropEffectRegistry.Uninstall(card.EffectId, out deferred); }
@@ -162,7 +165,9 @@ namespace DesktopTurntable
             try
             {
                 BackdropEffectRegistry.Reload();
-                changed = EnsureUsableBackdrop();
+                // A temporarily unavailable selection must survive removal of an unrelated plugin.
+                if (selectedWasLoaded || string.Equals(card.EffectId, selectedId, StringComparison.OrdinalIgnoreCase))
+                    changed = EnsureUsableBackdrop();
             }
             catch (Exception ex) { AppLog.Error("Reload effects after uninstall failed", ex); }
             if (_notify != null)

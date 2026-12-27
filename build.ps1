@@ -33,6 +33,7 @@ $cscArgs += ("/win32manifest:" + (Join-Path $root "src\app.manifest"))
 $cscArgs += ("/out:" + $out)
 foreach ($r in $refs) { $cscArgs += "/reference:$r" }
 foreach ($r in $extraRefs) { $cscArgs += "/reference:$r" }
+$cscArgs += ("/resource:" + (Join-Path $root "assets/github.svg") + ",DesktopTurntable.GitHub.svg")
 $cscOptions = $cscArgs
 $cscArgs = @($cscOptions) + $sources
 

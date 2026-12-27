@@ -36,26 +36,53 @@ namespace DesktopTurntable
             PanelTheme.SetQuality(g);
             float s = PanelTheme.UiScale;
             float w = Width / s, h = Height / s;
-            RectangleF card = new RectangleF(1f, 1f, w - 2f, h - 2f);
-            using (LinearGradientBrush brush = new LinearGradientBrush(card, Color.FromArgb(30, 64, 175), Color.FromArgb(8, 145, 178), 10f))
-                using (GraphicsPath path = PanelTheme.RoundPath(card, 18f)) g.FillPath(brush, path);
-            using (SolidBrush deco = new SolidBrush(Color.FromArgb(22, 255, 255, 255)))
+            PanelTheme.DrawText(g, "图标库", PanelTheme.GetFont(16, FontStyle.Bold), PanelTheme.TextPrimary,
+                0, 2, w, 24, StringAlignment.Near, StringAlignment.Center);
+            string stats = "共 " + _total + " 个    ·    已导入 " + _library + " 个    ·    桌面图标 " + _desktop + " 个";
+            PanelTheme.DrawText(g, stats, PanelTheme.GetFont(12.5f), PanelTheme.TextSecondary,
+                0, 28, w, 20, StringAlignment.Near, StringAlignment.Center);
+        }
+    }
+
+    // The gallery and picker each own their bitmaps. Indices are valid only until the list changes.
+    internal sealed class IconPreviewCache
+    {
+        private const int Limit = 12;
+        private readonly Dictionary<int, Bitmap> _images = new Dictionary<int, Bitmap>();
+        private readonly LinkedList<int> _recent = new LinkedList<int>();
+
+        public Bitmap Get(int index, string path)
+        {
+            Bitmap image;
+            if (_images.TryGetValue(index, out image))
             {
-                g.FillEllipse(deco, w - 230f, -90f, 320f, 320f);
-                g.FillEllipse(deco, w - 130f, 10f, 190f, 190f);
+                LinkedListNode<int> node = _recent.Find(index);
+                _recent.Remove(node);
+                _recent.AddLast(node);
+                return image;
             }
-            using (Pen ring = new Pen(Color.FromArgb(75, 255, 255, 255), 2f))
+            if (_images.Count == Limit)
             {
-                g.DrawEllipse(ring, w - 122f, 10f, 94f, 94f);
-                g.DrawEllipse(ring, w - 108f, 24f, 66f, 66f);
-                g.DrawEllipse(ring, w - 98f, 34f, 46f, 46f);
+                int oldest = _recent.First.Value;
+                _recent.RemoveFirst();
+                Bitmap expired = _images[oldest];
+                if (expired != null) expired.Dispose();
+                _images.Remove(oldest);
             }
-            PanelTheme.DrawText(g, "自定义图标仓库", PanelTheme.GetFont(22f, FontStyle.Bold), Color.White, 28f, 18f, w - 190f, 32f, StringAlignment.Near, StringAlignment.Center);
-            PanelTheme.DrawText(g, "管理 SVG 图标库与桌面自定义图标；「绑定」可直接应用到文件、快捷方式或文件夹。", PanelTheme.GetFont(12.5f), Color.FromArgb(230, 255, 255, 255), 28f, 52f, w - 190f, 22f, StringAlignment.Near, StringAlignment.Center, false, true);
-            string stats = "全部 " + _total + " 个   ·   SVG 图标库 " + _library + " 个   ·   桌面自定义 " + _desktop + " 个";
-            RectangleF statRect = new RectangleF(28f, 78f, Math.Min(w - 56f, 380f), 22f);
-            PanelTheme.FillRound(g, statRect, 11f, Color.FromArgb(40, 255, 255, 255));
-            PanelTheme.DrawText(g, stats, PanelTheme.GetFont(11.5f, FontStyle.Bold), Color.White, statRect.X, statRect.Y, statRect.Width, statRect.Height, StringAlignment.Center, StringAlignment.Center);
+            int pixels = Math.Min(96, Math.Max(32, PanelTheme.P(42)));
+            try { image = SvgRenderer.RenderFile(path, pixels); }
+            catch { image = null; }
+            _images[index] = image;
+            _recent.AddLast(index);
+            return image;
+        }
+
+        public void Clear()
+        {
+            foreach (Bitmap image in _images.Values)
+                if (image != null) image.Dispose();
+            _images.Clear();
+            _recent.Clear();
         }
     }
 
@@ -64,7 +91,7 @@ namespace DesktopTurntable
         public event Action<IconRepositoryItem> RemoveRequested;
         public event Action<IconRepositoryItem> BindRequested;
         private List<IconRepositoryItem> _items = new List<IconRepositoryItem>();
-        private List<Bitmap> _previews = new List<Bitmap>();
+        private readonly IconPreviewCache _previews = new IconPreviewCache();
         private int _hoverIndex = -1;
         private int _hoverDelete = -1;
         private int _hoverBind = -1;
@@ -78,30 +105,22 @@ namespace DesktopTurntable
         public void SetItems(List<IconRepositoryItem> items)
         {
             _items = items ?? new List<IconRepositoryItem>();
-            for (int i = 0; i < _previews.Count; i++)
-            {
-                if (_previews[i] != null) { try { _previews[i].Dispose(); } catch { } }
-            }
             _previews.Clear();
-            for (int i = 0; i < _items.Count; i++)
-            {
-                Bitmap bmp = null;
-                try { bmp = SvgRenderer.RenderFile(_items[i].SvgPath, 96); } catch { bmp = null; }
-                _previews.Add(bmp);
-            }
             _hoverIndex = -1;
             _hoverDelete = -1;
             _hoverBind = -1;
             Invalidate();
         }
 
+        protected override void OnVisibleChanged(EventArgs e)
+        {
+            base.OnVisibleChanged(e);
+            if (!Visible) _previews.Clear();
+        }
+
         protected override void Dispose(bool disposing)
         {
-            if (disposing)
-            {
-                for (int i = 0; i < _previews.Count; i++) { if (_previews[i] != null) { try { _previews[i].Dispose(); } catch { } } }
-                _previews.Clear();
-            }
+            if (disposing) _previews.Clear();
             base.Dispose(disposing);
         }
 
@@ -111,31 +130,30 @@ namespace DesktopTurntable
         {
             int cols = widthPx >= PanelTheme.P(560) ? 2 : 1;
             int rows = Math.Max(1, (_items.Count + cols - 1) / cols);
-            float rowStep = 98f + 10f;
-            return PanelTheme.P(Math.Max(110f, rows * rowStep));
+            return PanelTheme.P(_items.Count == 0 ? 132 : rows * 88);
         }
 
         private RectangleF CardRect(int index, float s)
         {
             float w = Width / s;
             int cols = Columns;
-            float gap = 10f;
+            float gap = 8f;
             float cw = (w - gap * (cols - 1)) / cols;
             int row = index / cols;
             int col = index % cols;
-            return new RectangleF(col * (cw + gap), row * (98f + gap), cw, 98f);
+            return new RectangleF(1 + col * (cw + gap), 1 + row * (80f + gap), cw - 2, 78f);
         }
 
         private RectangleF DeleteRect(int index, float s)
         {
             RectangleF card = CardRect(index, s);
-            return new RectangleF(card.Right - 58f, card.Y + 44f, 48f, 26f);
+            return new RectangleF(card.Right - 63, card.Y + 41, 51, 27);
         }
 
         private RectangleF BindRect(int index, float s)
         {
             RectangleF card = CardRect(index, s);
-            return new RectangleF(card.Right - 58f, card.Y + 12f, 48f, 26f);
+            return new RectangleF(card.Right - 63, card.Y + 10, 51, 27);
         }
 
         protected override void OnPaintBackground(PaintEventArgs e)
@@ -151,48 +169,46 @@ namespace DesktopTurntable
             float w = Width / s;
             if (_items.Count == 0)
             {
-                RectangleF empty = new RectangleF(0.5f, 0.5f, w - 1f, 98f);
-                PanelTheme.FillRound(g, empty, 16f, PanelTheme.Card);
-                PanelTheme.DrawRound(g, empty, 16f, PanelTheme.Border, 1f);
-                PanelTheme.DrawText(g, "图标仓库还是空的", PanelTheme.GetFont(15f, FontStyle.Bold), PanelTheme.TextPrimary, 0f, 22f, w, 24f, StringAlignment.Center, StringAlignment.Center);
-                PanelTheme.DrawText(g, "点右上角「导入 SVG 到仓库」，或用右键「更改图标」保存后，这里会自动收录；再点卡片上的「绑定」应用到文件。", PanelTheme.GetFont(12f), PanelTheme.TextSecondary, 0f, 52f, w, 22f, StringAlignment.Center, StringAlignment.Center);
+                RectangleF empty = new RectangleF(1, 1, w - 2, 124);
+                PanelTheme.FillRound(g, empty, 6, PanelTheme.Card);
+                PanelTheme.DrawRound(g, empty, 6, PanelTheme.Border, 1);
+                UiGlyphs.Draw(g, GlyphKind.Folder, new RectangleF(w / 2 - 14, 18, 28, 28), PanelTheme.Accent);
+                PanelTheme.DrawText(g, "还没有自定义图标", PanelTheme.GetFont(15, FontStyle.Bold), PanelTheme.TextPrimary,
+                    0, 52, w, 24, StringAlignment.Center, StringAlignment.Center);
+                PanelTheme.DrawText(g, "选择“导入 SVG”添加图标，或在桌面上右键选择“更改图标”。", PanelTheme.GetFont(13), PanelTheme.TextSecondary,
+                    0, 80, w, 22, StringAlignment.Center, StringAlignment.Center);
                 return;
             }
+            RectangleF clip = new RectangleF(e.ClipRectangle.X / s, e.ClipRectangle.Y / s,
+                e.ClipRectangle.Width / s, e.ClipRectangle.Height / s);
             for (int i = 0; i < _items.Count; i++)
             {
-                IconRepositoryItem item = _items[i];
                 RectangleF card = CardRect(i, s);
-                bool hover = i == _hoverIndex;
-                PanelTheme.FillRound(g, card, 15f, hover ? PanelTheme.CardSoft : PanelTheme.Card);
-                PanelTheme.DrawRound(g, card, 15f, hover ? PanelTheme.BorderStrong : PanelTheme.Border, 1f);
-
-                RectangleF tile = new RectangleF(card.X + 14f, card.Y + 21f, 56f, 56f);
-                using (LinearGradientBrush brush = new LinearGradientBrush(tile, Color.FromArgb(30, 41, 59), Color.FromArgb(51, 65, 85), 125f))
-                using (GraphicsPath tilePath = PanelTheme.RoundPath(tile, 15f)) g.FillPath(brush, tilePath);
-                if (i < _previews.Count && _previews[i] != null)
-                {
-                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                    g.DrawImage(_previews[i], new RectangleF(tile.X + 7f, tile.Y + 7f, 42f, 42f));
-                }
-
-                float textX = tile.Right + 13f;
-                float reserve = item.Removable ? 70f : 14f;
-                float textW = Math.Max(40f, card.Right - reserve - textX);
-                PanelTheme.DrawText(g, item.Name, PanelTheme.GetFont(14f, FontStyle.Bold), PanelTheme.TextPrimary, textX, card.Y + 18f, textW, 22f, StringAlignment.Near, StringAlignment.Center, false, true);
-                PanelTheme.DrawText(g, item.Subtitle, PanelTheme.GetFont(11f), PanelTheme.TextSecondary, textX, card.Y + 44f, textW, 18f, StringAlignment.Near, StringAlignment.Center, false, true);
-                string idText = item.Kind == "library" ? "SVG 图标库 · " + item.Id.Substring(0, Math.Min(10, item.Id.Length)) + "…" : (string.IsNullOrEmpty(item.SourcePath) ? "未关联桌面路径" : "已应用到桌面 · 可还原");
-                PanelTheme.DrawText(g, idText, PanelTheme.GetFont(10.5f), PanelTheme.TextMuted, textX, card.Y + 64f, textW, 16f, StringAlignment.Near, StringAlignment.Center, false, true);
-                if (item.Removable)
-                {
-                    RectangleF br = BindRect(i, s);
-                    bool bh = _hoverBind == i;
-                    PanelTheme.FillRound(g, br, 8f, bh ? Color.FromArgb(191, 219, 254) : PanelTheme.AccentSoft);
-                    PanelTheme.DrawText(g, "绑定", PanelTheme.GetFont(11f, FontStyle.Bold), PanelTheme.Accent, br.X, br.Y, br.Width, br.Height, StringAlignment.Center, StringAlignment.Center);
-                    RectangleF dr = DeleteRect(i, s);
-                    bool dh = _hoverDelete == i;
-                    PanelTheme.FillRound(g, dr, 8f, dh ? Color.FromArgb(254, 226, 226) : PanelTheme.DangerSoft);
-                    PanelTheme.DrawText(g, "删除", PanelTheme.GetFont(11f, FontStyle.Bold), PanelTheme.Danger, dr.X, dr.Y, dr.Width, dr.Height, StringAlignment.Center, StringAlignment.Center);
-                }
+                if (!card.IntersectsWith(clip)) continue;
+                IconRepositoryItem item = _items[i];
+                PanelTheme.FillRound(g, card, 6, i == _hoverIndex ? PanelTheme.CardSoft : PanelTheme.Card);
+                PanelTheme.DrawRound(g, card, 6, PanelTheme.Border, 1);
+                RectangleF tile = new RectangleF(card.X + 12, card.Y + 15, 48, 48);
+                PanelTheme.FillRound(g, tile, 5, Color.FromArgb(231, 235, 240));
+                Bitmap image = _previews.Get(i, item.SvgPath);
+                if (image != null) g.DrawImage(image, new RectangleF(tile.X + 4, tile.Y + 4, 40, 40));
+                else UiGlyphs.Draw(g, GlyphKind.Help, tile, PanelTheme.TextSecondary);
+                float tx = tile.Right + 12;
+                float tw = card.Right - tx - (item.Removable ? 71 : 14);
+                PanelTheme.DrawText(g, item.Name, PanelTheme.GetFont(14), PanelTheme.TextPrimary,
+                    tx, card.Y + 16, tw, 22, StringAlignment.Near, StringAlignment.Center, false, true);
+                PanelTheme.DrawText(g, item.Subtitle, PanelTheme.GetFont(12), PanelTheme.TextSecondary,
+                    tx, card.Y + 40, tw, 22, StringAlignment.Near, StringAlignment.Center, false, true);
+                if (!item.Removable) continue;
+                RectangleF br = BindRect(i, s);
+                PanelTheme.FillRound(g, br, 4, i == _hoverBind ? PanelTheme.AccentSoft : Color.White);
+                PanelTheme.DrawRound(g, br, 4, PanelTheme.BorderStrong, 1);
+                PanelTheme.DrawText(g, "绑定", PanelTheme.GetFont(12.5f), PanelTheme.TextPrimary,
+                    br.X, br.Y, br.Width, br.Height, StringAlignment.Center, StringAlignment.Center);
+                RectangleF dr = DeleteRect(i, s);
+                if (i == _hoverDelete) PanelTheme.FillRound(g, dr, 4, PanelTheme.DangerSoft);
+                PanelTheme.DrawText(g, "删除", PanelTheme.GetFont(12.5f), i == _hoverDelete ? PanelTheme.Danger : PanelTheme.TextSecondary,
+                    dr.X, dr.Y, dr.Width, dr.Height, StringAlignment.Center, StringAlignment.Center);
             }
         }
 
@@ -261,36 +277,26 @@ namespace DesktopTurntable
             float s = PanelTheme.UiScale;
             float w = Width / s, h = Height / s;
             RectangleF card = new RectangleF(0.5f, 0.5f, w - 1f, h - 1f);
-            PanelTheme.FillRound(g, card, 16f, PanelTheme.Card);
-            PanelTheme.DrawRound(g, card, 16f, PanelTheme.Border, 1f);
-            PanelTheme.DrawText(g, "图标绑定教程", PanelTheme.GetFont(15f, FontStyle.Bold), PanelTheme.TextPrimary, 24f, 14f, 220f, 26f, StringAlignment.Near, StringAlignment.Center);
-            PanelTheme.DrawText(g, "复制粘贴 SVG，三步把喜欢的图标绑定到文件或快捷方式", PanelTheme.GetFont(11.5f), PanelTheme.TextSecondary, 24f, 38f, w - 48f, 18f, StringAlignment.Near, StringAlignment.Center);
-
-            string[] numbers = { "01", "02", "03" };
-            string[] titles = { "找图标", "复制 SVG 代码", "粘贴或点「绑定」" };
-            string[] bodies =
-            {
-                "打开阿里巴巴矢量图标库 iconfont.cn，搜索图标并下载 SVG 文件；也可以在「自定义图标」页直接导入 SVG。",
-                "用记事本或 VS Code 打开下载的 .svg 文件，全选复制 <svg …>…</svg> 代码；也可以直接保存 .svg 文件上传。",
-                "在图标库卡片点「绑定」，选择任意文件（.lnk、.url 等）或文件夹即可应用；也可右键桌面文件夹或 .lnk 快捷方式 →「更改图标」粘贴 SVG。普通文件可创建桌面快捷方式后绑定。"
+            PanelTheme.DrawText(g, "使用说明", PanelTheme.GetFont(14, FontStyle.Bold), PanelTheme.TextPrimary,
+                0, 0, w, 24, StringAlignment.Near, StringAlignment.Center);
+            card.Y = 32;
+            card.Height = h - 33;
+            PanelTheme.FillRound(g, card, 6, PanelTheme.Card);
+            PanelTheme.DrawRound(g, card, 6, PanelTheme.Border, 1);
+            string[] titles = { "添加图标", "应用图标", "恢复默认" };
+            string[] tips = {
+                "导入本地 SVG 文件，或在“更改图标”窗口中粘贴 SVG 代码。",
+                "点击“绑定”，选择文件夹或快捷方式。普通文件可先创建桌面快捷方式。",
+                "右键点击已更改的对象，选择“更改图标”，再点击“恢复默认图标”。"
             };
-            Color[] accents = { PanelTheme.Accent, Color.FromArgb(124, 58, 237), Color.FromArgb(13, 148, 136) };
-            Color[] softs = { PanelTheme.AccentSoft, Color.FromArgb(245, 243, 255), Color.FromArgb(240, 253, 250) };
-            float gap = 12f;
-            float innerW = w - 48f;
-            float colW = (innerW - gap * 2f) / 3f;
-            float boxTop = 62f;
-            float boxH = Math.Max(70f, h - boxTop - 14f);
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < titles.Length; i++)
             {
-                float x = 24f + i * (colW + gap);
-                RectangleF box = new RectangleF(x, boxTop, colW, boxH);
-                PanelTheme.FillRound(g, box, 13f, PanelTheme.CardSoft);
-                PanelTheme.DrawRound(g, box, 13f, PanelTheme.Border, 1f);
-                PanelTheme.FillRound(g, new RectangleF(x + 12f, boxTop + 12f, 30f, 20f), 10f, softs[i]);
-                PanelTheme.DrawText(g, numbers[i], PanelTheme.GetFont(10.5f, FontStyle.Bold), accents[i], x + 12f, boxTop + 12f, 30f, 20f, StringAlignment.Center, StringAlignment.Center);
-                PanelTheme.DrawText(g, titles[i], PanelTheme.GetFont(13f, FontStyle.Bold), accents[i], x + 50f, boxTop + 9f, colW - 60f, 26f, StringAlignment.Near, StringAlignment.Center, false, true);
-                PanelTheme.DrawText(g, bodies[i], PanelTheme.GetFont(11.2f), PanelTheme.TextSecondary, x + 13f, boxTop + 42f, colW - 26f, Math.Max(24f, boxH - 50f), StringAlignment.Near, StringAlignment.Near, true, true);
+                float y = 32 + i * 48;
+                if (i > 0) using (Pen line = new Pen(PanelTheme.Border)) g.DrawLine(line, 16, y, w - 16, y);
+                PanelTheme.DrawText(g, titles[i], PanelTheme.GetFont(13.5f), PanelTheme.TextPrimary,
+                    18, y, 83, 48, StringAlignment.Near, StringAlignment.Center);
+                PanelTheme.DrawText(g, tips[i], PanelTheme.GetFont(12.5f), PanelTheme.TextSecondary,
+                    106, y, w - 122, 48, StringAlignment.Near, StringAlignment.Center, true, true);
             }
         }
     }
@@ -353,16 +359,8 @@ namespace DesktopTurntable
             PanelTheme.SetQuality(g);
             float s = PanelTheme.UiScale;
             float w = ClientSize.Width / s, h = ClientSize.Height / s;
-            RectangleF hero = new RectangleF(0, 0, w, 100f);
-            using (LinearGradientBrush brush = new LinearGradientBrush(hero, Color.FromArgb(30, 64, 175), Color.FromArgb(8, 145, 178), 12f))
-                g.FillRectangle(brush, hero);
-            using (SolidBrush deco = new SolidBrush(Color.FromArgb(24, 255, 255, 255)))
-            {
-                g.FillEllipse(deco, w - 180f, -70f, 220f, 220f);
-                g.FillEllipse(deco, w - 88f, 22f, 110f, 110f);
-            }
-            PanelTheme.DrawText(g, "绑定到常用项", PanelTheme.GetFont(21f, FontStyle.Bold), Color.White, 28f, 16f, w - 56f, 32f, StringAlignment.Near, StringAlignment.Center);
-            PanelTheme.DrawText(g, "将图标「" + _iconName + "」绑定到哪个常用项？点击即可生效。", PanelTheme.GetFont(12f), Color.FromArgb(230, 255, 255, 255), 28f, 53f, w - 56f, 22f, StringAlignment.Near, StringAlignment.Center, false, true);
+            PanelTheme.DrawText(g, "绑定到常用项", PanelTheme.GetFont(21f, FontStyle.Bold), PanelTheme.TextPrimary, 28f, 16f, w - 56f, 32f, StringAlignment.Near, StringAlignment.Center);
+            PanelTheme.DrawText(g, "将图标「" + _iconName + "」绑定到哪个常用项？点击即可生效。", PanelTheme.GetFont(12f), PanelTheme.TextSecondary, 28f, 53f, w - 56f, 22f, StringAlignment.Near, StringAlignment.Center, false, true);
 
             if (_pins.Count == 0)
             {
@@ -373,8 +371,8 @@ namespace DesktopTurntable
             {
                 RectangleF row = RowRect(i, s);
                 bool hover = i == _hover;
-                PanelTheme.FillRound(g, row, 13f, hover ? PanelTheme.AccentSoft : PanelTheme.Card);
-                PanelTheme.DrawRound(g, row, 13f, hover ? PanelTheme.AccentBright : PanelTheme.Border, hover ? 1.4f : 1f);
+                PanelTheme.FillRound(g, row, 6f, hover ? PanelTheme.AccentSoft : PanelTheme.Card);
+                PanelTheme.DrawRound(g, row, 6f, hover ? PanelTheme.AccentBright : PanelTheme.Border, hover ? 1.4f : 1f);
                 if (_icons[i] != null)
                 {
                     g.InterpolationMode = InterpolationMode.HighQualityBicubic;
@@ -479,25 +477,11 @@ namespace DesktopTurntable
             PanelTheme.SetQuality(g);
             float s = PanelTheme.UiScale;
             float w = ClientSize.Width / s, h = ClientSize.Height / s;
-            RectangleF hero = new RectangleF(0, 0, w, 116f);
-            using (LinearGradientBrush brush = new LinearGradientBrush(hero, Color.FromArgb(30, 64, 175), Color.FromArgb(8, 145, 178), 12f))
-                g.FillRectangle(brush, hero);
-            using (SolidBrush deco = new SolidBrush(Color.FromArgb(24, 255, 255, 255)))
-            {
-                g.FillEllipse(deco, w - 190f, -80f, 250f, 250f);
-                g.FillEllipse(deco, w - 88f, 28f, 118f, 118f);
-            }
-            using (Pen ring = new Pen(Color.FromArgb(70, 255, 255, 255), 2f))
-            {
-                g.DrawEllipse(ring, w - 118f, 18f, 94f, 94f);
-                g.DrawEllipse(ring, w - 103f, 33f, 64f, 64f);
-            }
-            PanelTheme.DrawText(g, "将图标绑定到文件", PanelTheme.GetFont(22f, FontStyle.Bold), Color.White, 28f, 18f, w - 180f, 36f, StringAlignment.Near, StringAlignment.Center);
-            PanelTheme.DrawText(g, "为「" + _iconName + "」选择一个要更改图标的文件、快捷方式或文件夹，应用后立即生效。", PanelTheme.GetFont(12f), Color.FromArgb(232, 255, 255, 255), 28f, 62f, w - 180f, 24f, StringAlignment.Near, StringAlignment.Center, false, true);
+            PanelTheme.DrawText(g, "绑定图标", PanelTheme.GetFont(22f, FontStyle.Bold), PanelTheme.TextPrimary, 28f, 18f, w - 56f, 36f, StringAlignment.Near, StringAlignment.Center);
+            PanelTheme.DrawText(g, "为「" + _iconName + "」选择一个要更改图标的文件、快捷方式或文件夹，应用后立即生效。", PanelTheme.GetFont(12f), PanelTheme.TextSecondary, 28f, 62f, w - 56f, 24f, StringAlignment.Near, StringAlignment.Center, false, true);
 
             RectangleF tile = new RectangleF(30f, 140f, 112f, 112f);
-            using (LinearGradientBrush brush = new LinearGradientBrush(tile, Color.FromArgb(30, 41, 59), Color.FromArgb(51, 65, 85), 125f))
-            using (GraphicsPath path = PanelTheme.RoundPath(tile, 22f)) g.FillPath(brush, path);
+            PanelTheme.FillRound(g, tile, 6, Color.FromArgb(228, 232, 238));
             if (_preview != null)
             {
                 g.InterpolationMode = InterpolationMode.HighQualityBicubic;
@@ -526,17 +510,17 @@ namespace DesktopTurntable
 
             RectangleF fr = FileRect(s);
             bool fh = _hover == 0;
-            PanelTheme.FillRound(g, fr, 12f, fh ? Color.FromArgb(29, 78, 216) : Color.FromArgb(37, 99, 235));
+            PanelTheme.FillRound(g, fr, 4f, fh ? PanelTheme.AccentDark : PanelTheme.Accent);
             PanelTheme.DrawText(g, "选择文件或快捷方式…", PanelTheme.GetFont(13f, FontStyle.Bold), Color.White, fr.X, fr.Y, fr.Width, fr.Height, StringAlignment.Center, StringAlignment.Center);
             RectangleF dir = FolderRect(s);
             bool dh = _hover == 1;
-            PanelTheme.FillRound(g, dir, 12f, dh ? PanelTheme.AccentSoft : PanelTheme.Card);
-            PanelTheme.DrawRound(g, dir, 12f, dh ? PanelTheme.AccentBright : PanelTheme.Border, 1f);
+            PanelTheme.FillRound(g, dir, 4f, dh ? PanelTheme.AccentSoft : PanelTheme.Card);
+            PanelTheme.DrawRound(g, dir, 4f, dh ? PanelTheme.AccentBright : PanelTheme.Border, 1f);
             PanelTheme.DrawText(g, "选择文件夹…", PanelTheme.GetFont(13f, FontStyle.Bold), PanelTheme.Accent, dir.X, dir.Y, dir.Width, dir.Height, StringAlignment.Center, StringAlignment.Center);
             RectangleF cr = CancelRect(s);
             bool ch = _hover == 2;
-            PanelTheme.FillRound(g, cr, 12f, ch ? PanelTheme.CardSoft : PanelTheme.Card);
-            PanelTheme.DrawRound(g, cr, 12f, PanelTheme.Border, 1f);
+            PanelTheme.FillRound(g, cr, 4f, ch ? PanelTheme.CardSoft : PanelTheme.Card);
+            PanelTheme.DrawRound(g, cr, 4f, PanelTheme.Border, 1f);
             PanelTheme.DrawText(g, "取消", PanelTheme.GetFont(12.5f, FontStyle.Bold), PanelTheme.TextSecondary, cr.X, cr.Y, cr.Width, cr.Height, StringAlignment.Center, StringAlignment.Center);
             PanelTheme.DrawText(g, "绑定后可随时在右键「更改图标」或本页点「删除」还原 · Esc 取消", PanelTheme.GetFont(11f), PanelTheme.TextSecondary, 28f, h - 38f, w - 56f, 22f, StringAlignment.Near, StringAlignment.Center);
         }
@@ -621,6 +605,12 @@ namespace DesktopTurntable
         private readonly PillButton _openButton;
         private readonly PillButton _iconfontButton;
         private bool _relayouting;
+        private const int PageSize = 10;
+        private readonly PillButton _previous = new PillButton("上一页", PillButtonStyle.Secondary);
+        private readonly PillButton _next = new PillButton("下一页", PillButtonStyle.Secondary);
+        private readonly SectionLabel _position = new SectionLabel("", "", false);
+        private List<IconRepositoryItem> _items = new List<IconRepositoryItem>();
+        private int _pageIndex;
 
         public IconRepositoryPage(Action<string, bool> notify)
         {
@@ -630,12 +620,12 @@ namespace DesktopTurntable
             _banner = new IconRepositoryBanner();
             _board = new IconGalleryBoard();
             _guide = new IconGuideCard();
-            _importButton = new PillButton("导入 SVG 到仓库", PillButtonStyle.Primary);
-            _openButton = new PillButton("打开图标文件夹", PillButtonStyle.Secondary);
-            _iconfontButton = new PillButton("阿里巴巴图标库 ↗", PillButtonStyle.Secondary);
-            _importButton.Font = PanelTheme.GetFont(12.5f, FontStyle.Bold);
-            _openButton.Font = PanelTheme.GetFont(12.5f, FontStyle.Bold);
-            _iconfontButton.Font = PanelTheme.GetFont(12.5f, FontStyle.Bold);
+            _importButton = new PillButton("导入 SVG", PillButtonStyle.Primary);
+            _openButton = new PillButton("打开文件夹", PillButtonStyle.Secondary);
+            _iconfontButton = new PillButton("Iconfont ↗", PillButtonStyle.Secondary);
+            _previous.Click += delegate { ShowPage(_pageIndex - 1); };
+            _next.Click += delegate { ShowPage(_pageIndex + 1); };
+            Controls.AddRange(new Control[] { _previous, _next, _position });
             _importButton.Click += OnImportSvg;
             _openButton.Click += OnOpenFolder;
             _iconfontButton.Click += OnOpenIconfont;
@@ -649,6 +639,12 @@ namespace DesktopTurntable
             Controls.Add(_guide);
         }
 
+        public void ReleaseGallery()
+        {
+            _items = new List<IconRepositoryItem>();
+            _board.SetItems(_items);
+        }
+
         public void RefreshState()
         {
             using (PanelScrollLayout.Begin(this))
@@ -657,7 +653,24 @@ namespace DesktopTurntable
                 int library = 0, desktop = 0;
                 for (int i = 0; i < items.Count; i++) { if (items[i].Kind == "library") library++; else desktop++; }
                 _banner.SetStats(items.Count, library, desktop);
-                _board.SetItems(items);
+                _items = items;
+                ShowPage(_pageIndex);
+            }
+        }
+
+        private void ShowPage(int index)
+        {
+            using (PanelScrollLayout.Begin(this))
+            {
+                int last = Math.Max(0, (_items.Count - 1) / PageSize);
+                _pageIndex = Math.Max(0, Math.Min(last, index));
+                int start = _pageIndex * PageSize;
+                _board.SetItems(_items.GetRange(start, Math.Min(PageSize, _items.Count - start)));
+                _position.Title = "第 " + (_pageIndex + 1) + " / " + (last + 1) + " 页";
+                _position.Invalidate();
+                _previous.Visible = _next.Visible = _position.Visible = last > 0;
+                _previous.Enabled = _pageIndex > 0;
+                _next.Enabled = _pageIndex < last;
                 Relayout();
             }
         }
@@ -673,18 +686,25 @@ namespace DesktopTurntable
                 using (PanelScrollLayout.Begin(this))
                 {
                     int x = PanelTheme.P(24);
-                    int w = Math.Max(PanelTheme.P(300), Width - PanelTheme.P(48));
-                    _banner.SetBounds(x, PanelTheme.P(2), w, PanelTheme.P(114));
-                    int by = PanelTheme.P(128);
-                    int bw = PanelTheme.P(146);
-                    _iconfontButton.SetBounds(x + w - bw - PanelTheme.P(6) - bw - PanelTheme.P(6) - bw, by, bw, PanelTheme.P(34));
-                    _importButton.SetBounds(x + w - bw - PanelTheme.P(6) - bw, by, bw, PanelTheme.P(34));
-                    _openButton.SetBounds(x + w - bw, by, bw, PanelTheme.P(34));
-                    int top = PanelTheme.P(174);
+                    int w = Math.Max(PanelTheme.P(300), ClientSize.Width - PanelTheme.P(48));
+                    int bw = PanelTheme.P(106), gap = PanelTheme.P(8);
+                    int by = PanelTheme.P(10), height = PanelTheme.P(32);
+                    _importButton.SetBounds(x + w - bw, by, bw, height);
+                    _openButton.SetBounds(_importButton.Left - gap - bw, by, bw, height);
+                    _iconfontButton.SetBounds(_openButton.Left - gap - bw, by, bw, height);
+                    _banner.SetBounds(x, 0, _iconfontButton.Left - gap - x, PanelTheme.P(52));
+                    int top = PanelTheme.P(64);
+                    if (_items.Count > PageSize)
+                    {
+                        _position.SetBounds(x, top, w - 2 * bw - gap, height);
+                        _next.SetBounds(x + w - bw, top, bw, height);
+                        _previous.SetBounds(_next.Left - gap - bw, top, bw, height);
+                        top += height + gap;
+                    }
                     int bh = _board.PreferredHeightForWidth(w);
                     _board.SetBounds(x, top, w, bh);
                     int guideTop = top + bh + PanelTheme.P(18);
-                    int gh = PanelTheme.P(236);
+                    int gh = PanelTheme.P(177);
                     _guide.SetBounds(x, guideTop, w, gh);
                     int bottom = guideTop + gh + PanelTheme.P(22);
                     AutoScrollMinSize = new Size(0, bottom);

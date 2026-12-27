@@ -48,7 +48,9 @@ namespace DesktopTurntable
             try
             {
                 using (Graphics g = CreateGraphics()) dpiScale = Math.Max(1f, g.DpiX / 96f);
-                PanelTheme.UiScale = dpiScale;
+                Rectangle work = Screen.FromControl(this).WorkingArea;
+                float fit = Math.Min((work.Width - 24f) / 780f, (work.Height - 60f) / 620f);
+                PanelTheme.UiScale = Math.Min(dpiScale, Math.Max(0.7f, fit));
             }
             catch { dpiScale = Math.Max(1f, PanelTheme.UiScale); }
             ClientSize = PanelTheme.P(780, 620);
@@ -59,46 +61,48 @@ namespace DesktopTurntable
             _svgBox.ScrollBars = ScrollBars.Both;
             _svgBox.WordWrap = false;
             _svgBox.AcceptsTab = true;
-            _svgBox.Font = new Font("Consolas", 10.5f);
+            _svgBox.Font = new Font("Consolas", PanelTheme.P(14f), GraphicsUnit.Pixel);
             _svgBox.BackColor = Color.White;
             _svgBox.ForeColor = PanelTheme.TextPrimary;
+            _svgBox.GotFocus += delegate { Invalidate(); };
+            _svgBox.LostFocus += delegate { Invalidate(); };
             _svgBox.TextChanged += delegate { SchedulePreview(); };
             Controls.Add(_svgBox);
 
             _preview = new IconPreviewPanel();
-            _preview.SetBadgeText("实时预览");
+            _preview.SetBadgeText("");
             Controls.Add(_preview);
 
             _status = new Label();
             _status.AutoSize = false;
             _status.BackColor = Color.Transparent;
             _status.ForeColor = PanelTheme.TextSecondary;
-            _status.Font = PanelTheme.GetFont(11.5f);
+            _status.Font = PanelTheme.GetFont(PanelTheme.P(12.5f));
             _status.Text = "";
             Controls.Add(_status);
 
-            _pickButton = new PillButton("选择 SVG 文件…", PillButtonStyle.Primary);
-            _pickButton.Font = PanelTheme.GetFont(12.5f, FontStyle.Bold);
+            _pickButton = new PillButton("选择 SVG 文件…", PillButtonStyle.Secondary);
+            _pickButton.Font = PanelTheme.GetFont(13.5f);
             _pickButton.Click += OnPickFile;
             Controls.Add(_pickButton);
 
             _sampleButton = new PillButton("填入示例图标", PillButtonStyle.Secondary);
-            _sampleButton.Font = PanelTheme.GetFont(12.5f, FontStyle.Bold);
+            _sampleButton.Font = PanelTheme.GetFont(13.5f);
             _sampleButton.Click += OnSample;
             Controls.Add(_sampleButton);
 
             _restoreButton = new PillButton("恢复默认图标", PillButtonStyle.Danger);
-            _restoreButton.Font = PanelTheme.GetFont(12.5f, FontStyle.Bold);
+            _restoreButton.Font = PanelTheme.GetFont(13.5f);
             _restoreButton.Click += OnRestoreDefault;
             Controls.Add(_restoreButton);
 
             _cancelButton = new PillButton("取消", PillButtonStyle.Secondary);
-            _cancelButton.Font = PanelTheme.GetFont(12.5f, FontStyle.Bold);
+            _cancelButton.Font = PanelTheme.GetFont(13.5f);
             _cancelButton.Click += delegate { DialogResult = DialogResult.Cancel; Close(); };
             Controls.Add(_cancelButton);
 
             _saveButton = new PillButton("保存并应用", PillButtonStyle.Primary);
-            _saveButton.Font = PanelTheme.GetFont(12.5f, FontStyle.Bold);
+            _saveButton.Font = PanelTheme.GetFont(13.5f);
             _saveButton.Click += OnSave;
             Controls.Add(_saveButton);
 
@@ -114,6 +118,7 @@ namespace DesktopTurntable
             string existing = CustomIcons.ReadSvg(_sourcePath);
             if (!string.IsNullOrEmpty(existing)) _svgBox.Text = existing;
             _restoreButton.Enabled = DesktopIconApplier.CanRestore(_sourcePath);
+            _debounce.Stop();
             UpdatePreview();
         }
 
@@ -138,27 +143,20 @@ namespace DesktopTurntable
             PanelTheme.SetQuality(g);
             float s = PanelTheme.UiScale;
             float w = ClientSize.Width / s, h = ClientSize.Height / s;
-            RectangleF hero = new RectangleF(0, 0, w, 110f);
-            using (LinearGradientBrush brush = new LinearGradientBrush(hero, Color.FromArgb(30, 64, 175), Color.FromArgb(14, 165, 233), 12f))
-                g.FillRectangle(brush, new RectangleF(0, 0, w, 110f));
-            using (SolidBrush deco = new SolidBrush(Color.FromArgb(22, 255, 255, 255)))
-            {
-                g.FillEllipse(deco, w - 205f, -72f, 260f, 260f);
-                g.FillEllipse(deco, w - 102f, 22f, 132f, 132f);
-            }
-            using (Pen ring = new Pen(Color.FromArgb(70, 255, 255, 255), 2f))
-            {
-                g.DrawEllipse(ring, w - 100f, 28f, 82f, 82f);
-                g.DrawEllipse(ring, w - 86f, 42f, 54f, 54f);
-            }
-            PanelTheme.DrawText(g, "更改图标", PanelTheme.GetFont(22f, FontStyle.Bold), Color.White, 34f, 22f, w - 180f, 34f, StringAlignment.Near, StringAlignment.Center);
-            PanelTheme.DrawText(g, "上传或粘贴 SVG，实时预览；保存后桌面与转盘图标同步焕新。", PanelTheme.GetFont(12.5f), Color.FromArgb(230, 255, 255, 255), 35f, 60f, w - 190f, 22f, StringAlignment.Near, StringAlignment.Center);
-            PanelTheme.DrawText(g, "SVG 代码 / 文件", PanelTheme.GetFont(12.5f, FontStyle.Bold), PanelTheme.TextPrimary, 34f, 132f, 180f, 18f, StringAlignment.Near, StringAlignment.Center);
-            PanelTheme.DrawText(g, "目标：" + _sourcePath, PanelTheme.GetFont(11f), PanelTheme.TextSecondary, 150f, 132f, w - 184f, 18f, StringAlignment.Near, StringAlignment.Center, false, true);
+            PanelTheme.DrawText(g, "更改图标", PanelTheme.GetFont(25, FontStyle.Bold), PanelTheme.TextPrimary,
+                32, 22, w - 64, 36, StringAlignment.Near, StringAlignment.Center);
+            PanelTheme.DrawText(g, _sourcePath, PanelTheme.GetFont(13), PanelTheme.TextSecondary,
+                32, 64, w - 64, 24, StringAlignment.Near, StringAlignment.Center, false, true);
+            PanelTheme.DrawText(g, "SVG 代码", PanelTheme.GetFont(14, FontStyle.Bold), PanelTheme.TextPrimary,
+                32, 116, 200, 28, StringAlignment.Near, StringAlignment.Center);
+            PanelTheme.DrawText(g, "图标预览", PanelTheme.GetFont(14, FontStyle.Bold), PanelTheme.TextPrimary,
+                524, 116, 200, 28, StringAlignment.Near, StringAlignment.Center);
 
             RectangleF editor = new RectangleF(32f, 154f, 470f, 352f);
-            PanelTheme.FillRound(g, editor, 16f, PanelTheme.Card);
-            PanelTheme.DrawRound(g, editor, 16f, PanelTheme.Border, 1f);
+            PanelTheme.FillRound(g, editor, 5f, PanelTheme.Card);
+            PanelTheme.DrawRound(g, editor, 5f, PanelTheme.Border, 1f);
+            using (Pen edge = new Pen(_svgBox.Focused ? PanelTheme.Accent : PanelTheme.BorderStrong, _svgBox.Focused ? 2 : 1))
+                g.DrawLine(edge, editor.Left + 3, editor.Bottom, editor.Right - 3, editor.Bottom);
             PanelTheme.DrawText(g, "支持路径、圆形、渐变与常见 SVG 形状；上限约 800 KB。", PanelTheme.GetFont(11f), PanelTheme.TextSecondary, 34f, 516f, w - 70f, 18f, StringAlignment.Near, StringAlignment.Center);
             using (Pen sep = new Pen(PanelTheme.Border, 1f)) g.DrawLine(sep, 32f, 550f, w - 32f, 550f);
         }

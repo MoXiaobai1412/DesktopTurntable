@@ -478,10 +478,7 @@ namespace DesktopTurntable
                 if (_pendingDelete.Contains(fileName.ToLowerInvariant())) continue;
                 try
                 {
-                    // Assembly.Load(byte[]) copies the image into the runtime and keeps no file
-                    // handle open, so update/delete/reinstall work while the app is running.
-                    byte[] raw = File.ReadAllBytes(file);
-                    Assembly asm = Assembly.Load(raw);
+                    Assembly asm = PluginAssemblyCache.Load(file);
                     Type[] types;
                     try { types = asm.GetTypes(); }
                     catch (ReflectionTypeLoadException ex) { types = ex.Types ?? new Type[0]; }

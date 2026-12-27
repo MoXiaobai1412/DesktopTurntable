@@ -14,6 +14,7 @@ namespace DesktopTurntable
         private readonly SettingCard _spaceCard;
         private readonly SettingCard _startupCard;
         private readonly SliderCard _sensitivityCard;
+        private readonly ChoiceCard _appearance;
         private readonly SectionLabel _updateCaption;
         private readonly UpdateHubPage _updates;
 
@@ -31,7 +32,7 @@ namespace DesktopTurntable
                 GlyphKind.Sparkle, Color.FromArgb(124, 58, 237), Color.FromArgb(245, 243, 255));
             _startupCard = new SettingCard("开机自动启动", "登录 Windows 后自动运行桌面转盘，无需手动打开。",
                 GlyphKind.Startup, Color.FromArgb(217, 119, 6), Color.FromArgb(254, 243, 199));
-            _sensitivityCard = new SliderCard("长按响应时间", "按住桌面文件夹、空白处或高级模式双键后，等待多久展开转盘。",
+            _sensitivityCard = new SliderCard("长按响应时间", "设置按住鼠标后展开转盘的等待时间。",
                 GlyphKind.Clock, Color.FromArgb(180, 83, 9), Color.FromArgb(254, 243, 199),
                 AppSettings.MinPressDelayMs, AppSettings.MaxPressDelayMs, 10, AppSettings.GetPressDelayMs(),
                 delegate(int ms)
@@ -39,6 +40,16 @@ namespace DesktopTurntable
                     if (ms >= 1000) return (ms / 1000.0).ToString("0.00") + " 秒";
                     return ms + " 毫秒";
                 });
+            _appearance = new ChoiceCard("控制面板外观", "选择控制面板的背景和侧栏配色。",
+                GlyphKind.Backdrop, PanelTheme.Accent, PanelTheme.AccentSoft,
+                new string[] { "Windows 原生", "经典", "海蓝", "暮紫" }, new int[] { 0, 1, 2, 3 });
+            _appearance.SelectionChanged += delegate
+            {
+                AppSettings.SetPanelAppearance(_appearance.SelectedValue);
+                ControlPanelForm panel = FindForm() as ControlPanelForm;
+                if (panel != null) panel.ApplyAppearance(_appearance.SelectedValue);
+            };
+            Controls.Add(_appearance);
             _updateCaption = new SectionLabel("应用更新", "检查 GitHub 正式发行版 · SHA-256 校验", false);
             _updates = new UpdateHubPage(controller, notify, refreshAll);
             _updates.AutoScroll = false;
@@ -86,6 +97,7 @@ namespace DesktopTurntable
         {
             using (PanelScrollLayout.Begin(this))
             {
+                _appearance.SelectedValue = AppSettings.GetPanelAppearance();
                 _wheelCard.Toggle.Checked = AppSettings.IsEnabled();
                 _spaceCard.Toggle.Checked = AppSettings.IsSpaceEnabled();
                 _startupCard.Toggle.Checked = AppSettings.IsAutoStart();
@@ -117,16 +129,14 @@ namespace DesktopTurntable
             {
                 int x = PanelTheme.P(24);
                 int w = Math.Max(PanelTheme.P(240), ClientSize.Width - PanelTheme.P(48));
-                int top = 0;
-                int gap = PanelTheme.P(14);
-                int cardH = PanelTheme.P(90);
-                int half = (w - gap) / 2;
-                _wheelCard.SetBounds(x, top, half, cardH);
-                _spaceCard.SetBounds(x + half + gap, top, half, cardH);
-                int secondY = top + cardH + PanelTheme.P(10);
-                _startupCard.SetBounds(x, secondY, half, PanelTheme.P(106));
-                _sensitivityCard.SetBounds(x + half + gap, secondY, half, PanelTheme.P(106));
-                int captionY = secondY + PanelTheme.P(106) + PanelTheme.P(10);
+                int cardH = PanelTheme.P(66);
+                int step = cardH + PanelTheme.P(3);
+                _wheelCard.SetBounds(x, 0, w, cardH);
+                _spaceCard.SetBounds(x, step, w, cardH);
+                _startupCard.SetBounds(x, step * 2, w, cardH);
+                _sensitivityCard.SetBounds(x, step * 3, w, w >= PanelTheme.P(640) ? cardH : PanelTheme.P(106));
+                _appearance.SetBounds(x, _sensitivityCard.Bottom + PanelTheme.P(3), w, PanelTheme.P(78));
+                int captionY = _appearance.Bottom + PanelTheme.P(18);
                 _updateCaption.SetBounds(x, captionY, w, PanelTheme.P(20));
                 int updTop = captionY + PanelTheme.P(20) + PanelTheme.P(6);
                 // UpdateHubPage paints its own 24px inner gutter; give it the full page width so its

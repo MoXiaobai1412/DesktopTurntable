@@ -133,7 +133,7 @@ $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 2. 在控制面板的 **转盘空间 → 插件拓展** 页点 **重新加载**。气泡会显示“已重新加载转盘拓展：共 N 个（其中插件 M 个）”；同一个页面按插件文件（DLL）分组列出当前已识别的转盘拓展，并标出「已启用 / 已停用」。灰幕特效则在「外观与灰幕 → 灰幕背景」页的「灰幕背景特效」卡片网格中显示，下载/自制的非预装特效卡片右上角、选中圆点左侧带删除按钮，不再有启用/停用开关。
 3. 新加入的 DLL 会在**下一次进入转盘空间**时生效（窗口的拓展匹配在进入转盘空间时计算）。
 4. **随时启用 / 停用（转盘拓展）**：每张转盘拓展卡片右侧有开关。一个 DLL 里包含多个拓展时，开关会一起启用/停用该 DLL 的全部条目；停用结果写在插件目录的 `.disabled` 文件里，重启后仍保留。停用不会卸载已经载入内存的程序集，但相关条目会立即从匹配中排除；再次打开开关即可恢复，无需重启程序。灰幕特效不再提供启用/停用开关：所有已安装的灰幕特效都会在灰幕背景页显示并可用，旧 `.disabled` 中的停用状态不再生效。
-5. **删除插件文件**：点卡片上的「删除」并确认。插件条目会立刻从当前会话移除；由于 DLL 加载后文件会被进程占用（`Assembly.LoadFrom`），如果系统暂时不允许删除，程序会把文件名记入插件目录的 `.uninstall` 文件，并在**下次启动桌面转盘时自动删除**该 DLL（之后不再加载）。面板会提示是已立即删除还是已安排下次启动删除。
+5. **删除插件文件**：点卡片上的「删除」并确认。插件条目会立刻从当前会话移除；如果 DLL 文件被其他程序占用，暂时无法删除，程序会把文件名记入插件目录的 `.uninstall` 文件，并在**下次启动桌面转盘时自动删除**该 DLL（之后不再加载）。面板会提示是已立即删除还是已安排下次启动删除。
 6. 反例排查：控制面板的插件列表里没有出现你的拓展 → 看日志（见第 7 节）；被同名 Id 顶掉、缺无参构造函数、类不是 `public`、不是 `WheelExpansion` 子类、DLL 是 x86/AnyCPU 不兼容等等都会在日志里留下原因或被静默跳过。
 
 > 更新同名插件代码前请先退出托盘程序，再替换 DLL；也可以在「转盘空间 → 插件拓展」页删除旧插件后重启，让延后删除生效后再放入新版。
@@ -308,12 +308,12 @@ public static bool SetValue(string pluginId, string key, string value); // 写�
 程序首次需要拓展列表时（打开控制面板的插件列表、或进入转盘空间解析窗口）会扫描 `WheelExpansionRegistry.ExpansionsDirectory`：
 
 1. 目录不存在 → 没有任何拓展（不报错）；
-2. `Directory.GetFiles(dir, "*.dll")`，按文件名**不区分大小写排序**，依次 `Assembly.LoadFrom`；
+2. 按文件修改时间从新到旧扫描 DLL。同一进程内，内容相同的 DLL 复用已加载的程序集，文件读取后立即关闭。
 3. 对每个程序集取 `GetTypes()`（`ReflectionTypeLoadException` 时用其已加载的部分类型），挑出：
    - 非抽象、非接口、非泛型定义，且 `typeof(WheelExpansion).IsAssignableFrom(type)`；
    - 有公开无参构造函数（`GetConstructor(Type.EmptyTypes) != null`）；
    - `Activator.CreateInstance` 实例化成功后加入插件列表（异常写日志并跳过该类）。
-4. `Reload()`（控制面板「转盘空间 → 插件拓展」页的「重新加载」）会把已注册的条目重建、并扫描之前**没见过的文件**；已经加载过的 DLL 不会再次读取（同名 DLL 换了内容也要重启程序才生效）；已加载的插件实例会被保留。
+4. 重新加载会再次扫描文件并创建新的插件实例。内容变化的 DLL 会加载新版本，内容未变化的 DLL 会保留静态状态。
 5. 同一个 Id（不区分大小写）只保留先出现的那一个：同一文件里先声明的类优先；文件名排前的 DLL 优先。
 6. 任何一步失败（坏 DLL、无清单、缺依赖、构造抛异常…）都只写日志并继续处理剩下的文件和类型——一个坏插件不会影响其它插件或宿主功能。
 
@@ -424,7 +424,7 @@ $wpf = @(
 )
 
 # 注册表 / 插件 DLL 加载测试（35 条断言：无内置项、坏 DLL、优先级、重名 Id、Expand/Activate、Expandable/IconPng/ExpandItem…）
-& $csc /nologo /target:exe /optimize+ /debug- /out:tests\bin\ExpansionTests.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Xml.dll @wpf src\Native.cs src\AppLog.cs src\WheelLayout.cs src\FolderLoader.cs src\BrowserTabs.cs src\WheelSpace.cs src\WheelExpansions.cs src\ShortcutResolver.cs src\CustomIcons.cs src\SvgRenderer.cs tests\ExpansionTests.cs
+& $csc /nologo /target:exe /optimize+ /debug- /out:tests\bin\ExpansionTests.exe /reference:System.dll /reference:System.Core.dll /reference:System.Drawing.dll /reference:System.Xml.dll @wpf src\Native.cs src\AppLog.cs src\PluginAssemblyCache.cs src\WheelLayout.cs src\FolderLoader.cs src\BrowserTabs.cs src\WheelSpace.cs src\WheelExpansions.cs src\ShortcutResolver.cs src\CustomIcons.cs src\SvgRenderer.cs tests\ExpansionTests.cs
 .\tests\bin\ExpansionTests.exe
 
 # SpaceTests（TESTHOOKS）里的 Scenario_WindowExpansion：注册 TestWheelExpansion → 打开空间 → 悬停窗口 0.5s → 第二层 → 悬停/松开 → Activate 收到 Data；关闭按钮/标签页场景用 TestWheelExpansion.TabMode（Expand 调 BrowserTabs.GetTabs、Activate 调 BrowserTabs.SelectTab）；完整编译命令见 README「测试」一节。

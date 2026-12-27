@@ -108,6 +108,15 @@ namespace DesktopTurntable
         private int _lastEffectTick;
         private int _lastEffectInvalidate;
         private int _lastTopMostTick;
+        private const int TopMostRefreshMs = 30;
+        private const int TopMostEventDedupMs = 12;
+        private IntPtr _topMostReorderHook;
+        private IntPtr _topMostForegroundHook;
+        private Native.WinEventDelegate _topMostWinEventProc;
+        private bool _topMostGuardRunning;
+        private bool _raisingTopMost;
+        private int _lastTopMostEventTick;
+        private int _topMostWakePending;
         private int _spacePageIndex;
 
         // Wheel space (desktop blank long-press).
@@ -139,6 +148,8 @@ namespace DesktopTurntable
         {
             if (disposing)
             {
+                StopTopMostGuard();
+                _topMostWinEventProc = null;
                 if (_labelFont != null)
                 {
                     _labelFont.Dispose();
@@ -163,6 +174,25 @@ namespace DesktopTurntable
                 cp.ExStyle |= WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_TRANSPARENT;
                 return cp;
             }
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if ((uint)m.Msg == Native.WM_APP_TOPMOST_GUARD)
+            {
+                System.Threading.Interlocked.Exchange(ref _topMostWakePending, 0);
+                if (_topMostGuardRunning && Visible && !IsDisposed && IsHandleCreated)
+                {
+                    int nowTick = Environment.TickCount;
+                    if (unchecked(nowTick - _lastTopMostEventTick) >= TopMostEventDedupMs)
+                    {
+                        _lastTopMostEventTick = nowTick;
+                        RaiseTopMost(nowTick);
+                    }
+                }
+                return;
+            }
+            base.WndProc(ref m);
         }
 
         /// <summary>Forces handle creation at idle time so first activation has no handle-creation delay.</summary>
@@ -491,6 +521,67 @@ namespace DesktopTurntable
             if (!Visible) Show();
             Native.SetWindowPos(Handle, Native.HWND_TOPMOST, monitorBounds.Left, monitorBounds.Top, monitorBounds.Width, monitorBounds.Height, Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
             _lastTopMostTick = Environment.TickCount;
+            StartTopMostGuard();
+        }
+
+        /// <summary>
+        /// The wheel is a non-activating layered window. Some always-on-top applications re-assert
+        /// their z-order more often than our regular refresh, so also listen for desktop z-order
+        /// changes while the wheel is visible and immediately restore our topmost position.
+        /// </summary>
+        private void StartTopMostGuard()
+        {
+            if (_topMostGuardRunning || SuppressWindow) return;
+            _topMostGuardRunning = true;
+            if (_topMostWinEventProc == null)
+                _topMostWinEventProc = new Native.WinEventDelegate(OnTopMostWindowChanged);
+            const uint flags = Native.WINEVENT_OUTOFCONTEXT | Native.WINEVENT_SKIPOWNPROCESS;
+            _topMostForegroundHook = Native.SetWinEventHook(Native.EVENT_SYSTEM_FOREGROUND, Native.EVENT_SYSTEM_FOREGROUND,
+                IntPtr.Zero, _topMostWinEventProc, 0, 0, flags);
+            _topMostReorderHook = Native.SetWinEventHook(Native.EVENT_OBJECT_REORDER, Native.EVENT_OBJECT_REORDER,
+                IntPtr.Zero, _topMostWinEventProc, 0, 0, flags);
+        }
+
+        private void StopTopMostGuard()
+        {
+            _topMostGuardRunning = false;
+            if (_topMostForegroundHook != IntPtr.Zero)
+            {
+                try { Native.UnhookWinEvent(_topMostForegroundHook); } catch { }
+                _topMostForegroundHook = IntPtr.Zero;
+            }
+            if (_topMostReorderHook != IntPtr.Zero)
+            {
+                try { Native.UnhookWinEvent(_topMostReorderHook); } catch { }
+                _topMostReorderHook = IntPtr.Zero;
+            }
+        }
+
+        private void OnTopMostWindowChanged(IntPtr hook, uint eventType, IntPtr hwnd, int idObject, int idChild, uint thread, uint eventTime)
+        {
+            // WinEvent hooks are delivered on the thread that registered them (the wheel UI thread).
+            // Do not call SetWindowPos from inside the native WinEvent callback: queue a private
+            // window message instead so the raise runs from our normal message dispatch.
+            if (!_topMostGuardRunning || _raisingTopMost || IsDisposed || !IsHandleCreated || !Visible) return;
+            if (System.Threading.Interlocked.Exchange(ref _topMostWakePending, 1) == 0)
+            {
+                try { Native.PostMessage(Handle, Native.WM_APP_TOPMOST_GUARD, IntPtr.Zero, IntPtr.Zero); }
+                catch { System.Threading.Interlocked.Exchange(ref _topMostWakePending, 0); }
+            }
+        }
+
+        private void RaiseTopMost(int nowTick)
+        {
+            if (!Visible || IsDisposed || !IsHandleCreated || _raisingTopMost) return;
+            _raisingTopMost = true;
+            try
+            {
+                Native.SetWindowPos(Handle, Native.HWND_TOPMOST, 0, 0, 0, 0,
+                    Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE | Native.SWP_NOOWNERZORDER);
+                _lastTopMostTick = nowTick;
+            }
+            catch { }
+            finally { _raisingTopMost = false; }
         }
 
         public void HideOverlay()
@@ -511,6 +602,7 @@ namespace DesktopTurntable
 
         private void HideOverlayNow()
         {
+            StopTopMostGuard();
             _fadeOut = false;
             _fadeOutFrom = 0f;
             _fadeOutStartTick = 0;
@@ -667,6 +759,8 @@ namespace DesktopTurntable
         /// </summary>
         public void AdvanceAnimation(int nowTick)
         {
+            if (Visible && unchecked(nowTick - _lastTopMostTick) >= TopMostRefreshMs)
+                RaiseTopMost(nowTick);
             if (_fadeOut)
             {
                 float ft = (float)unchecked(nowTick - _fadeOutStartTick) / Math.Max(1, _veilFadeOutMs);
@@ -756,15 +850,6 @@ namespace DesktopTurntable
                 }
             }
             if (hoverAnimating) RequestRender();
-            if (Visible && unchecked(nowTick - _lastTopMostTick) >= 400)
-            {
-                _lastTopMostTick = nowTick;
-                try
-                {
-                    Native.SetWindowPos(Handle, Native.HWND_TOPMOST, 0, 0, 0, 0, Native.SWP_NOMOVE | Native.SWP_NOSIZE | Native.SWP_NOACTIVATE | Native.SWP_SHOWWINDOW);
-                }
-                catch { }
-            }
         }
 
         private float RingProgress(int ring, float t)
@@ -1301,6 +1386,8 @@ namespace DesktopTurntable
                                 }
                             }
                         }
+                        if (item != null && item.SpaceKind == WheelItem.KindSpaceComm)
+                            DrawCommBadge(g, x, y, L, item, tileR, Math.Min(1f, hp * 1.25f));
                         Color lc = Color.FromArgb(
                             (int)Math.Round(238 + (255 - 238) * hp),
                             (int)Math.Round(246 + (255 - 246) * hp),
@@ -1326,6 +1413,7 @@ namespace DesktopTurntable
                             int sx = (int)Math.Round(x - sprite.Width * 0.5f);
                             int sy = (int)Math.Round(y - WheelLayout.SpriteTileOffsetY(L.IconPx, dpi));
                             g.DrawImage(sprite, new Rectangle(sx, sy, sprite.Width, sprite.Height), 0, 0, sprite.Width, sprite.Height, GraphicsUnit.Pixel);
+                            DrawCommBadge(g, x, y, L, item, WheelLayout.TileRadius(L.IconPx), 1f);
                         }
                         else
                         {
@@ -1364,6 +1452,7 @@ namespace DesktopTurntable
                         float iconSize = L.IconPx * WheelLayout.IconTileScale * shrink;
                         DrawFallbackGlyph(g, item == null ? "?" : item.Name, new RectangleF(x - iconSize * 0.5f, y - iconSize * 0.5f, iconSize, iconSize));
                     }
+                    if (!animating) DrawCommBadge(g, x, y, L, item, WheelLayout.TileRadius(L.IconPx), 1f);
                     if (!animating) DrawItemLabel(g, item == null ? "" : item.Name, x, y, L.IconPx, false);
                 }
             }
@@ -1586,6 +1675,47 @@ namespace DesktopTurntable
                 float d = r * 0.42f;
                 g.DrawLine(xp, cx - d, cy - d, cx + d, cy + d);
                 g.DrawLine(xp, cx + d, cy - d, cx - d, cy + d);
+            }
+        }
+
+        /// <summary>Unread pill at the tile's top-right. Only an explicitly exposed count is shown;
+        /// "?" means the app does not expose its unread count to the wheel.</summary>
+        private void DrawCommBadge(Graphics g, float itemX, float itemY, WheelLayout L, WheelItem item, float tileRadius, float alpha)
+        {
+            if (item == null || item.SpaceKind != WheelItem.KindSpaceComm || alpha <= 0.001f) return;
+            int count = item.CommUnreadCount;
+            // Some clients (notably WeChat 4.x) don't publish an unread count at all.
+            // Don't invent a grey "?" badge for them; only a verified count gets a badge.
+            if (!item.CommUnreadKnown || count <= 0) return;
+            string text = count > 99 ? "99+" : count.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            float dpi = L.DpiScale;
+            float h = Math.Max(17f * dpi, L.IconPx * 0.27f);
+            float fontPx = Math.Max(10f * dpi, h * 0.60f);
+            int a = (int)Math.Round(255 * alpha);
+            if (a < 8) return;
+            using (Font font = new Font(_fontName, fontPx, FontStyle.Bold, GraphicsUnit.Pixel))
+            using (StringFormat sf = new StringFormat(StringFormat.GenericTypographic))
+            {
+                sf.Alignment = StringAlignment.Center;
+                sf.LineAlignment = StringAlignment.Center;
+                sf.FormatFlags |= StringFormatFlags.NoWrap;
+                SizeF ts = g.MeasureString(text, font, 1000, sf);
+                float padX = h * 0.30f;
+                float w = Math.Max(h, ts.Width + padX * 2f);
+                float cx = itemX + tileRadius * 0.78f;
+                float cy = itemY - tileRadius * 0.78f;
+                RectangleF br = new RectangleF(cx - w * 0.5f, cy - h * 0.5f, w, h);
+                using (GraphicsPath path = RoundRect(br, h * 0.5f))
+                using (SolidBrush fill = new SolidBrush(Color.FromArgb(a, 241, 72, 82)))
+                using (Pen outline = new Pen(Color.FromArgb((int)(a * 0.88f), 255, 255, 255), Math.Max(1f, 1.15f * dpi)))
+                {
+                    g.FillPath(fill, path);
+                    g.DrawPath(outline, path);
+                }
+                using (SolidBrush tb = new SolidBrush(Color.FromArgb(a, 255, 255, 255)))
+                {
+                    g.DrawString(text, font, tb, br, sf);
+                }
             }
         }
 
@@ -1895,6 +2025,15 @@ namespace DesktopTurntable
                 }
                 else if (hovered.SpaceKind == WheelItem.KindSpaceResident)
                     line2 = "停留 0.5 秒展开快速设置  ·  拖到其他位置取消";
+                else if (hovered.SpaceKind == WheelItem.KindSpaceComm)
+                {
+                    string unread;
+                    if (!hovered.CommUnreadKnown) unread = "未读：该应用未公开数量";
+                    else if (hovered.CommUnreadCount > 0) unread = "未读 " + hovered.CommUnreadCount + " 条";
+                    else unread = "暂无未读";
+                    string action = hovered.WindowHandle == IntPtr.Zero ? "松开启动" : "松开切换到该应用";
+                    line2 = unread + "  ·  " + action + "  ·  拖到其他位置取消";
+                }
                 else
                     line2 = (_catalog != null && _catalog.PageCount > 1)
                         ? "松开启动  ·  拖到其他位置取消  ·  滚轮翻页"

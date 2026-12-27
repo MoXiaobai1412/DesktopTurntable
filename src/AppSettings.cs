@@ -65,6 +65,17 @@ namespace DesktopTurntable
             catch (Exception ex) { AppLog.Error("Save enabled setting failed", ex); }
         }
 
+        public static int GetPanelAppearance()
+        {
+            int value = ReadInt("PanelAppearance", 0);
+            return value >= 0 && value <= 3 ? value : 0;
+        }
+
+        public static void SetPanelAppearance(int value)
+        {
+            if (value >= 0 && value <= 3) WriteValue("PanelAppearance", value, RegistryValueKind.DWord);
+        }
+
         public static string GetBackdropEffect()
         {
             try

@@ -94,11 +94,16 @@ namespace DesktopTurntable
         public const int KindSpaceUrl = 4;
         /// <summary>Always-present wheel-space plugin (not a pinned item, not a window).</summary>
         public const int KindSpaceResident = 5;
+        /// <summary>Running communication app, including one whose main window is hidden in the tray.</summary>
+        public const int KindSpaceComm = 6;
 
         public FolderEntry Entry;
         public Bitmap Icon;
         public int SpaceKind;
         public IntPtr WindowHandle;
+        public string CommAppId;
+        public bool CommUnreadKnown;
+        public int CommUnreadCount;
         // Set when hovering this window opens a second-layer expansion (built-in browser
         // tabs or a plugin-provided WheelExpansion); null when the window has no expansion.
         public WheelExpansionTarget Expansion;

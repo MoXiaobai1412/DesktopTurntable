@@ -1854,6 +1854,13 @@ namespace DesktopTurntable
                         else
                             switchHwnd = item.WindowHandle;
                     }
+                    else if (item.SpaceKind == WheelItem.KindSpaceComm)
+                    {
+                        // Switch to the app's real main window (it may be hidden in the tray), or
+                        // launch it again when the window disappeared after the wheel was built.
+                        if (item.WindowHandle != IntPtr.Zero) switchHwnd = item.WindowHandle;
+                        else launchPath = item.FullPath;
+                    }
                     else launchPath = item.FullPath;
                 }
             }

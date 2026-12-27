@@ -15,25 +15,52 @@ namespace DesktopTurntable
     {
         public static float UiScale = 1f;
 
-        public static readonly Color PageBg = Color.FromArgb(244, 246, 251);
+        public static Color PageBg { get; private set; }
+        public static Color SidebarBackground { get; private set; }
+        public static bool Classic { get; private set; }
+
+        static PanelTheme() { SetAppearance(0); }
+
+        public static void SetAppearance(int style)
+        {
+            Classic = style == 1;
+            switch (style)
+            {
+                case 1:
+                    PageBg = Color.FromArgb(244, 246, 251);
+                    SidebarBackground = Color.FromArgb(15, 23, 42);
+                    break;
+                case 2:
+                    PageBg = Color.FromArgb(234, 245, 253);
+                    SidebarBackground = Color.FromArgb(209, 232, 250);
+                    break;
+                case 3:
+                    PageBg = Color.FromArgb(245, 240, 252);
+                    SidebarBackground = Color.FromArgb(231, 221, 249);
+                    break;
+                default:
+                    PageBg = SidebarBackground = Color.FromArgb(243, 244, 246);
+                    break;
+            }
+        }
         public static readonly Color Card = Color.White;
-        public static readonly Color CardSoft = Color.FromArgb(248, 250, 252);
-        public static readonly Color Border = Color.FromArgb(226, 232, 240);
-        public static readonly Color BorderStrong = Color.FromArgb(203, 213, 225);
-        public static readonly Color TextPrimary = Color.FromArgb(15, 23, 42);
-        public static readonly Color TextSecondary = Color.FromArgb(100, 116, 139);
-        public static readonly Color TextMuted = Color.FromArgb(148, 163, 184);
-        public static readonly Color Accent = Color.FromArgb(37, 99, 235);
-        public static readonly Color AccentBright = Color.FromArgb(59, 130, 246);
-        public static readonly Color AccentDark = Color.FromArgb(29, 78, 216);
-        public static readonly Color AccentSoft = Color.FromArgb(239, 246, 255);
+        public static readonly Color CardSoft = Color.FromArgb(248, 248, 248);
+        public static readonly Color Border = Color.FromArgb(226, 226, 226);
+        public static readonly Color BorderStrong = Color.FromArgb(198, 198, 198);
+        public static readonly Color TextPrimary = Color.FromArgb(26, 26, 26);
+        public static readonly Color TextSecondary = Color.FromArgb(89, 89, 89);
+        public static readonly Color TextMuted = Color.FromArgb(100, 100, 100);
+        public static readonly Color Accent = Color.FromArgb(0, 103, 192);
+        public static readonly Color AccentBright = Color.FromArgb(25, 117, 197);
+        public static readonly Color AccentDark = Color.FromArgb(0, 90, 166);
+        public static readonly Color AccentSoft = Color.FromArgb(229, 241, 252);
         public static readonly Color Success = Color.FromArgb(16, 185, 129);
         public static readonly Color Danger = Color.FromArgb(220, 38, 38);
         public static readonly Color DangerSoft = Color.FromArgb(254, 242, 242);
-        public static readonly Color SidebarTop = Color.FromArgb(15, 23, 42);
-        public static readonly Color SidebarBottom = Color.FromArgb(17, 31, 64);
-        public static readonly Color SidebarText = Color.FromArgb(203, 213, 225);
-        public static readonly Color SidebarMuted = Color.FromArgb(125, 143, 175);
+        public static readonly Color SidebarTop = Color.FromArgb(243, 244, 246);
+        public static readonly Color SidebarBottom = Color.FromArgb(243, 244, 246);
+        public static readonly Color SidebarText = Color.FromArgb(26, 26, 26);
+        public static readonly Color SidebarMuted = Color.FromArgb(89, 89, 89);
 
         private static readonly Dictionary<string, Font> FontCache = new Dictionary<string, Font>();
 
@@ -166,17 +193,12 @@ namespace DesktopTurntable
         {
             if (amount <= 0.005f) return;
             float a = Math.Max(0f, Math.Min(1f, amount));
-            Color bright = Color.FromArgb(96, 165, 250);
-            // Wide translucent halo just inside the element, then a crisp bright rim.
-            PanelTheme.DrawRound(g, new RectangleF(rect.X + 2.2f, rect.Y + 2.2f, rect.Width - 4.4f, rect.Height - 4.4f),
-                Math.Max(1f, radius - 2.2f), Color.FromArgb((int)(54f * a), bright), 3.4f);
-            PanelTheme.DrawRound(g, new RectangleF(rect.X + 1.25f, rect.Y + 1.25f, rect.Width - 2.5f, rect.Height - 2.5f),
-                Math.Max(1f, radius - 1.25f), Color.FromArgb((int)(230f * a), 37, 130, 246), 1.25f);
+            PanelTheme.DrawRound(g, rect, radius, Color.FromArgb((int)(38 * a), 0, 0, 0), 1f);
         }
     }
 
     /// <summary>
-    /// 60fps hover highlight driver. It polls whether the pointer is still inside the owner, so a card
+    /// Hover transition driver. It checks whether the pointer is inside the owner, so a card
     /// stays lit while the pointer moves onto one of its child controls (for example its toggle).
     /// </summary>
     internal sealed class HoverAnimator : IDisposable
@@ -195,6 +217,8 @@ namespace DesktopTurntable
             _timer.Interval = 15;
             _timer.Tick += delegate { Step(); };
             _owner.MouseEnter += delegate { Start(); };
+            _owner.MouseLeave += delegate { Start(); };
+            _owner.VisibleChanged += delegate { if (!_disposed && !_owner.Visible) { _timer.Stop(); _amount = 0f; } };
             _owner.Disposed += delegate { Dispose(); };
         }
 
@@ -211,6 +235,7 @@ namespace DesktopTurntable
         private void Start()
         {
             if (_disposed) return;
+            _timer.Interval = 15;
             if (!_timer.Enabled) _timer.Start();
             _owner.Invalidate();
         }
@@ -226,7 +251,10 @@ namespace DesktopTurntable
                 if (Math.Abs(_amount - target) < 0.01f) _amount = target;
                 _owner.Invalidate();
             }
-            if (_amount == 0f && !inside) _timer.Stop();
+            // Parent controls do not receive MouseLeave when exiting via a child.
+            if (_amount == target && inside && _owner.HasChildren) _timer.Interval = 120;
+            else if (_amount == target) _timer.Stop();
+            else _timer.Interval = 15;
         }
 
         public void Dispose()
@@ -426,7 +454,7 @@ namespace DesktopTurntable
                      ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
             _style = style;
             Text = text;
-            Font = PanelTheme.GetFont(14f, FontStyle.Bold);
+            Font = PanelTheme.GetFont(13.5f);
             Cursor = Cursors.Hand;
             TabStop = true;
             Height = PanelTheme.P(34);
@@ -453,7 +481,7 @@ namespace DesktopTurntable
             float s = PanelTheme.UiScale;
             float w = Width / s, h = Height / s;
             RectangleF r = new RectangleF(0.5f, 0.5f, w - 1f, h - 1f);
-            float radius = Math.Min(h / 2f, 12f);
+            float radius = Math.Min(h / 2f, 4f);
             Color fill, border, text;
             switch (_style)
             {
@@ -468,7 +496,7 @@ namespace DesktopTurntable
                     text = PanelTheme.Danger;
                     break;
                 case PillButtonStyle.Ghost:
-                    fill = _pressed ? Color.FromArgb(226, 232, 240) : (_hover ? Color.FromArgb(241, 245, 249) : Color.FromArgb(255, 255, 255, 0));
+                    fill = _pressed ? Color.FromArgb(226, 232, 240) : (_hover ? Color.FromArgb(241, 245, 249) : BackColor);
                     border = Color.FromArgb(0, 0, 0, 0);
                     text = PanelTheme.Accent;
                     break;
@@ -538,7 +566,7 @@ namespace DesktopTurntable
         public bool Checked
         {
             get { return _checked; }
-            set { if (_checked != value) { _checked = value; Invalidate(); } }
+            set { if (_checked != value) { _checked = value; Invalidate(); if (Parent != null) Parent.Invalidate(); } }
         }
 
         public Color AccentColor
@@ -559,19 +587,16 @@ namespace DesktopTurntable
             float s = PanelTheme.UiScale;
             float w = Width / s, h = Height / s;
             float r = h / 2f;
-            Color track = _checked ? (_hover ? PanelTheme.AccentDark : _accent) : (_hover ? Color.FromArgb(148, 163, 184) : Color.FromArgb(203, 213, 225));
-            if (!Enabled) track = Color.FromArgb(226, 232, 240);
-            PanelTheme.FillRound(g, new RectangleF(0, 0, w, h), r, track);
-            float d = h - 6f;
-            float x = _checked ? w - d - 3f : 3f;
-            using (SolidBrush shadow = new SolidBrush(Color.FromArgb(30, 15, 23, 42)))
-                g.FillEllipse(shadow, x, 4f, d, d);
-            using (SolidBrush thumb = new SolidBrush(Color.White))
-                g.FillEllipse(thumb, x, 3f, d, d);
-            if (!_checked && !_hover)
-                using (Pen edge = new Pen(Color.FromArgb(203, 213, 225), 1f))
-                    g.DrawEllipse(edge, x, 3f, d, d);
-            PanelTheme.DrawHoverGlow(g, new RectangleF(0.5f, 0.5f, w - 1f, h - 1f), h / 2f, _glow.Amount);
+            RectangleF bounds = new RectangleF(0.6f, 0.6f, w - 1.2f, h - 1.2f);
+            Color ink = Enabled ? PanelTheme.TextSecondary : PanelTheme.BorderStrong;
+            Color track = Enabled ? (_hover ? PanelTheme.AccentDark : _accent) : PanelTheme.BorderStrong;
+            if (_checked) PanelTheme.FillRound(g, bounds, r, track);
+            else PanelTheme.DrawRound(g, bounds, r, ink, 1.2f);
+            float d = h * (0.58f + _glow.Amount * 0.09f);
+            float x = _checked ? w - r : r;
+            using (SolidBrush thumb = new SolidBrush(_checked ? Color.White : ink))
+                g.FillEllipse(thumb, x - d / 2, r - d / 2, d, d);
+            if (Focused && ShowFocusCues) PanelTheme.DrawRound(g, bounds, r, PanelTheme.TextPrimary, 2);
         }
 
         protected override void OnClick(EventArgs e)
@@ -600,7 +625,7 @@ namespace DesktopTurntable
         protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
     }
 
-    /// <summary>White rounded card with a soft colored icon tile, title, wrapping subtitle and a toggle.</summary>
+    /// <summary>Settings row with a leading glyph, wrapping subtitle and a trailing toggle.</summary>
     internal sealed class SettingCard : Control
     {
         public readonly ToggleSwitch Toggle;
@@ -623,6 +648,8 @@ namespace DesktopTurntable
             IconBackground = background;
             Toggle = new ToggleSwitch();
             Toggle.AccentColor = PanelTheme.Accent;
+            Toggle.AccessibleName = title;
+            Toggle.CheckedChanged += delegate { Invalidate(); };
             Controls.Add(Toggle);
             _glow = new HoverAnimator(this);
         }
@@ -635,8 +662,8 @@ namespace DesktopTurntable
 
         private void PositionToggle()
         {
-            int tw = PanelTheme.P(46);
-            int th = PanelTheme.P(26);
+            int tw = PanelTheme.P(40);
+            int th = PanelTheme.P(20);
             Toggle.SetBounds(Width - PanelTheme.P(20) - tw, (Height - th) / 2, tw, th);
         }
 
@@ -652,20 +679,19 @@ namespace DesktopTurntable
             float s = PanelTheme.UiScale;
             float w = Width / s, h = Height / s;
             RectangleF card = new RectangleF(1f, 1f, w - 2f, h - 2f);
-            PanelTheme.FillRound(g, card, 16f, PanelTheme.Card);
-            PanelTheme.DrawRound(g, card, 16f, _hover ? Color.FromArgb(203, 213, 225) : PanelTheme.Border, 1f);
-            RectangleF tile = new RectangleF(18f, (h - 44f) / 2f, 44f, 44f);
-            PanelTheme.FillRound(g, tile, 12f, IconBackground);
-            UiGlyphs.Draw(g, Glyph, new RectangleF(tile.X + 11f, tile.Y + 11f, 22f, 22f), IconForeground);
-
-            float textX = 76f;
-            float textW = w - textX - 66f - 16f;
-            float titleY = h / 2f - 25f;
-            PanelTheme.DrawText(g, Title, PanelTheme.GetFont(15.5f, FontStyle.Bold), PanelTheme.TextPrimary,
-                textX, titleY, textW, 24f, StringAlignment.Near, StringAlignment.Center);
+            PanelTheme.FillRound(g, card, 6f, PanelTheme.Card);
+            PanelTheme.DrawRound(g, card, 6f, _hover ? Color.FromArgb(203, 213, 225) : PanelTheme.Border, 1f);
+            UiGlyphs.Draw(g, Glyph, new RectangleF(18f, h / 2f - 10f, 20f, 20f), PanelTheme.TextPrimary);
+            bool wide = w >= 540;
+            float textW = w - (wide ? 180 : 130);
+            float titleY = h / 2f - (wide ? 21 : 28);
+            PanelTheme.DrawText(g, Title, PanelTheme.GetFont(14.5f), PanelTheme.TextPrimary,
+                54, titleY, textW, 22, StringAlignment.Near, StringAlignment.Center);
             PanelTheme.DrawText(g, Subtitle, PanelTheme.GetFont(12.5f), PanelTheme.TextSecondary,
-                textX, titleY + 23f, textW, 39f, StringAlignment.Near, StringAlignment.Near, true);
-            PanelTheme.DrawHoverGlow(g, card, 16f, _glow.Amount);
+                54, titleY + 23, textW, h - titleY - 26, StringAlignment.Near, StringAlignment.Near, true, true);
+            if (wide) PanelTheme.DrawText(g, Toggle.Checked ? "开" : "关", PanelTheme.GetFont(13),
+                PanelTheme.TextSecondary, w - 110, 0, 36, h, StringAlignment.Far, StringAlignment.Center);
+            PanelTheme.DrawHoverGlow(g, card, 6f, _glow.Amount);
         }
 
         protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
@@ -743,9 +769,10 @@ namespace DesktopTurntable
             if (raise && ValueChanged != null) ValueChanged(this, EventArgs.Empty);
         }
 
-        private float TrackLeft { get { return 76f; } }
+        private bool Inline { get { return Width >= PanelTheme.P(640) && Height <= PanelTheme.P(80); } }
+        private float TrackLeft { get { return Inline ? Width / PanelTheme.UiScale - 213f : 54f; } }
         private float TrackRight(float logicalWidth) { return Math.Max(100f, logicalWidth - 26f); }
-        private float TrackY(float logicalHeight) { return logicalHeight - 25f; }
+        private float TrackY(float logicalHeight) { return Inline ? logicalHeight / 2 : logicalHeight - 25f; }
 
         private void SetFromMouse(int px)
         {
@@ -771,43 +798,40 @@ namespace DesktopTurntable
             float s = PanelTheme.UiScale;
             float w = Width / s, h = Height / s;
             RectangleF card = new RectangleF(1f, 1f, w - 2f, h - 2f);
-            PanelTheme.FillRound(g, card, 16f, PanelTheme.Card);
-            PanelTheme.DrawRound(g, card, 16f, (_hover || Focused) ? Color.FromArgb(191, 219, 254) : PanelTheme.Border, 1f);
-            RectangleF tile = new RectangleF(18f, 16f, 44f, 44f);
-            PanelTheme.FillRound(g, tile, 12f, IconBackground);
-            UiGlyphs.Draw(g, Glyph, new RectangleF(tile.X + 11f, tile.Y + 11f, 22f, 22f), IconForeground);
-
-            float titleY = 15f;
-            float valueX = w - 154f;
-            PanelTheme.DrawText(g, Title, PanelTheme.GetFont(15.5f, FontStyle.Bold), PanelTheme.TextPrimary,
-                76f, titleY, Math.Max(80f, valueX - 84f), 24f, StringAlignment.Near, StringAlignment.Center, false, true);
+            PanelTheme.FillRound(g, card, 6f, PanelTheme.Card);
+            PanelTheme.DrawRound(g, card, 6f, (_hover || Focused) ? Color.FromArgb(191, 219, 254) : PanelTheme.Border, 1f);
+            float titleY = Inline ? h / 2 - 21 : 11;
+            float valueX = Inline ? TrackLeft - 116 : w - 154;
+            UiGlyphs.Draw(g, Glyph, new RectangleF(18, Inline ? h / 2 - 10 : 20, 20, 20), PanelTheme.TextPrimary);
+            PanelTheme.DrawText(g, Title, PanelTheme.GetFont(14.5f), PanelTheme.TextPrimary,
+                54, titleY, valueX - 54, 22, StringAlignment.Near, StringAlignment.Center, false, true);
             string display = Formatter != null ? Formatter(_value) : _value.ToString();
-            PanelTheme.DrawText(g, display, PanelTheme.GetFont(16f, FontStyle.Bold), PanelTheme.Accent,
-                valueX, titleY - 1f, 132f, 26f, StringAlignment.Far, StringAlignment.Center);
+            PanelTheme.DrawText(g, display, PanelTheme.GetFont(13.5f), PanelTheme.TextSecondary,
+                valueX, Inline ? 0 : titleY, Inline ? 92 : 132, Inline ? h : 22, StringAlignment.Far, StringAlignment.Center);
             PanelTheme.DrawText(g, Subtitle, PanelTheme.GetFont(12.5f), PanelTheme.TextSecondary,
-                76f, titleY + 24f, Math.Max(120f, w - 100f), 34f, StringAlignment.Near, StringAlignment.Near, true, true);
+                54, titleY + 23, Inline ? valueX - 44 : w - 80, 34, StringAlignment.Near, StringAlignment.Near, true, true);
 
             float ty = TrackY(h);
             float left = TrackLeft, right = TrackRight(w);
-            PanelTheme.FillRound(g, new RectangleF(left, ty - 3f, right - left, 6f), 3f, Color.FromArgb(226, 232, 240));
+            PanelTheme.FillRound(g, new RectangleF(left, ty - 2f, right - left, 4f), 2f, Color.FromArgb(138, 138, 138));
             float ratio = (MaxValue > MinValue) ? (_value - MinValue) / (float)(MaxValue - MinValue) : 0f;
             float tx = left + (right - left) * ratio;
-            if (tx > left) PanelTheme.FillRound(g, new RectangleF(left, ty - 3f, tx - left, 6f), 3f, _hover || _dragging ? PanelTheme.AccentBright : PanelTheme.Accent);
+            if (tx > left) PanelTheme.FillRound(g, new RectangleF(left, ty - 2f, tx - left, 4f), 2f, _hover || _dragging ? PanelTheme.AccentBright : PanelTheme.Accent);
             float radius = _dragging ? 9.5f : 8.5f;
             using (SolidBrush shadow = new SolidBrush(Color.FromArgb(28, 15, 23, 42)))
                 g.FillEllipse(shadow, tx - radius, ty - radius + 1.5f, radius * 2f, radius * 2f);
             using (SolidBrush thumb = new SolidBrush(Color.White))
                 g.FillEllipse(thumb, tx - radius, ty - radius, radius * 2f, radius * 2f);
-            using (Pen edge = new Pen(PanelTheme.Accent, 2f))
+            using (Pen edge = new Pen(PanelTheme.BorderStrong, 1f))
                 g.DrawEllipse(edge, tx - radius, ty - radius, radius * 2f, radius * 2f);
             using (SolidBrush dot = new SolidBrush(PanelTheme.Accent))
-                g.FillEllipse(dot, tx - 2.5f, ty - 2.5f, 5f, 5f);
+                g.FillEllipse(dot, tx - 5f, ty - 5f, 10f, 10f);
             if (Focused)
             {
                 RectangleF focus = new RectangleF(3f, 3f, w - 6f, h - 6f);
                 PanelTheme.DrawRound(g, focus, Math.Max(1f, 13f), PanelTheme.Alpha(PanelTheme.Accent, 100), 1f);
             }
-            PanelTheme.DrawHoverGlow(g, card, 16f, _glow.Amount);
+            PanelTheme.DrawHoverGlow(g, card, 6f, _glow.Amount);
         }
 
         protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
@@ -818,7 +842,7 @@ namespace DesktopTurntable
             {
                 Focus();
                 float ly = e.Y / PanelTheme.UiScale;
-                if (ly >= Height / PanelTheme.UiScale - 46f)
+                if (Inline ? e.X / PanelTheme.UiScale >= TrackLeft - 10 : ly >= Height / PanelTheme.UiScale - 46f)
                 {
                     _dragging = true;
                     Capture = true;
@@ -950,24 +974,26 @@ namespace DesktopTurntable
             PanelTheme.SetQuality(g);
             float s = PanelTheme.UiScale;
             float w = Width / s, h = Height / s;
-            PanelTheme.DrawText(g, Label, PanelTheme.GetFont(13f, FontStyle.Bold), Focused ? PanelTheme.Accent : Color.FromArgb(51, 65, 85),
+            PanelTheme.DrawText(g, Label, PanelTheme.GetFont(13.5f), Focused ? PanelTheme.Accent : PanelTheme.TextPrimary,
                 0f, 0f, Math.Max(60f, w - 110f), 22f, StringAlignment.Near, StringAlignment.Center);
             string display = Formatter != null ? Formatter(_value) : _value.ToString();
-            PanelTheme.DrawText(g, display, PanelTheme.GetFont(13f, FontStyle.Bold), PanelTheme.Accent,
+            PanelTheme.DrawText(g, display, PanelTheme.GetFont(13f), PanelTheme.TextSecondary,
                 w - 104f, 0f, 104f, 22f, StringAlignment.Far, StringAlignment.Center);
             float ty = TrackY(h);
             float left = TrackLeft, right = TrackRight(w);
-            PanelTheme.FillRound(g, new RectangleF(left, ty - 2.5f, right - left, 5f), 2.5f, Color.FromArgb(226, 232, 240));
+            PanelTheme.FillRound(g, new RectangleF(left, ty - 2f, right - left, 4f), 2f, Color.FromArgb(138, 138, 138));
             float ratio = (MaxValue > MinValue) ? (_value - MinValue) / (float)(MaxValue - MinValue) : 0f;
             float tx = left + (right - left) * ratio;
-            if (tx > left) PanelTheme.FillRound(g, new RectangleF(left, ty - 2.5f, tx - left, 5f), 2.5f, _hover || _dragging ? PanelTheme.AccentBright : PanelTheme.Accent);
-            float r = _dragging ? 7.5f : 6.5f;
+            if (tx > left) PanelTheme.FillRound(g, new RectangleF(left, ty - 2f, tx - left, 4f), 2f, _hover || _dragging ? PanelTheme.AccentBright : PanelTheme.Accent);
+            float r = _dragging ? 8f : 7.5f;
             using (SolidBrush shadow = new SolidBrush(Color.FromArgb(24, 15, 23, 42)))
                 g.FillEllipse(shadow, tx - r, ty - r + 1.2f, r * 2f, r * 2f);
             using (SolidBrush thumb = new SolidBrush(Color.White))
                 g.FillEllipse(thumb, tx - r, ty - r, r * 2f, r * 2f);
-            using (Pen edge = new Pen(PanelTheme.Accent, 1.8f))
+            using (Pen edge = new Pen(PanelTheme.BorderStrong, 1f))
                 g.DrawEllipse(edge, tx - r, ty - r, r * 2f, r * 2f);
+            using (SolidBrush dot = new SolidBrush(PanelTheme.Accent))
+                g.FillEllipse(dot, tx - 4.5f, ty - 4.5f, 9, 9);
             if (Focused) PanelTheme.DrawRound(g, new RectangleF(0.5f, 0.5f, w - 1f, h - 1f), 8f, PanelTheme.Alpha(PanelTheme.Accent, 90), 1f);
             PanelTheme.DrawHoverGlow(g, new RectangleF(0.5f, 0.5f, w - 1f, h - 1f), 8f, _glow.Amount);
         }
@@ -1104,7 +1130,9 @@ namespace DesktopTurntable
             int y = (Height - PanelTheme.P(34)) / 2;
             for (int i = count - 1; i >= 0; i--)
             {
-                int logicalW = Math.Max(64, 26 + _buttons[i].Text.Length * 15);
+                int logicalW = 26;
+                foreach (char c in _buttons[i].Text) logicalW += c < 128 ? 10 : 15;
+                logicalW = Math.Max(64, logicalW);
                 int w = PanelTheme.P(logicalW);
                 right -= w;
                 _buttons[i].SetBounds(right, y, w, PanelTheme.P(34));
@@ -1124,23 +1152,21 @@ namespace DesktopTurntable
             float s = PanelTheme.UiScale;
             float w = Width / s, h = Height / s;
             RectangleF card = new RectangleF(1f, 1f, w - 2f, h - 2f);
-            PanelTheme.FillRound(g, card, 16f, PanelTheme.Card);
-            PanelTheme.DrawRound(g, card, 16f, _hover ? Color.FromArgb(203, 213, 225) : PanelTheme.Border, 1f);
-            RectangleF tile = new RectangleF(18f, (h - 44f) / 2f, 44f, 44f);
-            PanelTheme.FillRound(g, tile, 12f, IconBackground);
-            UiGlyphs.Draw(g, Glyph, new RectangleF(tile.X + 11f, tile.Y + 11f, 22f, 22f), IconForeground);
+            PanelTheme.FillRound(g, card, 6f, PanelTheme.Card);
+            PanelTheme.DrawRound(g, card, 6f, _hover ? Color.FromArgb(203, 213, 225) : PanelTheme.Border, 1f);
+            UiGlyphs.Draw(g, Glyph, new RectangleF(18, h / 2 - 10, 20, 20), PanelTheme.TextPrimary);
 
             // Leave the right-hand side free for the option buttons.
             float buttonsW = 0f;
             for (int i = 0; i < _buttons.Length; i++) buttonsW += _buttons[i].Width / s + 8f;
-            float textX = 76f;
+            float textX = 54f;
             float textW = Math.Max(140f, w - textX - buttonsW - 28f);
             float titleY = h / 2f - 25f;
-            PanelTheme.DrawText(g, Title, PanelTheme.GetFont(15.5f, FontStyle.Bold), PanelTheme.TextPrimary,
+            PanelTheme.DrawText(g, Title, PanelTheme.GetFont(14.5f), PanelTheme.TextPrimary,
                 textX, titleY, textW, 24f, StringAlignment.Near, StringAlignment.Center);
             PanelTheme.DrawText(g, Subtitle, PanelTheme.GetFont(12.5f), PanelTheme.TextSecondary,
                 textX, titleY + 23f, textW, 39f, StringAlignment.Near, StringAlignment.Near, true);
-            PanelTheme.DrawHoverGlow(g, card, 16f, _glow.Amount);
+            PanelTheme.DrawHoverGlow(g, card, 6f, _glow.Amount);
         }
 
         protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
@@ -1243,9 +1269,9 @@ namespace DesktopTurntable
             float s = PanelTheme.UiScale;
             float w = Width / s, h = Height / s;
             RectangleF card = new RectangleF(1f, 1f, w - 2f, h - 2f);
-            PanelTheme.FillRound(g, card, 16f, PanelTheme.Card);
-            PanelTheme.DrawRound(g, card, 16f, PanelTheme.Border, 1f);
-            PanelTheme.DrawHoverGlow(g, card, 16f, _glow.Amount);
+            PanelTheme.FillRound(g, card, 6f, PanelTheme.Card);
+            PanelTheme.DrawRound(g, card, 6f, PanelTheme.Border, 1f);
+            PanelTheme.DrawHoverGlow(g, card, 6f, _glow.Amount);
         }
     }
 
@@ -1326,9 +1352,9 @@ namespace DesktopTurntable
             float s = PanelTheme.UiScale;
             float w = Width / s, h = Height / s;
             RectangleF card = new RectangleF(1f, 1f, w - 2f, h - 2f);
-            PanelTheme.FillRound(g, card, 16f, PanelTheme.Card);
-            PanelTheme.DrawRound(g, card, 16f, PanelTheme.Border, 1f);
-            PanelTheme.DrawHoverGlow(g, card, 16f, _glow.Amount);
+            PanelTheme.FillRound(g, card, 6f, PanelTheme.Card);
+            PanelTheme.DrawRound(g, card, 6f, PanelTheme.Border, 1f);
+            PanelTheme.DrawHoverGlow(g, card, 6f, _glow.Amount);
         }
     }
 
@@ -1643,24 +1669,16 @@ namespace DesktopTurntable
             float s = PanelTheme.UiScale;
             float w = Width / s, h = Height / s;
             if (_hover || _pressed)
+                g.Clear(IsClose ? Color.FromArgb(196, 43, 28) : Color.FromArgb(228, 228, 228));
+            using (Pen pen = new Pen(IsClose && _hover ? Color.White : PanelTheme.TextPrimary, 1f))
             {
-                Color bg = IsClose ? (_pressed ? Color.FromArgb(254, 202, 202) : Color.FromArgb(254, 226, 226)) : (_pressed ? Color.FromArgb(226, 232, 240) : Color.FromArgb(241, 245, 249));
-                PanelTheme.FillRound(g, new RectangleF(0, 0, w, h), 9f, bg);
-            }
-            Color ink = IsClose && _hover ? Color.FromArgb(185, 28, 28) : Color.FromArgb(71, 85, 105);
-            using (Pen pen = new Pen(ink, 1.5f))
-            {
-                pen.StartCap = LineCap.Round;
-                pen.EndCap = LineCap.Round;
+                float x = w / 2, y = h / 2;
                 if (IsClose)
                 {
-                    g.DrawLine(pen, w * 0.31f, h * 0.31f, w * 0.69f, h * 0.69f);
-                    g.DrawLine(pen, w * 0.69f, h * 0.31f, w * 0.31f, h * 0.69f);
+                    g.DrawLine(pen, x - 5, y - 5, x + 5, y + 5);
+                    g.DrawLine(pen, x + 5, y - 5, x - 5, y + 5);
                 }
-                else
-                {
-                    g.DrawLine(pen, w * 0.28f, h * 0.53f, w * 0.72f, h * 0.53f);
-                }
+                else g.DrawLine(pen, x - 5, y, x + 5, y);
             }
         }
 
@@ -1693,10 +1711,9 @@ namespace DesktopTurntable
         protected override void OnResize(EventArgs e)
         {
             base.OnResize(e);
-            int bw = PanelTheme.P(32);
-            int y = PanelTheme.P(20);
-            CloseButton.SetBounds(Width - PanelTheme.P(18) - bw, y, bw, bw);
-            MinButton.SetBounds(CloseButton.Left - PanelTheme.P(6) - bw, y, bw, bw);
+            int bw = PanelTheme.P(46);
+            CloseButton.SetBounds(Width - bw, 0, bw, PanelTheme.P(32));
+            MinButton.SetBounds(Width - bw * 2, 0, bw, PanelTheme.P(32));
         }
 
         protected override void OnPaintBackground(PaintEventArgs e)
@@ -1710,18 +1727,11 @@ namespace DesktopTurntable
             PanelTheme.SetQuality(g);
             float s = PanelTheme.UiScale;
             float w = Width / s, h = Height / s;
-            PanelTheme.DrawText(g, Title, PanelTheme.GetFont(25f, FontStyle.Bold), PanelTheme.TextPrimary, 24f, 14f, w - 240f, 36f, StringAlignment.Near, StringAlignment.Center);
-            PanelTheme.DrawText(g, Subtitle, PanelTheme.GetFont(12.5f), PanelTheme.TextSecondary, 25f, 46f, w - 240f, 22f, StringAlignment.Near, StringAlignment.Center);
-
-            // Small live status pill next to the window buttons.
-            string chip = Running ? "●  运行中" : "●  已暂停";
-            Font cf = PanelTheme.GetFont(11.5f, FontStyle.Bold);
-            SizeF measured = g.MeasureString(chip, cf);
-            float cw = measured.Width + 18f;
-            float cx = w - 112f - cw;
-            RectangleF pill = new RectangleF(cx, 24f, cw, 26f);
-            PanelTheme.FillRound(g, pill, 13f, Running ? Color.FromArgb(220, 252, 231) : Color.FromArgb(226, 232, 240));
-            PanelTheme.DrawText(g, chip, cf, Running ? Color.FromArgb(21, 128, 61) : Color.FromArgb(71, 85, 105), pill.X, pill.Y, pill.Width, pill.Height, StringAlignment.Center, StringAlignment.Center);
+            PanelTheme.DrawText(g, Title, PanelTheme.GetFont(26f, FontStyle.Bold), PanelTheme.TextPrimary, 24, 26, w - 145, 38, StringAlignment.Near, StringAlignment.Center);
+            PanelTheme.DrawText(g, Subtitle, PanelTheme.GetFont(13), PanelTheme.TextSecondary, 25, 63, w - 150, 21, StringAlignment.Near, StringAlignment.Center, false, true);
+            using (SolidBrush b = new SolidBrush(Running ? Color.FromArgb(15, 123, 15) : PanelTheme.TextMuted))
+                g.FillEllipse(b, w - 84, 70, 7, 7);
+            PanelTheme.DrawText(g, Running ? "运行中" : "已暂停", PanelTheme.GetFont(12), PanelTheme.TextSecondary, w - 70, 63, 50, 21, StringAlignment.Near, StringAlignment.Center);
         }
     }
 
@@ -1849,8 +1859,8 @@ namespace DesktopTurntable
             float s = PanelTheme.UiScale;
             float w = Width / s, h = Height / s;
             RectangleF card = new RectangleF(1f, 1f, w - 2f, h - 2f);
-            PanelTheme.FillRound(g, card, 16f, PanelTheme.Card);
-            PanelTheme.DrawRound(g, card, 16f, PanelTheme.Border, 1f);
+            PanelTheme.FillRound(g, card, 6f, PanelTheme.Card);
+            PanelTheme.DrawRound(g, card, 6f, PanelTheme.Border, 1f);
             PanelTheme.DrawText(g, "转盘空间常用项", PanelTheme.GetFont(15.5f, FontStyle.Bold), PanelTheme.TextPrimary, 20f, 14f, w - 160f, 24f, StringAlignment.Near, StringAlignment.Center);
             PanelTheme.DrawText(g, "已固定 " + _count + " / " + SpacePins.MaxPins + " · 顺序对应转盘第一层", PanelTheme.GetFont(12f), PanelTheme.TextSecondary, 20f, 36f, w - 160f, 20f, StringAlignment.Near, StringAlignment.Center);
             if (_count == 0)
@@ -1943,8 +1953,8 @@ namespace DesktopTurntable
             float s = PanelTheme.UiScale;
             float w = Width / s, h = Height / s;
             RectangleF row = new RectangleF(1f, 1f, w - 2f, h - 2f);
-            PanelTheme.FillRound(g, row, 12f, _hover ? Color.FromArgb(241, 245, 249) : PanelTheme.CardSoft);
-            PanelTheme.DrawRound(g, row, 12f, PanelTheme.Border, 1f);
+            PanelTheme.FillRound(g, row, 5f, _hover ? Color.FromArgb(241, 245, 249) : PanelTheme.CardSoft);
+            PanelTheme.DrawRound(g, row, 5f, PanelTheme.Border, 1f);
 
             // Number badge / icon tile.
             RectangleF tile = new RectangleF(12f, (h - 32f) / 2f, 32f, 32f);
@@ -1979,7 +1989,7 @@ namespace DesktopTurntable
                 Font f = i < 2 ? PanelTheme.GetFont(15f, FontStyle.Bold) : PanelTheme.GetFont(11.5f, FontStyle.Bold);
                 PanelTheme.DrawText(g, labels[i], f, fg, br.X, br.Y, br.Width, br.Height, StringAlignment.Center, StringAlignment.Center);
             }
-            PanelTheme.DrawHoverGlow(g, row, 12f, _glow.Amount);
+            PanelTheme.DrawHoverGlow(g, row, 5f, _glow.Amount);
         }
 
         private int HitButton(int x, int y)
@@ -2091,8 +2101,8 @@ namespace DesktopTurntable
             float s = PanelTheme.UiScale;
             float w = Width / s, h = Height / s;
             RectangleF bar = new RectangleF(0.5f, 0.5f, w - 1f, h - 1f);
-            PanelTheme.FillRound(g, bar, 12f, PanelTheme.AccentSoft);
-            PanelTheme.DrawRound(g, bar, 12f, PanelTheme.Alpha(PanelTheme.AccentBright, 44), 1f);
+            PanelTheme.FillRound(g, bar, 5f, PanelTheme.AccentSoft);
+            PanelTheme.DrawRound(g, bar, 5f, PanelTheme.Alpha(PanelTheme.AccentBright, 44), 1f);
 
             RectangleF tile = new RectangleF(10f, (h - 30f) / 2f, 30f, 30f);
             using (LinearGradientBrush brush = new LinearGradientBrush(tile, Color.FromArgb(37, 99, 235), Color.FromArgb(6, 182, 212), 45f))
@@ -2115,7 +2125,7 @@ namespace DesktopTurntable
             float statusW = Math.Max(80f, _defaultButton.Left / s - 57f);
             PanelTheme.DrawText(g, status, PanelTheme.GetFont(11f), statusColor, 49f, 23f, statusW, 17f, StringAlignment.Near, StringAlignment.Center, false, true);
             _defaultButton.Enabled = _browserPath.Length > 0;
-            PanelTheme.DrawHoverGlow(g, bar, 12f, _glow.Amount);
+            PanelTheme.DrawHoverGlow(g, bar, 5f, _glow.Amount);
         }
     }
 
@@ -2351,8 +2361,8 @@ namespace DesktopTurntable
             float s = PanelTheme.UiScale;
             float w = Width / s, h = Height / s;
             RectangleF card = new RectangleF(1f, 1f, w - 2f, h - 2f);
-            PanelTheme.FillRound(g, card, 16f, PanelTheme.Card);
-            PanelTheme.DrawRound(g, card, 16f, _dropHover ? PanelTheme.AccentBright : PanelTheme.Border, _dropHover ? 2f : 1f);
+            PanelTheme.FillRound(g, card, 6f, PanelTheme.Card);
+            PanelTheme.DrawRound(g, card, 6f, _dropHover ? PanelTheme.AccentBright : PanelTheme.Border, _dropHover ? 2f : 1f);
             PanelTheme.DrawText(g, "转盘空间常用项", PanelTheme.GetFont(15.5f, FontStyle.Bold), PanelTheme.TextPrimary, 20f, 15f, w - 300f, 24f, StringAlignment.Near, StringAlignment.Center);
             PanelTheme.DrawText(g, "最多 " + SpacePins.MaxPins + " 个 · 文件夹、应用或网址 · 点「编辑」可自定义名称和图标", PanelTheme.GetFont(11.5f), PanelTheme.TextSecondary, 20f, 38f, w - 300f, 20f, StringAlignment.Near, StringAlignment.Center);
 
@@ -2693,8 +2703,8 @@ namespace DesktopTurntable
             float s = PanelTheme.UiScale;
             float w = Width / s, h = Height / s;
             RectangleF card = new RectangleF(1f, 1f, w - 2f, h - 2f);
-            PanelTheme.FillRound(g, card, 14f, CardFill);
-            PanelTheme.DrawRound(g, card, 14f, _selected ? PanelTheme.Accent : (_hover ? PanelTheme.BorderStrong : PanelTheme.Border), _selected ? 1.8f : 1f);
+            PanelTheme.FillRound(g, card, 6f, CardFill);
+            PanelTheme.DrawRound(g, card, 6f, _selected ? PanelTheme.Accent : (_hover ? PanelTheme.BorderStrong : PanelTheme.Border), _selected ? 1.8f : 1f);
             PaintSwatch(g, new RectangleF(12f, (h - 46f) / 2f, 46f, 46f), EffectId);
 
             float textX = 70f;
@@ -2743,7 +2753,7 @@ namespace DesktopTurntable
                 using (Pen ring = new Pen(PanelTheme.BorderStrong, 1.4f))
                     g.DrawEllipse(ring, rx - 9f, ry - 9f, 18f, 18f);
             }
-            if (!_selected) PanelTheme.DrawHoverGlow(g, card, 14f, _glow.Amount);
+            if (!_selected) PanelTheme.DrawHoverGlow(g, card, 6f, _glow.Amount);
         }
 
         protected override void OnResize(EventArgs e)
@@ -2929,8 +2939,8 @@ namespace DesktopTurntable
             float s = PanelTheme.UiScale;
             float w = Width / s, h = Height / s;
             RectangleF card = new RectangleF(1f, 1f, w - 2f, h - 2f);
-            PanelTheme.FillRound(g, card, 16f, CurrentFill());
-            PanelTheme.DrawRound(g, card, 16f, _hover && _enabled ? PanelTheme.BorderStrong : PanelTheme.Border, 1f);
+            PanelTheme.FillRound(g, card, 6f, CurrentFill());
+            PanelTheme.DrawRound(g, card, 6f, _hover && _enabled ? PanelTheme.BorderStrong : PanelTheme.Border, 1f);
 
             // Kind icon tile.
             RectangleF tile = new RectangleF(18f, (h - 46f) / 2f, 46f, 46f);
@@ -2996,7 +3006,7 @@ namespace DesktopTurntable
                 PanelTheme.DrawText(g, state, sf, _enabled ? Color.FromArgb(21, 128, 61) : Color.FromArgb(100, 116, 139),
                     pill.X, pill.Y, pill.Width, pill.Height, StringAlignment.Center, StringAlignment.Center);
             }
-            PanelTheme.DrawHoverGlow(g, card, 16f, _glow.Amount);
+            PanelTheme.DrawHoverGlow(g, card, 6f, _glow.Amount);
         }
     }
 
@@ -3022,7 +3032,7 @@ namespace DesktopTurntable
             float s = PanelTheme.UiScale;
             float w = Width / s, h = Height / s;
             RectangleF card = new RectangleF(1f, 1f, w - 2f, h - 2f);
-            PanelTheme.FillRound(g, card, 16f, PanelTheme.Card);
+            PanelTheme.FillRound(g, card, 6f, PanelTheme.Card);
             using (Pen dash = new Pen(PanelTheme.BorderStrong, 1.3f))
             {
                 dash.DashStyle = DashStyle.Dash;

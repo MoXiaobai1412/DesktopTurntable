@@ -262,8 +262,8 @@ namespace DesktopTurntable
             bool hover = _hoverLink == 4 + index;
             Color accent = index == 0 ? Color.FromArgb(8, 145, 178) : Color.FromArgb(124, 58, 237);
             Color soft = index == 0 ? Color.FromArgb(207, 250, 254) : Color.FromArgb(245, 243, 255);
-            PanelTheme.FillRound(g, r, 14f, hover ? PanelTheme.Mix(Color.White, soft, 0.72f) : PanelTheme.Card);
-            PanelTheme.DrawRound(g, r, 14f, hover ? accent : PanelTheme.Border, hover ? 1.4f : 1f);
+            PanelTheme.FillRound(g, r, 6f, hover ? PanelTheme.Mix(Color.White, soft, 0.72f) : PanelTheme.Card);
+            PanelTheme.DrawRound(g, r, 6f, hover ? accent : PanelTheme.Border, hover ? 1.4f : 1f);
             PanelTheme.DrawText(g, DocTitles[index], PanelTheme.GetFont(13.2f, FontStyle.Bold), PanelTheme.TextPrimary,
                 r.X + 16f, r.Y + 8f, r.Width - 32f, 22f, StringAlignment.Near, StringAlignment.Center);
             PanelTheme.DrawText(g, index == 0 ? "docs/effects-guide.md" : "docs/expansions.md", PanelTheme.GetFont(10.8f, FontStyle.Bold),
@@ -276,44 +276,24 @@ namespace DesktopTurntable
 
         private static void DrawHero(Graphics g, RectangleF r)
         {
-            using (LinearGradientBrush brush = new LinearGradientBrush(r, Color.FromArgb(29, 78, 216),
-                       Color.FromArgb(8, 145, 178), 0f))
-            using (GraphicsPath path = PanelTheme.RoundPath(r, 20f))
+            PanelTheme.FillRound(g, r, 6, PanelTheme.Card);
+            PanelTheme.DrawRound(g, r, 6, PanelTheme.Border, 1);
+            float cx = r.Right - 93, cy = r.Y + r.Height / 2;
+            using (Pen ring = new Pen(PanelTheme.BorderStrong, 1))
+                g.DrawEllipse(ring, cx - 46, cy - 46, 92, 92);
+            using (SolidBrush dot = new SolidBrush(PanelTheme.Accent))
             {
-                g.FillPath(brush, path);
-                GraphicsState saved = g.Save();
-                try
+                for (int i = 0; i < 8; i++)
                 {
-                    g.SetClip(path, CombineMode.Intersect);
-                    float cx = r.Right - 112f;
-                    float cy = r.Y + r.Height / 2f;
-                    using (SolidBrush glow = new SolidBrush(Color.FromArgb(24, 255, 255, 255)))
-                        g.FillEllipse(glow, cx - 98f, cy - 98f, 196f, 196f);
-                    using (Pen ring = new Pen(Color.FromArgb(54, 255, 255, 255), 1.4f))
-                    {
-                        g.DrawEllipse(ring, cx - 70f, cy - 70f, 140f, 140f);
-                        g.DrawEllipse(ring, cx - 46f, cy - 46f, 92f, 92f);
-                    }
-                    for (int i = 0; i < 8; i++)
-                    {
-                        double a = Math.PI * 2.0 * i / 8.0 - Math.PI / 2.0;
-                        float px = cx + (float)Math.Cos(a) * 70f;
-                        float py = cy + (float)Math.Sin(a) * 70f;
-                        float d = (i % 2 == 0) ? 9f : 6f;
-                        using (SolidBrush dot = new SolidBrush(Color.FromArgb(i % 2 == 0 ? 230 : 140, 255, 255, 255)))
-                            g.FillEllipse(dot, px - d / 2f, py - d / 2f, d, d);
-                    }
-                    using (SolidBrush halo = new SolidBrush(Color.FromArgb(48, 255, 255, 255)))
-                        g.FillEllipse(halo, cx - 27f, cy - 27f, 54f, 54f);
-                    UiGlyphs.Draw(g, GlyphKind.Wheel, new RectangleF(cx - 16f, cy - 16f, 32f, 32f), Color.White);
+                    double angle = Math.PI * i / 4;
+                    g.FillEllipse(dot, cx + 46 * (float)Math.Cos(angle) - 4, cy + 46 * (float)Math.Sin(angle) - 4, 8, 8);
                 }
-                finally { g.Restore(saved); }
             }
-
-            PanelTheme.DrawText(g, "长按即展开，拖到即启动", PanelTheme.GetFont(28f, FontStyle.Bold), Color.White,
+            UiGlyphs.Draw(g, GlyphKind.Folder, new RectangleF(cx - 16, cy - 16, 32, 32), PanelTheme.Accent);
+            PanelTheme.DrawText(g, "长按即展开，拖到即启动", PanelTheme.GetFont(21f, FontStyle.Bold), PanelTheme.TextPrimary,
                 r.X + 30f, r.Y + 15f, r.Width - 220f, 42f, StringAlignment.Near, StringAlignment.Center);
             PanelTheme.DrawText(g, "从第一次长按，到多层文件夹、转盘空间与个性化设置，这一页带你玩转桌面转盘。",
-                PanelTheme.GetFont(13f), Color.FromArgb(219, 234, 254), r.X + 31f, r.Y + 58f, r.Width - 238f, 42f,
+                PanelTheme.GetFont(13f), PanelTheme.TextSecondary, r.X + 31f, r.Y + 58f, r.Width - 238f, 42f,
                 StringAlignment.Near, StringAlignment.Near, true);
             DrawHeroBadge(g, r.X + 31f, r.Y + 104f, 78f, "基础手势");
             DrawHeroBadge(g, r.X + 117f, r.Y + 104f, 78f, "转盘空间");
@@ -322,8 +302,8 @@ namespace DesktopTurntable
 
         private static void DrawHeroBadge(Graphics g, float x, float y, float width, string text)
         {
-            PanelTheme.FillRound(g, new RectangleF(x, y, width, 22f), 11f, Color.FromArgb(44, 255, 255, 255));
-            PanelTheme.DrawText(g, text, PanelTheme.GetFont(10.8f), Color.White, x, y, width, 22f,
+            PanelTheme.FillRound(g, new RectangleF(x, y, width, 22f), 4f, PanelTheme.AccentSoft);
+            PanelTheme.DrawText(g, text, PanelTheme.GetFont(11.5f), PanelTheme.Accent, x, y, width, 22f,
                 StringAlignment.Center, StringAlignment.Center);
         }
 
@@ -339,8 +319,8 @@ namespace DesktopTurntable
         private static void DrawStep(Graphics g, RectangleF r, string number, string title, string text,
             GlyphKind glyph, Color accent, Color soft)
         {
-            PanelTheme.FillRound(g, r, 16f, PanelTheme.Card);
-            PanelTheme.DrawRound(g, r, 16f, PanelTheme.Border, 1f);
+            PanelTheme.FillRound(g, r, 6f, PanelTheme.Card);
+            PanelTheme.DrawRound(g, r, 6f, PanelTheme.Border, 1f);
             RectangleF tile = new RectangleF(r.X + 16f, r.Y + 14f, 38f, 30f);
             PanelTheme.FillRound(g, tile, 9f, soft);
             PanelTheme.DrawText(g, number, PanelTheme.GetFont(12f, FontStyle.Bold), accent,
@@ -354,8 +334,8 @@ namespace DesktopTurntable
 
         private static void DrawTopic(Graphics g, RectangleF r, Topic topic)
         {
-            PanelTheme.FillRound(g, r, 16f, PanelTheme.Card);
-            PanelTheme.DrawRound(g, r, 16f, PanelTheme.Border, 1f);
+            PanelTheme.FillRound(g, r, 6f, PanelTheme.Card);
+            PanelTheme.DrawRound(g, r, 6f, PanelTheme.Border, 1f);
             RectangleF tile = new RectangleF(r.X + 16f, r.Y + 16f, 40f, 40f);
             PanelTheme.FillRound(g, tile, 12f, topic.Soft);
             UiGlyphs.Draw(g, topic.Glyph, new RectangleF(tile.X + 10f, tile.Y + 10f, 20f, 20f), topic.Accent);
@@ -371,8 +351,8 @@ namespace DesktopTurntable
             Color accent = LinkAccents[index];
             Color soft = LinkSoft[index];
             Color fill = hover ? PanelTheme.Mix(Color.White, soft, 0.72f) : PanelTheme.Card;
-            PanelTheme.FillRound(g, r, 16f, fill);
-            PanelTheme.DrawRound(g, r, 16f, hover ? accent : PanelTheme.Border, hover ? 1.4f : 1f);
+            PanelTheme.FillRound(g, r, 6f, fill);
+            PanelTheme.DrawRound(g, r, 6f, hover ? accent : PanelTheme.Border, hover ? 1.4f : 1f);
             RectangleF tile = new RectangleF(r.X + 14f, r.Y + 13f, 36f, 36f);
             PanelTheme.FillRound(g, tile, 11f, soft);
             UiGlyphs.Draw(g, index == 0 ? GlyphKind.Overview : (index == 1 ? GlyphKind.Wheel : (index == 2 ? GlyphKind.Backdrop : GlyphKind.Help)),
@@ -387,8 +367,8 @@ namespace DesktopTurntable
 
         private static void DrawTips(Graphics g, RectangleF r)
         {
-            PanelTheme.FillRound(g, r, 16f, PanelTheme.Card);
-            PanelTheme.DrawRound(g, r, 16f, PanelTheme.Border, 1f);
+            PanelTheme.FillRound(g, r, 6f, PanelTheme.Card);
+            PanelTheme.DrawRound(g, r, 6f, PanelTheme.Border, 1f);
             float padX = 20f;
             float colGap = 28f;
             float colW = (r.Width - padX * 2f - colGap) / 2f;

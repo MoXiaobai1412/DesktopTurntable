@@ -492,11 +492,68 @@ namespace DesktopTurntable
                 }
             }
 
+            // Messaging apps stay on the outer ring even when their main window is hidden in the
+            // notification area. They occupy the window region before ordinary windows, and their
+            // handles are excluded below so an open chat is not listed a second time.
+            HashSet<IntPtr> commHandles = new HashSet<IntPtr>();
+            HashSet<int> commPids = new HashSet<int>();
+            HashSet<string> commPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+#if TESTHOOKS
+            // Window-list tests must stay deterministic: communication apps are only injected
+            // explicitly (TestApps) while a test window list is in use.
+            bool skipCommunicationApps = TestWindows != null && CommunicationApps.TestApps == null;
+#else
+            bool skipCommunicationApps = false;
+#endif
+            if (includeResidents && !skipCommunicationApps)
+            {
+                List<CommAppInfo> commApps = CommunicationApps.Enumerate();
+                for (int i = 0; i < commApps.Count && items.Count < pinCount + residentCount + MaxSpaceWindows; i++)
+                {
+                    CommAppInfo app = commApps[i];
+                    if (app == null || string.IsNullOrEmpty(app.Id)) continue;
+                    FolderEntry entry = new FolderEntry();
+                    entry.Name = app.DisplayName ?? app.Id;
+                    entry.DisplayName = app.DisplayName ?? app.Id;
+                    entry.FullPath = app.ExePath ?? "";
+                    entry.IsDirectory = false;
+                    Bitmap icon = null;
+                    try
+                    {
+                        if (!string.IsNullOrEmpty(entry.FullPath)) icon = IconExtractor.ExtractIconForPath(entry.FullPath, sourceSize);
+                        if (icon == null && app.Hwnd != IntPtr.Zero)
+                        {
+                            IntPtr hIcon = Native.GetWindowClassIcon(app.Hwnd, Native.GCL_HICON);
+                            if (hIcon != IntPtr.Zero) icon = IconExtractor.BitmapFromHIcon(hIcon, sourceSize);
+                        }
+                    }
+                    catch { }
+                    WheelItem item = new WheelItem(entry, icon);
+                    item.SpaceKind = WheelItem.KindSpaceComm;
+                    item.WindowHandle = app.Hwnd;
+                    item.CommAppId = app.Id;
+                    item.CommUnreadKnown = app.UnreadKnown;
+                    item.CommUnreadCount = app.UnreadCount;
+                    items.Add(item);
+                    if (app.Hwnd != IntPtr.Zero) commHandles.Add(app.Hwnd);
+                    if (app.ProcessId != 0) commPids.Add(app.ProcessId);
+                    string commPath = (app.ExePath ?? "").Trim();
+                    if (commPath.Length > 0) commPaths.Add(commPath);
+                }
+            }
+
             List<OpenWindowInfo> windows = EnumerateWindows();
             for (int i = 0; i < windows.Count && items.Count < pinCount + residentCount + MaxSpaceWindows; i++)
             {
                 OpenWindowInfo w = windows[i];
                 if (w == null || w.Hwnd == IntPtr.Zero) continue;
+                if (commHandles.Contains(w.Hwnd)) continue;
+                // A minimized/hidden messenger may also be found by the ordinary window scan.
+                // Exclude every window of a messenger already represented above, even if the
+                // client has several helper windows or changes its main-window handle.
+                if (w.ProcessId != 0 && commPids.Contains(w.ProcessId)) continue;
+                string windowPath = (w.ProcessPath ?? "").Trim();
+                if (windowPath.Length > 0 && commPaths.Contains(windowPath)) continue;
                 FolderEntry entry = new FolderEntry();
                 string title = (w.Title ?? "").Replace("\r", " ").Replace("\n", " ").Trim();
                 if (title.Length == 0) continue;

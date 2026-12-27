@@ -16,7 +16,7 @@ namespace DesktopTurntable
     internal sealed class ControlPanelForm : Form, IMessageFilter
     {
         private const int LogicalWidth = 1040;
-        private const int LogicalHeight = 650;
+        private const int LogicalHeight = 720;
         private const string GitHubUrl = "https://github.com/MoXiaobai1412/DesktopTurntable";
 
         private readonly WheelController _controller;
@@ -61,6 +61,7 @@ namespace DesktopTurntable
 
         public ControlPanelForm(WheelController controller, string startPage)
         {
+            PanelTheme.SetAppearance(AppSettings.GetPanelAppearance());
             _controller = controller;
             _startPage = string.IsNullOrEmpty(startPage) ? "general" : startPage;
             float dpiScale = 1f;
@@ -90,7 +91,7 @@ namespace DesktopTurntable
             BuildPages();
             WireEvents();
             LayoutChrome();
-            RefreshAll();
+            _sidebar.SetGroupVisible("space", AppSettings.IsSpaceEnabled());
             Navigate(_startPage);
         }
 
@@ -148,6 +149,23 @@ namespace DesktopTurntable
             return key;
         }
 
+        public void ApplyAppearance(int style)
+        {
+            Color previous = PanelTheme.PageBg;
+            PanelTheme.SetAppearance(style);
+            RefreshColors(this, previous);
+            Invalidate(true);
+        }
+
+        private static void RefreshColors(Control control, Color previous)
+        {
+            if (control is PanelSidebar || control is SidePanelRow)
+                control.BackColor = PanelTheme.SidebarBackground;
+            else if (control.BackColor == previous)
+                control.BackColor = PanelTheme.PageBg;
+            foreach (Control child in control.Controls) RefreshColors(child, previous);
+        }
+
         private void BuildChrome()
         {
             _sidebar = new PanelSidebar();
@@ -155,9 +173,11 @@ namespace DesktopTurntable
             _sidebar.AddGroup("space", "转盘空间", GlyphKind.Wheel);
             _sidebar.AddChild("space", "space-settings", "转盘空间设置", GlyphKind.Clock);
             _sidebar.AddChild("space", "space-plugins", "插件拓展", GlyphKind.Sparkle);
+            _sidebar.AddChild("space", "space-store", "插件商店", GlyphKind.Store);
             _sidebar.AddGroup("appearance", "外观与灰幕", GlyphKind.Backdrop);
             _sidebar.AddChild("appearance", "appearance-settings", "视图设置", GlyphKind.ShortcutArrow);
             _sidebar.AddChild("appearance", "backdrop-home", "灰幕背景", GlyphKind.Backdrop);
+            _sidebar.AddChild("appearance", "backdrop-store", "特效商店", GlyphKind.Store);
             _sidebar.AddItem("icons", "自定义图标", GlyphKind.Folder);
             _sidebar.AddItem("help", "使用说明", GlyphKind.Help);
             _sidebar.GitHubRequested += OpenGitHub;
@@ -249,7 +269,7 @@ namespace DesktopTurntable
         {
             if (_sidebar == null || _header == null || _host == null) return;
             int sidebarW = P(228);
-            int headerH = P(82);
+            int headerH = P(96);
             _sidebar.SetBounds(0, 0, sidebarW, ClientSize.Height);
             _header.SetBounds(sidebarW, 0, ClientSize.Width - sidebarW, headerH);
             _host.SetBounds(sidebarW, headerH, ClientSize.Width - sidebarW, ClientSize.Height - headerH);
@@ -339,9 +359,11 @@ namespace DesktopTurntable
             {
                 order.Add("space-settings");
                 order.Add("space-plugins");
+                order.Add("space-store");
             }
             order.Add("appearance-settings");
             order.Add("backdrop-home");
+            order.Add("backdrop-store");
             order.Add("icons");
             order.Add("help");
 
@@ -425,6 +447,7 @@ namespace DesktopTurntable
         private void ApplyPageVisibility(string key)
         {
             foreach (KeyValuePair<string, Panel> kv in _pages) kv.Value.Visible = kv.Key == key;
+            if (key != "icons" && _currentPage == "icons") _iconsPage.ReleaseGallery();
             Panel target = _pages[key];
             target.BringToFront();
             _toast.BringToFront();
@@ -438,15 +461,21 @@ namespace DesktopTurntable
         private Bitmap CaptureHostSnapshot()
         {
             int bw = Math.Max(1, _host.Width), bh = Math.Max(1, _host.Height);
-            Bitmap bmp = new Bitmap(bw, bh, PixelFormat.Format32bppPArgb);
-            _host.DrawToBitmap(bmp, new Rectangle(0, 0, bw, bh));
+            Bitmap bmp = _fadeBitmap;
+            if (bmp == null || bmp.Width != bw || bmp.Height != bh)
+            {
+                if (bmp != null) bmp.Dispose();
+                bmp = new Bitmap(bw, bh, PixelFormat.Format32bppPArgb);
+            }
+            // Printing the host can also repaint hidden children and repopulate their caches.
+            _pages[_currentPage].DrawToBitmap(bmp, new Rectangle(0, 0, bw, bh));
             return bmp;
         }
 
         private void PageFadeTick()
         {
             if (_fadeTarget == null || _fadeBitmap == null || _transition == null) { if (_pageFadeTimer != null) _pageFadeTimer.Stop(); return; }
-            const double totalMs = 230.0;
+            const double totalMs = 180.0;
             double elapsed = (Stopwatch.GetTimestamp() - _fadeStartTick) * 1000.0 / Stopwatch.Frequency;
             double t = Math.Min(1.0, elapsed / totalMs);
             if (t < 0.5)
@@ -460,11 +489,10 @@ namespace DesktopTurntable
                 _fadeSwitched = true;
                 _transition.Visible = false;
                 ApplyPageVisibility(_fadeTarget);
-                Bitmap next = CaptureHostSnapshot();
-                if (_fadeBitmap != null) _fadeBitmap.Dispose();
-                _fadeBitmap = next;
+                _transition.SetFrame(null, 0f);
+                _fadeBitmap = CaptureHostSnapshot();
                 _transition.Bounds = _host.ClientRectangle;
-                _transition.SetFrame(next, 0f);
+                _transition.SetFrame(_fadeBitmap, 0f);
                 _transition.Visible = true;
                 _transition.BringToFront();
                 _toast.BringToFront();
@@ -511,7 +539,7 @@ namespace DesktopTurntable
             {
                 case "general":
                     _header.Title = "通用设置";
-            _header.Subtitle = "长按响应时间、转盘总开关、开机启动与应用更新，统一在这里管理。";
+                    _header.Subtitle = "设置转盘的启动方式和长按时间，管理应用更新。";
                     _generalPage.RefreshState();
                     break;
                 case "space-settings":
@@ -525,7 +553,7 @@ namespace DesktopTurntable
                     _spacePluginsPage.RefreshState();
                     break;
                 case "space-store":
-                    _header.Title = "插件商店 · 转盘拓展";
+                    _header.Title = "转盘空间 · 插件商店";
                     _header.Subtitle = "只展示转盘空间拓展插件；可直接下载、更新、启用或删除。";
                     _spaceStorePage.RefreshState();
                     break;
@@ -540,13 +568,13 @@ namespace DesktopTurntable
                     _backdropPage.RefreshState();
                     break;
                 case "backdrop-store":
-                    _header.Title = "插件商店 · 灰幕特效";
+                    _header.Title = "外观与灰幕 · 特效商店";
                     _header.Subtitle = "只展示灰幕背景特效插件；可直接下载、更新、启用或删除。";
                     _backdropStorePage.RefreshState();
                     break;
                 case "icons":
                     _header.Title = "自定义图标";
-                    _header.Subtitle = "管理 SVG 图标库与桌面自定义图标；绑定到任意文件、快捷方式或文件夹。";
+                    _header.Subtitle = "为文件夹和快捷方式设置 SVG 图标，也可以在转盘空间中选用。";
                     _iconsPage.RefreshState();
                     break;
                 case "help":
@@ -571,14 +599,9 @@ namespace DesktopTurntable
             bool space = AppSettings.IsSpaceEnabled();
             _sidebar.SetGroupVisible("space", space);
             if (!space && _currentPage.StartsWith("space-", StringComparison.Ordinal)) Navigate("general");
-            _generalPage.RefreshState();
-            _spaceSettingsPage.RefreshState();
-            _spacePluginsPage.RefreshState();
-            _spaceStorePage.RefreshState();
-            _appearanceSettingsPage.RefreshState();
-            _backdropPage.RefreshState();
-            _backdropStorePage.RefreshState();
-            _iconsPage.RefreshState();
+            // Navigation refreshes each destination. Hidden pages need no gallery or plugin rebuild.
+            string page = _fadeTarget ?? _currentPage;
+            if (page != "help") RefreshPageForKey(page);
         }
 
         private bool ApplyShortcutArrows(bool hide)
@@ -709,7 +732,7 @@ namespace DesktopTurntable
             Entry = entry;
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
                      ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
-            BackColor = PanelTheme.SidebarTop;
+            BackColor = PanelTheme.SidebarBackground;
             Cursor = Cursors.Hand;
             TabStop = true;
             AccessibleRole = AccessibleRole.PageTab;
@@ -739,16 +762,9 @@ namespace DesktopTurntable
             _lastAnimTick = now;
             bool soft = _hover;
             _hoverT = Approach(_hoverT, soft ? 1f : 0f, dt, 20f);
-            _activeT = Approach(_activeT, (_selected || _activeGroup) ? 1f : 0f, dt, 24f);
+            _activeT = Approach(_activeT, _selected ? 1f : 0f, dt, 24f);
             Invalidate();
             if ((_hoverT == 0f || _hoverT == 1f) && (_activeT == 0f || _activeT == 1f)) { _anim.Stop(); _lastAnimTick = 0; }
-        }
-
-        private static Color Blend(Color a, Color b, float t)
-        {
-            t = Math.Max(0f, Math.Min(1f, t));
-            return Color.FromArgb((int)Math.Round(a.R + (b.R - a.R) * t), (int)Math.Round(a.G + (b.G - a.G) * t),
-                (int)Math.Round(a.B + (b.B - a.B) * t));
         }
 
         protected override void Dispose(bool disposing)
@@ -766,33 +782,35 @@ namespace DesktopTurntable
             float s = PanelTheme.UiScale;
             float w = Width / s, h = Height / s;
             RectangleF box = new RectangleF(1f, 1f, w - 2f, h - 2f);
-            bool active = Selected || ActiveGroup;
-            if (_hoverT > 0.01f)
-                PanelTheme.FillRound(g, box, Entry.IsChild ? 10f : 12f, Color.FromArgb((int)(25f * _hoverT), 255, 255, 255));
-            if (_activeT > 0.01f)
-            {
-                int alpha = (int)(255f * _activeT);
-                using (LinearGradientBrush lgb = new LinearGradientBrush(new RectangleF(0, 0, w, h), Color.FromArgb(alpha, 37, 99, 235), Color.FromArgb(alpha, 14, 165, 233), 0f))
-                using (GraphicsPath path = PanelTheme.RoundPath(new RectangleF(1f, 1f, w - 2f, h - 2f), Entry.IsChild ? 10f : 12f))
-                    g.FillPath(lgb, path);
-                if (!Entry.IsChild) PanelTheme.FillRound(g, new RectangleF(0f, h / 2f - 10f, 3.5f, 20f), 2f, Color.FromArgb((int)(191f * _activeT), 219, 254));
-            }
+            if (_hoverT > 0f || _activeT > 0f)
+                PanelTheme.FillRound(g, box, 5f, PanelTheme.Classic ? Color.FromArgb((int)(28 * _hoverT + 190 * _activeT), 32, 110, 230) : Color.FromArgb((int)(10 * _hoverT + 15 * _activeT), 0, 0, 0));
+            if (_activeT > 0f)
+                PanelTheme.FillRound(g, new RectangleF(1f, h / 2f - 8f, 3f, 16f), 1.5f,
+                    PanelTheme.Alpha(PanelTheme.Accent, (int)(255 * _activeT)));
+            if (Focused && ShowFocusCues) PanelTheme.DrawRound(g, box, 5f, PanelTheme.TextPrimary, 1.5f);
 
-            Color fg = Blend(PanelTheme.SidebarText, Color.White, _activeT);
-            Color accent = Blend(Color.FromArgb(147, 197, 253), Color.White, _activeT);
-            Color dotColor = Blend(Color.FromArgb(96, 165, 250), Color.White, _activeT);
-            bool bold = active && _activeT > 0.45f;
-            if (Entry.IsChild)
+            Color tint;
+            switch (Entry.Key)
             {
-                using (SolidBrush dot = new SolidBrush(dotColor))
-                    g.FillEllipse(dot, 15f, h / 2f - 2.5f, 5f, 5f);
-                PanelTheme.DrawText(g, Entry.Title, PanelTheme.GetFont(12.8f, bold ? FontStyle.Bold : FontStyle.Regular), fg,
-                    31f, 0, w - 44f, h, StringAlignment.Near, StringAlignment.Center);
-                return;
+                case "space": case "space-settings": tint = Color.FromArgb(0, 153, 123); break;
+                case "space-plugins": case "appearance": tint = Color.FromArgb(139, 66, 224); break;
+                case "space-store": case "icons": tint = Color.FromArgb(230, 125, 0); break;
+                case "appearance-settings": case "backdrop-store": tint = Color.FromArgb(219, 51, 114); break;
+                case "backdrop-home": tint = Color.FromArgb(0, 139, 193); break;
+                default: tint = Color.FromArgb(0, 114, 231); break;
             }
-            UiGlyphs.Draw(g, Entry.Glyph, new RectangleF(16f, (h - 20f) / 2f, 20f, 20f), accent);
-            PanelTheme.DrawText(g, Entry.Title, PanelTheme.GetFont(14.5f, bold ? FontStyle.Bold : FontStyle.Regular), fg,
-                48f, 0, w - 62f, h, StringAlignment.Near, StringAlignment.Center);
+            if (PanelTheme.Classic) tint = Selected ? Color.White : PanelTheme.Mix(tint, Color.White, 0.4f);
+            float side = Entry.IsChild ? 16 : 20;
+            UiGlyphs.Draw(g, Entry.Glyph, new RectangleF(Entry.IsChild ? 35 : 14, (h - side) / 2, side, side), tint);
+            float left = Entry.IsChild ? 62f : 46f;
+            PanelTheme.DrawText(g, Entry.Title, PanelTheme.GetFont(14f),
+                PanelTheme.Classic ? Color.WhiteSmoke : Entry.IsChild && !Selected ? PanelTheme.TextSecondary : PanelTheme.TextPrimary,
+                left, 0, w - left - 24f, h, StringAlignment.Near, StringAlignment.Center);
+            if (Entry.IsGroup)
+            {
+                using (Pen pen = new Pen(PanelTheme.Classic ? Color.LightGray : PanelTheme.TextSecondary, 1.2f))
+                    g.DrawLines(pen, new PointF[] { new PointF(w - 24, h / 2 - 2), new PointF(w - 20, h / 2 + 2), new PointF(w - 16, h / 2 - 2) });
+            }
         }
 
         protected override void OnMouseEnter(EventArgs e) { _hover = true; Kick(); Invalidate(); base.OnMouseEnter(e); }
@@ -815,14 +833,30 @@ namespace DesktopTurntable
         private RectangleF _githubRect;
         private RectangleF _versionRect;
         private int _footerHover;
+        private readonly Bitmap _githubMark;
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && _githubMark != null) _githubMark.Dispose();
+            base.Dispose(disposing);
+        }
         public event Action<string> PageRequested;
         public event Action GitHubRequested;
         public event Action VersionRequested;
 
         public PanelSidebar()
         {
+            using (var stream = typeof(PanelSidebar).Assembly.GetManifestResourceStream("DesktopTurntable.GitHub.svg"))
+            {
+                if (stream != null)
+                {
+                    string error;
+                    using (var reader = new System.IO.StreamReader(stream))
+                        _githubMark = SvgRenderer.Render(reader.ReadToEnd(), 64, out error);
+                }
+            }
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-            BackColor = PanelTheme.SidebarTop;
+            BackColor = PanelTheme.SidebarBackground;
             DoubleBuffered = true;
         }
 
@@ -916,11 +950,11 @@ namespace DesktopTurntable
         {
             int x = PanelTheme.P(12);
             int w = Width - PanelTheme.P(24);
-            int y = PanelTheme.P(102);
-            int h = PanelTheme.P(44);
-            int gap = PanelTheme.P(6);
-            int childH = PanelTheme.P(34);
-            int childGap = PanelTheme.P(3);
+            int y = PanelTheme.P(84);
+            int h = PanelTheme.P(40);
+            int gap = PanelTheme.P(4);
+            int childH = PanelTheme.P(32);
+            int childGap = PanelTheme.P(2);
             foreach (SidePanelEntry root in _entries)
             {
                 SidePanelRow row = _rows[root.Key];
@@ -939,7 +973,7 @@ namespace DesktopTurntable
                     SidePanelRow cr = _rows[child.Key];
                     cr.Visible = true;
                     cr.Expanded = false;
-                    cr.SetBounds(PanelTheme.P(20), y, Width - PanelTheme.P(30), childH);
+                    cr.SetBounds(x, y, w, childH);
                     y += childH + childGap;
                 }
                 if (root.Children.Count > 0) y += PanelTheme.P(3);
@@ -953,45 +987,41 @@ namespace DesktopTurntable
 
         protected override void OnPaintBackground(PaintEventArgs e)
         {
-            using (LinearGradientBrush lgb = new LinearGradientBrush(new Rectangle(0, 0, Math.Max(1, Width), Math.Max(1, Height)), PanelTheme.SidebarTop, PanelTheme.SidebarBottom, 110f))
-                e.Graphics.FillRectangle(lgb, ClientRectangle);
+            e.Graphics.Clear(BackColor);
         }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
             Graphics g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-            g.ScaleTransform(PanelTheme.UiScale, PanelTheme.UiScale);
-            float w = Width / PanelTheme.UiScale, h = Height / PanelTheme.UiScale;
-            using (Pen decor = new Pen(Color.FromArgb(12, 255, 255, 255), 1.2f))
+            PanelTheme.SetQuality(g);
+            float w = Width / PanelTheme.UiScale;
+            Form form = FindForm();
+            if (form != null && form.Icon != null)
             {
-                g.DrawEllipse(decor, w - 150f, h - 205f, 290f, 290f);
-                g.DrawEllipse(decor, w - 100f, h - 155f, 190f, 190f);
+                using (Bitmap logo = form.Icon.ToBitmap()) g.DrawImage(logo, new Rectangle(23, 25, 36, 36));
             }
-            RectangleF tile = new RectangleF(20f, 26f, 42f, 42f);
-            using (LinearGradientBrush lgb = new LinearGradientBrush(tile, Color.FromArgb(59, 130, 246), Color.FromArgb(34, 211, 238), 45f))
-            using (GraphicsPath path = PanelTheme.RoundPath(tile, 13f))
-                g.FillPath(lgb, path);
-            UiGlyphs.Draw(g, GlyphKind.Wheel, new RectangleF(tile.X + 9f, tile.Y + 9f, 24f, 24f), Color.White);
-            PanelTheme.DrawText(g, "桌面转盘", PanelTheme.GetFont(18f, FontStyle.Bold), Color.White, 72f, 24f, w - 82f, 26f, StringAlignment.Near, StringAlignment.Center);
-            PanelTheme.DrawText(g, "控制面板  ·  CONTROL CENTER", PanelTheme.GetFont(9.5f), Color.FromArgb(125, 211, 252), 73f, 49f, w - 82f, 18f, StringAlignment.Near, StringAlignment.Center);
-            PanelTheme.DrawText(g, "设置导航", PanelTheme.GetFont(10.5f, FontStyle.Bold), Color.FromArgb(105, 126, 160), 26f, 82f, w - 40f, 16f, StringAlignment.Near, StringAlignment.Center);
+            else UiGlyphs.Draw(g, GlyphKind.Wheel, new RectangleF(23, 25, 36, 36), PanelTheme.Accent);
+            PanelTheme.DrawText(g, "桌面转盘", PanelTheme.GetFont(16f, FontStyle.Bold), PanelTheme.Classic ? Color.White : PanelTheme.TextPrimary,
+                72, 20, w - 80, 24, StringAlignment.Near, StringAlignment.Center);
+            PanelTheme.DrawText(g, "控制面板", PanelTheme.GetFont(12f), PanelTheme.Classic ? Color.LightGray : PanelTheme.TextSecondary,
+                72, 44, w - 80, 20, StringAlignment.Near, StringAlignment.Center);
+            DrawFooter(g, _githubRect, "GitHub 开源仓库  ↗", GlyphKind.Folder, _footerHover == 1);
+            DrawFooter(g, _versionRect, "检查更新    v" + AppVersion.Current, GlyphKind.Update, _footerHover == 2);
+        }
 
-            RectangleF gh = _githubRect;
-            bool ghHover = _footerHover == 1;
-            using (LinearGradientBrush gb = new LinearGradientBrush(gh, Color.FromArgb(ghHover ? 46 : 24, 255, 255, 255), Color.FromArgb(ghHover ? 30 : 12, 125, 211, 252), 20f))
-            using (GraphicsPath gp = PanelTheme.RoundPath(gh, 11f))
-                g.FillPath(gb, gp);
-            PanelTheme.DrawRound(g, gh, 11f, Color.FromArgb(ghHover ? 90 : 40, 191, 219, 254), 1f);
-            PanelTheme.DrawText(g, "GitHub 开源仓库  ↗", PanelTheme.GetFont(11.2f, FontStyle.Bold), Color.FromArgb(ghHover ? 255 : 226, 240, 255), gh.X, gh.Y, gh.Width, gh.Height, StringAlignment.Center, StringAlignment.Center);
-
-            RectangleF vr = _versionRect;
-            bool verHover = _footerHover == 2;
-            PanelTheme.FillRound(g, vr, 11f, Color.FromArgb(verHover ? 54 : 26, 255, 255, 255));
-            PanelTheme.DrawRound(g, vr, 11f, Color.FromArgb(verHover ? 96 : 42, 125, 211, 252), 1f);
-            PanelTheme.DrawText(g, "v" + AppVersion.Current + "  ·  检查更新  ↻", PanelTheme.GetFont(9.4f, FontStyle.Bold), Color.FromArgb(verHover ? 255 : 173, 226, 255), vr.X, vr.Y, vr.Width, vr.Height, StringAlignment.Center, StringAlignment.Center);
+        private void DrawFooter(Graphics g, RectangleF row, string title, GlyphKind glyph, bool hover)
+        {
+            if (hover) PanelTheme.FillRound(g, row, 5, PanelTheme.Classic ? Color.FromArgb(28, Color.White) : Color.FromArgb(10, 0, 0, 0));
+            if (glyph == GlyphKind.Folder && _githubMark != null)
+            {
+                if (PanelTheme.Classic) using (SolidBrush b = new SolidBrush(Color.White))
+                    g.FillEllipse(b, row.X + 6, row.Y + 5, 24, 24);
+                g.DrawImage(_githubMark, new RectangleF(row.X + 8, row.Y + 7, 20, 20));
+            }
+            else UiGlyphs.Draw(g, glyph, new RectangleF(row.X + 10, row.Y + 9, 16, 16), PanelTheme.Accent);
+            PanelTheme.DrawText(g, title, PanelTheme.GetFont(12.5f), PanelTheme.Classic ? Color.LightGray : PanelTheme.TextSecondary,
+                row.X + 40, row.Y, row.Width - 42, row.Height, StringAlignment.Near, StringAlignment.Center);
         }
 
         protected override void OnMouseMove(MouseEventArgs e)

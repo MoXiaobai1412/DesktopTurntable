@@ -199,6 +199,8 @@ internal static class PanelScrollTests
     {
         Console.WriteLine("wheel gesture / boundary landings and transition cooldown");
         NavigateAndWait("general", 650);
+        CurrentPage().AutoScrollPosition = new Point(0, MaxScroll(CurrentPage()));
+        Pump(100);
         string firstNext = SpaceEnabled() ? "space-settings" : "appearance-settings";
         // Three notches cross the threshold; the fourth and fifth belong to the same fast burst
         // and must be swallowed while the page is fading / in its post-transition cooldown.
@@ -298,12 +300,15 @@ internal static class PanelScrollTests
         Panel icons = CurrentPage();
         Check(CurrentKey() == "icons" && ScrollY(icons) == 0 && LayoutIsSane(icons),
             "leaving a scrolled page shows the custom icon page at its top without a blank band");
-        int iconsMax = MaxScroll(icons);
+        WheelBurst(120, 3, 25);
+        Pump(900);
+        Check(CurrentKey() == "backdrop-store" && ScrollY(CurrentPage()) == 0,
+            "effect store is directly above custom icons");
         WheelBurst(120, 3, 25);
         Pump(900);
         backdrop = CurrentPage();
         Check(CurrentKey() == "backdrop-home" && ScrollY(backdrop) == 0,
-            "wheel up at the top of custom icons returns to the backdrop page top");
+            "wheel up from effect store returns to the backdrop page top");
         Check(LayoutIsSane(backdrop), "returned backdrop page has no oversized blank area");
     }
 

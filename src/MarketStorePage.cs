@@ -441,9 +441,9 @@ namespace DesktopTurntable
             float s = PanelTheme.UiScale;
             float w = Width / s, h = Height / s;
             RectangleF card = new RectangleF(1f, 1f, w - 2f, h - 2f);
-            PanelTheme.FillRound(g, card, 15f, PanelTheme.Card);
+            PanelTheme.FillRound(g, card, 6f, PanelTheme.Card);
             Color border = Evaluation.UpdateAvailable ? Color.FromArgb(253, 186, 116) : (_hover ? Color.FromArgb(191, 219, 254) : PanelTheme.Border);
-            PanelTheme.DrawRound(g, card, 15f, border, 1f);
+            PanelTheme.DrawRound(g, card, 6f, border, 1f);
             int contentRight = (int)Math.Round(ArrangeButtons() / s);
             float textW = Math.Max(80f, contentRight - 32f);
             MarketItem item = Evaluation.Item;
@@ -458,7 +458,7 @@ namespace DesktopTurntable
             string desc = Evaluation.Conflict ? Evaluation.Reason : item.Description;
             Color descColor = Evaluation.Conflict ? Color.FromArgb(190, 24, 93) : PanelTheme.TextSecondary;
             PanelTheme.DrawText(g, desc, PanelTheme.GetFont(11.6f), descColor, 20f, 55f, textW, 18f, StringAlignment.Near, StringAlignment.Center, false, true);
-            PanelTheme.DrawHoverGlow(g, card, 15f, _glow.Amount);
+            PanelTheme.DrawHoverGlow(g, card, 6f, _glow.Amount);
         }
 
         protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }

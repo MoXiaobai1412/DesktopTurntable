@@ -65,10 +65,8 @@ namespace DesktopTurntable
             float s = PanelTheme.UiScale;
             float w = Width / s, h = Height / s;
             RectangleF tile = new RectangleF(0.5f, 0.5f, w - 1f, h - 1f);
-            using (LinearGradientBrush brush = new LinearGradientBrush(tile, Color.FromArgb(30, 41, 59), Color.FromArgb(39, 52, 84), 125f))
-                using (GraphicsPath path = PanelTheme.RoundPath(tile, 20f)) g.FillPath(brush, path);
-            using (Pen glow = new Pen(Color.FromArgb(50, 96, 165, 250), 1.5f))
-                using (GraphicsPath path = PanelTheme.RoundPath(new RectangleF(3f, 3f, w - 6f, h - 6f), 17f)) g.DrawPath(glow, path);
+            PanelTheme.FillRound(g, tile, 6, Color.FromArgb(228, 232, 238));
+            PanelTheme.DrawRound(g, tile, 6, PanelTheme.Border, 1);
             if (_image != null)
             {
                 float side = Math.Min(w, h) * 0.56f;
@@ -83,11 +81,11 @@ namespace DesktopTurntable
                     g.DrawString("SVG", PanelTheme.GetFont(15f, FontStyle.Bold), dim, new RectangleF(0, 0, w, h - 16f), sf);
             }
             string badge = _badgeOverride ?? (_custom ? "自定义 SVG" : "默认图标");
-            if (string.IsNullOrEmpty(badge)) { badge = ""; }
+            if (string.IsNullOrEmpty(badge)) return;
             float bw = _badgeOverride != null ? Math.Max(64f, g.MeasureString(badge, PanelTheme.GetFont(10.5f, FontStyle.Bold)).Width + 18f) : (_custom ? 78f : 64f);
             if (bw <= 0f) return;
             RectangleF pill = new RectangleF((w - bw) / 2f, h - 25f, bw, 18f);
-            PanelTheme.FillRound(g, pill, 9f, _custom ? Color.FromArgb(245, 37, 99, 235) : Color.FromArgb(50, 148, 163, 184));
+            PanelTheme.FillRound(g, pill, 4f, _custom ? PanelTheme.Accent : PanelTheme.TextSecondary);
             PanelTheme.DrawText(g, badge, PanelTheme.GetFont(10.5f, FontStyle.Bold), Color.White, pill.X, pill.Y + 0.5f, pill.Width, pill.Height, StringAlignment.Center, StringAlignment.Center);
         }
     }
@@ -225,17 +223,9 @@ namespace DesktopTurntable
             PanelTheme.SetQuality(g);
             float s = PanelTheme.UiScale;
             float w = ClientSize.Width / s, h = ClientSize.Height / s;
-            RectangleF hero = new RectangleF(0, 0, w, 112f);
-            using (LinearGradientBrush brush = new LinearGradientBrush(hero, Color.FromArgb(29, 78, 216), Color.FromArgb(6, 182, 212), 15f))
-                g.FillRectangle(brush, new RectangleF(0, 0, w, 112f));
-            using (SolidBrush deco = new SolidBrush(Color.FromArgb(24, 255, 255, 255)))
-            {
-                g.FillEllipse(deco, w - 190f, -64f, 230f, 230f);
-                g.FillEllipse(deco, w - 92f, 24f, 120f, 120f);
-            }
-            PanelTheme.DrawText(g, "自定义常用项", PanelTheme.GetFont(21f, FontStyle.Bold), Color.White, 40f, 22f, w - 80f, 32f, StringAlignment.Near, StringAlignment.Center);
-            PanelTheme.DrawText(g, "为转盘空间内环的常用项设置专属名称与 SVG 图标。", PanelTheme.GetFont(12.5f), Color.FromArgb(225, 255, 255, 255), 40f, 58f, w - 80f, 22f, StringAlignment.Near, StringAlignment.Center);
-            PanelTheme.DrawText(g, "自定义后第一层会显示新的名称与图标；随时可以恢复默认。", PanelTheme.GetFont(11f), Color.FromArgb(190, 255, 255, 255), 40f, 82f, w - 80f, 18f, StringAlignment.Near, StringAlignment.Center);
+            PanelTheme.DrawText(g, "自定义常用项", PanelTheme.GetFont(21f, FontStyle.Bold), PanelTheme.TextPrimary, 40f, 22f, w - 80f, 32f, StringAlignment.Near, StringAlignment.Center);
+            PanelTheme.DrawText(g, "为转盘空间内环的常用项设置专属名称与 SVG 图标。", PanelTheme.GetFont(12.5f), PanelTheme.TextSecondary, 40f, 58f, w - 80f, 22f, StringAlignment.Near, StringAlignment.Center);
+            PanelTheme.DrawText(g, "自定义后第一层会显示新的名称与图标；随时可以恢复默认。", PanelTheme.GetFont(11f), PanelTheme.TextSecondary, 40f, 82f, w - 80f, 18f, StringAlignment.Near, StringAlignment.Center);
 
             PanelTheme.DrawText(g, "常用项  ·  " + _pinPath, PanelTheme.GetFont(11.5f), PanelTheme.TextSecondary, 40f, 122f, w - 80f, 20f, StringAlignment.Near, StringAlignment.Center, false, true);
             PanelTheme.DrawText(g, "显示名称", PanelTheme.GetFont(12.5f, FontStyle.Bold), PanelTheme.TextPrimary, 40f, 151f, 200f, 20f, StringAlignment.Near, StringAlignment.Center);
@@ -387,7 +377,7 @@ namespace DesktopTurntable
     internal sealed class IconLibraryPickerBoard : Control
     {
         private List<CustomIconEntry> _entries = new List<CustomIconEntry>();
-        private readonly List<Bitmap> _previews = new List<Bitmap>();
+        private readonly IconPreviewCache _previews = new IconPreviewCache();
         private readonly Dictionary<string, int> _usage = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         private string _selectedId = "";
         private int _hoverIndex = -1;
@@ -405,27 +395,25 @@ namespace DesktopTurntable
         {
             _entries = entries ?? new List<CustomIconEntry>();
             _selectedId = selectedId ?? "";
-            for (int i = 0; i < _previews.Count; i++) { if (_previews[i] != null) { try { _previews[i].Dispose(); } catch { } } }
             _previews.Clear();
             _usage.Clear();
-            for (int i = 0; i < _entries.Count; i++)
+            foreach (string pin in SpacePins.Load())
             {
-                Bitmap preview = null;
-                try { preview = CustomIconLibrary.Render(_entries[i].Id, 96); } catch { preview = null; }
-                _previews.Add(preview);
-                try { _usage[_entries[i].Id] = IconRepository.PinsUsing(_entries[i].Id).Count; } catch { _usage[_entries[i].Id] = 0; }
+                SpacePinProfile profile = SpacePinStore.Get(pin);
+                if (profile == null || string.IsNullOrEmpty(profile.IconId)) continue;
+                int count;
+                _usage.TryGetValue(profile.IconId, out count);
+                _usage[profile.IconId] = count + 1;
             }
+            // A double buffer as tall as the entire library can exceed the bitmap size limit.
+            DoubleBuffered = _entries.Count <= 12;
             _hoverIndex = -1;
             Invalidate();
         }
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing)
-            {
-                for (int i = 0; i < _previews.Count; i++) { if (_previews[i] != null) { try { _previews[i].Dispose(); } catch { } } }
-                _previews.Clear();
-            }
+            if (disposing) _previews.Clear();
             base.Dispose(disposing);
         }
 
@@ -463,30 +451,28 @@ namespace DesktopTurntable
             if (_entries.Count == 0)
             {
                 RectangleF empty = new RectangleF(0.5f, 0.5f, Math.Max(10f, w - 1f), 98f);
-                PanelTheme.FillRound(g, empty, 16f, PanelTheme.Card);
-                PanelTheme.DrawRound(g, empty, 16f, PanelTheme.Border, 1f);
+                PanelTheme.FillRound(g, empty, 6f, PanelTheme.Card);
+                PanelTheme.DrawRound(g, empty, 6f, PanelTheme.Border, 1f);
                 PanelTheme.DrawText(g, "图标库里还没有 SVG 图标", PanelTheme.GetFont(15f, FontStyle.Bold), PanelTheme.TextPrimary, 0f, 24f, w, 24f, StringAlignment.Center, StringAlignment.Center);
                 PanelTheme.DrawText(g, "请返回常用项窗口上传，或在「自定义图标」页导入 SVG。", PanelTheme.GetFont(12f), PanelTheme.TextSecondary, 0f, 56f, w, 22f, StringAlignment.Center, StringAlignment.Center);
                 return;
             }
-            for (int i = 0; i < _entries.Count; i++)
+            int first = Math.Max(0, (int)(e.ClipRectangle.Top / (112f * s))) * Columns;
+            int end = Math.Min(_entries.Count, (int)Math.Ceiling(e.ClipRectangle.Bottom / (112f * s)) * Columns);
+            for (int i = first; i < end; i++)
             {
                 CustomIconEntry entry = _entries[i];
                 RectangleF card = CardRect(i, s);
                 bool selected = string.Equals(entry.Id, _selectedId, StringComparison.OrdinalIgnoreCase);
                 bool hover = i == _hoverIndex;
                 Color fill = hover ? PanelTheme.AccentSoft : (selected ? Color.FromArgb(248, 250, 255) : PanelTheme.Card);
-                PanelTheme.FillRound(g, card, 15f, fill);
-                PanelTheme.DrawRound(g, card, 15f, selected ? PanelTheme.Accent : (hover ? PanelTheme.BorderStrong : PanelTheme.Border), selected ? 1.8f : 1f);
+                PanelTheme.FillRound(g, card, 6f, fill);
+                PanelTheme.DrawRound(g, card, 6f, selected ? PanelTheme.Accent : (hover ? PanelTheme.BorderStrong : PanelTheme.Border), selected ? 1.8f : 1f);
 
                 RectangleF tile = new RectangleF(card.X + 14f, card.Y + 23f, 56f, 56f);
-                using (LinearGradientBrush brush = new LinearGradientBrush(tile, Color.FromArgb(30, 41, 59), Color.FromArgb(51, 65, 85), 125f))
-                using (GraphicsPath tilePath = PanelTheme.RoundPath(tile, 15f)) g.FillPath(brush, tilePath);
-                if (i < _previews.Count && _previews[i] != null)
-                {
-                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                    g.DrawImage(_previews[i], new RectangleF(tile.X + 7f, tile.Y + 7f, 42f, 42f));
-                }
+                PanelTheme.FillRound(g, tile, 5, Color.FromArgb(231, 235, 240));
+                Bitmap image = _previews.Get(i, entry.FilePath);
+                if (image != null) g.DrawImage(image, new RectangleF(tile.X + 7, tile.Y + 7, 42, 42));
 
                 float textX = tile.Right + 13f;
                 float textW = Math.Max(40f, card.Right - textX - 14f);
@@ -503,7 +489,9 @@ namespace DesktopTurntable
         {
             float s = PanelTheme.UiScale;
             PointF p = new PointF(x / s, y / s);
-            for (int i = 0; i < _entries.Count; i++) if (CardRect(i, s).Contains(p)) return i;
+            int first = Math.Max(0, (int)(p.Y / 112)) * Columns;
+            for (int i = first; i < Math.Min(first + Columns, _entries.Count); i++)
+                if (CardRect(i, s).Contains(p)) return i;
             return -1;
         }
 
@@ -601,17 +589,9 @@ namespace DesktopTurntable
             PanelTheme.SetQuality(g);
             float s = PanelTheme.UiScale;
             float w = ClientSize.Width / s;
-            RectangleF hero = new RectangleF(0, 0, w, 110f);
-            using (LinearGradientBrush brush = new LinearGradientBrush(hero, Color.FromArgb(29, 78, 216), Color.FromArgb(6, 182, 212), 15f))
-                g.FillRectangle(brush, new RectangleF(0, 0, w, 110f));
-            using (SolidBrush deco = new SolidBrush(Color.FromArgb(24, 255, 255, 255)))
-            {
-                g.FillEllipse(deco, w - 190f, -68f, 230f, 230f);
-                g.FillEllipse(deco, w - 92f, 22f, 120f, 120f);
-            }
-            PanelTheme.DrawText(g, "从图标库选择图标", PanelTheme.GetFont(21f, FontStyle.Bold), Color.White, 32f, 18f, w - 64f, 32f, StringAlignment.Near, StringAlignment.Center);
-            PanelTheme.DrawText(g, "点选一个已收藏的 SVG，立即预览；保存修改后即可绑定到当前常用项。", PanelTheme.GetFont(12.5f), Color.FromArgb(230, 255, 255, 255), 32f, 54f, w - 64f, 22f, StringAlignment.Near, StringAlignment.Center);
-            PanelTheme.DrawText(g, "素材不够？到阿里巴巴矢量图标库 iconfont.cn 下载 SVG，再返回上传。", PanelTheme.GetFont(11f), Color.FromArgb(200, 255, 255, 255), 32f, 80f, w - 64f, 18f, StringAlignment.Near, StringAlignment.Center);
+            PanelTheme.DrawText(g, "从图标库选择图标", PanelTheme.GetFont(21f, FontStyle.Bold), PanelTheme.TextPrimary, 32f, 18f, w - 64f, 32f, StringAlignment.Near, StringAlignment.Center);
+            PanelTheme.DrawText(g, "点选一个已收藏的 SVG，立即预览；保存修改后即可绑定到当前常用项。", PanelTheme.GetFont(12.5f), PanelTheme.TextSecondary, 32f, 54f, w - 64f, 22f, StringAlignment.Near, StringAlignment.Center);
+            PanelTheme.DrawText(g, "素材不够？到阿里巴巴矢量图标库 iconfont.cn 下载 SVG，再返回上传。", PanelTheme.GetFont(11f), PanelTheme.TextSecondary, 32f, 80f, w - 64f, 18f, StringAlignment.Near, StringAlignment.Center);
             PanelTheme.DrawText(g, "共 " + _entries.Count + " 个可复用图标 · 单击即可选择 · Esc 取消", PanelTheme.GetFont(11f), PanelTheme.TextSecondary, 28f, ClientSize.Height / s - 44f, 420f, 24f, StringAlignment.Near, StringAlignment.Center);
         }
 

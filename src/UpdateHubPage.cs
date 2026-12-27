@@ -265,15 +265,15 @@ namespace DesktopTurntable
             int cw = Math.Max(200, (int)Math.Round(W) - margin * 2);
             const int statusH = 128, buttonH = 34;
             _status.SetBounds(P(margin), P(top), P(cw), P(statusH));
-            int rowY = top + statusH + 12;
+            int rowY = top + statusH + 8;
             _checkButton.SetBounds(P(margin), P(rowY), P(118), P(buttonH));
             _updateButton.SetBounds(P(margin + 118 + 10), P(rowY), P(160), P(buttonH));
             _releaseButton.SetBounds(P(margin + 118 + 10 + 160 + 10), P(rowY), P(138), P(buttonH));
-            int cardsY = rowY + buttonH + 14;
+            int cardsY = rowY + buttonH + 8;
             int half = (cw - 16) / 2;
             _startupCard.SetBounds(P(margin), P(cardsY), P(half), P(88));
             _autoCard.SetBounds(P(margin + half + 16), P(cardsY), P(half), P(88));
-            int y = cardsY + 88 + 16;
+            int y = cardsY + 88 + 10;
             _manualHint.SetBounds(P(margin), P(y), P(cw), P(22));
             y += 22 + 8;
             AutoScrollMinSize = new Size(0, P(y));
@@ -315,14 +315,14 @@ namespace DesktopTurntable
             PanelTheme.SetQuality(g);
             float w = Width / PanelTheme.UiScale, h = Height / PanelTheme.UiScale;
             RectangleF card = new RectangleF(0.5f, 0.5f, w - 1f, h - 1f);
-            PanelTheme.FillRound(g, card, 16f, PanelTheme.Card);
+            PanelTheme.FillRound(g, card, 6f, PanelTheme.Card);
             UpdateProgressSnapshot progress = UpdateProgress.Snapshot();
             if (progress.Active)
             {
                 DrawProgress(g, card, w, h, progress);
                 return;
             }
-            PanelTheme.DrawRound(g, card, 16f, PanelTheme.Border, 1f);
+            PanelTheme.DrawRound(g, card, 6f, PanelTheme.Border, 1f);
 
             // Current version chip and caption, top-left.
             string version = "v" + AppVersion.Current;
@@ -348,11 +348,11 @@ namespace DesktopTurntable
             PanelTheme.DrawText(g, badge, badgeFont, badgeText, br.X, br.Y, br.Width, br.Height, StringAlignment.Center, StringAlignment.Center);
 
             // Headline and a short explanation.
-            PanelTheme.DrawText(g, Headline, PanelTheme.GetFont(20f, FontStyle.Bold), PanelTheme.TextPrimary,
+            PanelTheme.DrawText(g, Headline, PanelTheme.GetFont(16f, FontStyle.Bold), PanelTheme.TextPrimary,
                 24f, 48f, w - 48f, 30f, StringAlignment.Near, StringAlignment.Center, false, true);
             PanelTheme.DrawText(g, Detail, PanelTheme.GetFont(12f), PanelTheme.TextSecondary,
                 24f, 82f, w - 48f, 42f, StringAlignment.Near, StringAlignment.Near, true, true);
-            PanelTheme.DrawHoverGlow(g, card, 16f, _glow.Amount);
+            PanelTheme.DrawHoverGlow(g, card, 6f, _glow.Amount);
         }
 
         private void DrawProgress(Graphics g, RectangleF card, float w, float h, UpdateProgressSnapshot progress)

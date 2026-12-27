@@ -60,6 +60,7 @@ internal static class SpaceTests
             Scenario_HubReleaseOpensFolder();
             Scenario_CloseButtonAndTabs();
             Scenario_WindowExpansion();
+            Scenario_CommunicationApps();
         }
         catch (Exception ex)
         {
@@ -1032,6 +1033,195 @@ internal static class SpaceTests
         {
             WheelSpaceBuilder.TestWindows = savedWindows;
             SpacePins.Save(new List<string> { _folderPin, _appPin });
+        }
+    }
+
+    /// <summary>Hover a communication app slot and wait until the form reports it as the active hover.</summary>
+    private static bool HoverCommunication(string id)
+    {
+        return WaitFor(delegate
+        {
+            return OnWheel(delegate
+            {
+                WheelForm f = _c.TestForm;
+                WheelLayout l = f.CurrentLayout;
+                LoadedPage p = f.Page;
+                if (l == null || p == null) return false;
+                for (int i = 0; i < l.Items.Count; i++)
+                {
+                    PlacedItem it = l.Items[i];
+                    int idx = it.ItemIndex;
+                    if (idx < 0 || idx >= p.Items.Count) continue;
+                    WheelItem item = p.Items[idx];
+                    if (item.SpaceKind != WheelItem.KindSpaceComm || item.CommAppId != id) continue;
+                    _hoverX = (int)Math.Round(it.X);
+                    _hoverY = (int)Math.Round(it.Y);
+                    _c.TestSetCursor(_hoverX, _hoverY);
+                    _c.TestMouse(Native.WM_MOUSEMOVE, _hoverX, _hoverY, 0);
+                    return _c.TestHover == i;
+                }
+                return false;
+            });
+        }, 2500);
+    }
+
+    private static void Scenario_CommunicationApps()
+    {
+        Console.WriteLine("Communication apps on the wheel space");
+        int n;
+        Check(CommunicationApps.TryParseUnreadText("微信（3条未读）", out n) && n == 3, "parses 'N条未读'");
+        Check(CommunicationApps.TryParseUnreadText("未读消息 12", out n) && n == 12, "parses '未读消息 N'");
+        Check(CommunicationApps.TryParseUnreadText("新消息5条", out n) && n == 5, "parses '新消息N条'");
+        Check(CommunicationApps.TryParseUnreadText("暂无未读", out n) && n == 0, "parses an explicit zero");
+        Check(!CommunicationApps.TryParseUnreadText("微信", out n), "a bare app name is unknown, not zero");
+        Check(!CommunicationApps.TryParseUnreadText("新消息", out n), "text without a number is unknown");
+        string[] wechatNames = new string[] { "Weixin", "WeChat" };
+        Check(CommunicationApps.TestTryParseTitleUnread("微信(3)", "微信", wechatNames, out n) && n == 3,
+            "a title starting with the app name reports its bracketed unread count");
+        Check(CommunicationApps.TestTryParseTitleUnread("WeChat (12)", "微信", wechatNames, out n) && n == 12,
+            "an English process-name title also reports its bracketed count");
+        Check(CommunicationApps.TestTryParseTitleUnread("微信（暂无未读）", "微信", wechatNames, out n) && n == 0,
+            "an explicit zero in the title stays known zero");
+        Check(!CommunicationApps.TestTryParseTitleUnread("张三(5)", "微信", wechatNames, out n),
+            "a chat title with a bracketed number is not mistaken for the app's unread count");
+
+        List<CommAppInfo> savedApps = CommunicationApps.TestApps;
+        List<OpenWindowInfo> savedWindows = WheelSpaceBuilder.TestWindows;
+        List<string> savedPins = SpacePins.Load();
+        IntPtr qqHwnd = new IntPtr(0x7777);
+        IntPtr wxHwnd = new IntPtr(0x6666);
+        IntPtr ddHwnd = new IntPtr(0x5555);
+        IntPtr normalHwnd = new IntPtr(0x4444);
+        IntPtr wxChildHwnd = new IntPtr(0x3333);
+        IntPtr wxSiblingHwnd = new IntPtr(0x3334);
+        string ordinaryPath = Path.Combine(Environment.SystemDirectory, "cmd.exe");
+        List<CommAppInfo> apps = new List<CommAppInfo>();
+        apps.Add(new CommAppInfo { Id = "qq", DisplayName = "QQ", ExePath = _appPin, ProcessId = 7001, Hwnd = qqHwnd, Visible = false, UnreadKnown = true, UnreadCount = 5 });
+        apps.Add(new CommAppInfo { Id = "wechat", DisplayName = "微信", ExePath = _appPin, ProcessId = 7002, Hwnd = wxHwnd, Visible = true, Minimized = true, UnreadKnown = false });
+        apps.Add(new CommAppInfo { Id = "dingtalk", DisplayName = "钉钉", ExePath = _appPin, ProcessId = 7003, Hwnd = ddHwnd, Visible = true, UnreadKnown = true, UnreadCount = 0 });
+        CommunicationApps.TestApps = apps;
+        WheelSpaceBuilder.TestWindows = new List<OpenWindowInfo>();
+        WheelSpaceBuilder.TestWindows.Add(new OpenWindowInfo { Hwnd = wxHwnd, Title = "微信", ProcessPath = _appPin });
+        // A minimized WeChat is also visible to the ordinary window scan, and Qt may expose
+        // several top-level windows of the same process. None of them may become a second icon.
+        WheelSpaceBuilder.TestWindows.Add(new OpenWindowInfo { Hwnd = wxChildHwnd, Title = "微信 - 另一个窗口", ProcessPath = _appPin, ProcessId = 7999 });
+        WheelSpaceBuilder.TestWindows.Add(new OpenWindowInfo { Hwnd = wxSiblingHwnd, Title = "微信 - 同一进程", ProcessPath = ordinaryPath, ProcessId = 7002 });
+        WheelSpaceBuilder.TestWindows.Add(new OpenWindowInfo { Hwnd = normalHwnd, Title = "普通测试窗口", ProcessPath = ordinaryPath });
+        SpacePins.Save(new List<string>());
+        try
+        {
+            int pins, windows, residents;
+            LoadedPage page = WheelSpaceBuilder.Build(null, out pins, out windows, out residents);
+            try
+            {
+                Check(pins == 0 && residents == 1 && windows == 4, "three communication apps plus one ordinary window count in the window ring (pins " + pins + ", residents " + residents + ", windows " + windows + ")");
+                int first = residents;
+                string listed = "";
+                for (int i = 0; i < page.Items.Count; i++) listed += page.Items[i].Entry.Name + "/" + page.Items[i].SpaceKind + "/0x" + page.Items[i].WindowHandle.ToInt64().ToString("X") + " ";
+                Check(page.Items.Count == 5, "page holds the resident, three apps and the ordinary window (got " + listed + ")");
+                Check(page.Items[first].SpaceKind == WheelItem.KindSpaceComm && page.Items[first].CommAppId == "qq"
+                    && page.Items[first].CommUnreadKnown && page.Items[first].CommUnreadCount == 5
+                    && page.Items[first].WindowHandle == qqHwnd, "tray-hidden QQ is kept with its known unread count and handle");
+                Check(page.Items[first + 1].SpaceKind == WheelItem.KindSpaceComm && page.Items[first + 1].CommAppId == "wechat"
+                    && !page.Items[first + 1].CommUnreadKnown && page.Items[first + 1].WindowHandle == wxHwnd, "hidden WeChat with no exposed count stays unknown");
+                Check(page.Items[first + 2].SpaceKind == WheelItem.KindSpaceComm && page.Items[first + 2].CommAppId == "dingtalk"
+                    && page.Items[first + 2].CommUnreadKnown && page.Items[first + 2].CommUnreadCount == 0, "known zero unread is preserved");
+                Check(first + 3 < page.Items.Count && page.Items[first + 3].SpaceKind == WheelItem.KindSpaceWindow && page.Items[first + 3].WindowHandle == normalHwnd, "ordinary windows follow the communication apps");
+                bool duplicate = false;
+                for (int i = 0; i < page.Items.Count; i++)
+                    if (page.Items[i].SpaceKind == WheelItem.KindSpaceWindow && page.Items[i].WindowHandle == wxHwnd) duplicate = true;
+                Check(!duplicate, "the WeChat main window is not listed twice");
+                bool otherWechatWindow = false;
+                for (int i = 0; i < page.Items.Count; i++)
+                {
+                    if (page.Items[i].SpaceKind != WheelItem.KindSpaceWindow) continue;
+                    if (page.Items[i].WindowHandle == wxChildHwnd || page.Items[i].WindowHandle == wxSiblingHwnd) otherWechatWindow = true;
+                }
+                Check(!otherWechatWindow, "other WeChat windows from the same executable or process do not become ordinary window items");
+                Check(page.Items[first + 1].WindowHandle == wxHwnd,
+                    "the minimized WeChat keeps its own main-window handle and is not replaced by a child window");
+            }
+            finally { page.Dispose(); }
+
+            if (_c == null) { Check(false, "controller not available for communication gesture tests"); return; }
+            Check(StartSpaceAndWaitLoaded(), "space opens with communication apps");
+            Check(OnWheel(delegate
+            {
+                WheelLayout l = _c.TestForm.CurrentLayout;
+                if (!_c.TestSpaceMode || _c.TestSpacePinCount != 0 || _c.TestSpaceResidentCount != 1 || _c.TestSpaceWindowCount != 4) return false;
+                int comm = 0, outer = 0, normal = 0;
+                for (int i = 0; i < l.Items.Count; i++)
+                {
+                    if (l.Items[i].Ring == 0) continue;
+                    outer++;
+                    WheelItem it = _c.TestForm.Page.Items[l.Items[i].ItemIndex];
+                    if (it.SpaceKind == WheelItem.KindSpaceComm) comm++;
+                    else if (it.SpaceKind == WheelItem.KindSpaceWindow) normal++;
+                }
+                return outer == 5 && comm == 3 && normal == 1;
+            }), "communication apps occupy the outer ring alongside the resident");
+            Check(OnWheel(delegate
+            {
+                int red = BadgePixels(new WheelItem(new FolderEntry(), null) { SpaceKind = WheelItem.KindSpaceComm, CommUnreadKnown = true, CommUnreadCount = 7 }, false);
+                int unknown = BadgePixels(new WheelItem(new FolderEntry(), null) { SpaceKind = WheelItem.KindSpaceComm, CommUnreadKnown = false }, false)
+                    + BadgePixels(new WheelItem(new FolderEntry(), null) { SpaceKind = WheelItem.KindSpaceComm, CommUnreadKnown = false }, true);
+                int zero = BadgePixels(new WheelItem(new FolderEntry(), null) { SpaceKind = WheelItem.KindSpaceComm, CommUnreadKnown = true, CommUnreadCount = 0 }, false)
+                    + BadgePixels(new WheelItem(new FolderEntry(), null) { SpaceKind = WheelItem.KindSpaceComm, CommUnreadKnown = true, CommUnreadCount = 0 }, true);
+                return red > 30 && unknown == 0 && zero == 0;
+            }), "known unread draws a red badge, while unknown and zero draw no badge");
+            int switchesBefore = 0, launchesBefore = 0;
+            OnWheel(delegate { switchesBefore = _c.TestSwitchCount; launchesBefore = _c.TestLaunchCountValue; });
+            Check(HoverCommunication("qq"), "tray-hidden QQ can be highlighted");
+            ReleaseAtHover();
+            bool closed = WaitFor(delegate { return OnWheel(delegate { return !_c.TestActive; }); }, 1500);
+            Check(closed && OnWheel(delegate { return _c.TestSwitchCount == switchesBefore + 1 && _c.TestSwitchedHwnd == qqHwnd && _c.TestLaunchCountValue == launchesBefore; }),
+                "releasing on hidden QQ switches to its real window without launching a new instance");
+
+            CommunicationApps.TestApps = new List<CommAppInfo>();
+            CommunicationApps.TestApps.Add(new CommAppInfo { Id = "wechat", DisplayName = "微信", ExePath = _appPin, Hwnd = IntPtr.Zero, UnreadKnown = false });
+            WheelSpaceBuilder.TestWindows = new List<OpenWindowInfo>();
+            Check(StartSpaceAndWaitLoaded(), "space opens when a communication app has no window handle");
+            Check(HoverCommunication("wechat"), "communication item without a handle can be highlighted");
+            OnWheel(delegate { switchesBefore = _c.TestSwitchCount; launchesBefore = _c.TestLaunchCountValue; });
+            ReleaseAtHover();
+            WaitFor(delegate { return OnWheel(delegate { return !_c.TestActive; }); }, 1500);
+            Check(OnWheel(delegate { return _c.TestLaunchCountValue == launchesBefore + 1 && _c.TestSwitchCount == switchesBefore && string.Equals(_c.TestLaunchedPath, _appPin, StringComparison.OrdinalIgnoreCase); }),
+                "a communication app with no live window falls back to launching its executable");
+        }
+        catch (Exception ex)
+        {
+            _fail++;
+            Console.WriteLine("COMMUNICATION EXCEPTION: " + ex);
+            try { OnWheel(delegate { _c.TestSetButton(false); if (_c.TestActive) _c.TestKey(Native.WM_KEYDOWN, Native.VK_ESCAPE); }); } catch { }
+        }
+        finally
+        {
+            CommunicationApps.TestApps = savedApps;
+            WheelSpaceBuilder.TestWindows = savedWindows;
+            SpacePins.Save(savedPins);
+            WaitFor(delegate { return OnWheel(delegate { return !_c.TestActive; }); }, 1000);
+        }
+    }
+
+    private static int BadgePixels(WheelItem item, bool gray)
+    {
+        WheelForm f = _c.TestForm;
+        WheelLayout l = f.CurrentLayout;
+        if (l == null) return -1;
+        MethodInfo draw = typeof(WheelForm).GetMethod("DrawCommBadge", BindingFlags.Instance | BindingFlags.NonPublic);
+        using (Bitmap bmp = new Bitmap(320, 320))
+        using (Graphics g = Graphics.FromImage(bmp))
+        {
+            g.Clear(Color.Black);
+            draw.Invoke(f, new object[] { g, 160f, 160f, l, item, 40f, 1f });
+            int n = 0;
+            for (int y = 0; y < bmp.Height; y++)
+                for (int x = 0; x < bmp.Width; x++)
+                {
+                    Color c = bmp.GetPixel(x, y);
+                    if (gray ? (c.B > c.R + 10 && c.R > 40 && c.B < 200 && c.G > c.R) : (c.R > 180 && c.G < 120 && c.B < 130)) n++;
+                }
+            return n;
         }
     }
 
