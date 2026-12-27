@@ -20,6 +20,34 @@ namespace DesktopTurntable
         private ToolStripMenuItem _spaceItem;
         private bool _exiting;
         private bool _restartPending;
+        internal bool RestartRequested { get; private set; }
+        private readonly System.Collections.Generic.List<WheelResidentPlugin> _running =
+            new System.Collections.Generic.List<WheelResidentPlugin>();
+
+        private void QueueResidentSync()
+        {
+            try { _invoker.BeginInvoke(new Action(SyncResidents)); }
+            catch (InvalidOperationException) { }
+        }
+
+        private void SyncResidents()
+        {
+            if (_exiting) return;
+            var entries = WheelExpansionRegistry.EnabledResidents();
+            for (int i = _running.Count - 1; i >= 0; i--)
+            {
+                if (entries.Exists(e => ReferenceEquals(e.Expansion, _running[i]))) continue;
+                try { _running[i].StopResident(); } catch (Exception ex) { AppLog.Error("Stop resident", ex); }
+                _running.RemoveAt(i);
+            }
+            foreach (var entry in entries)
+            {
+                WheelResidentPlugin plugin = entry.Expansion as WheelResidentPlugin;
+                if (plugin == null || _running.Contains(plugin)) continue;
+                try { plugin.StartResident(); _running.Add(plugin); }
+                catch (Exception ex) { AppLog.Error("Start resident", ex); ReportError(plugin.DisplayName + " 启动失败"); }
+            }
+        }
 
         public TrayContext(WheelController controller)
         {
@@ -54,6 +82,8 @@ namespace DesktopTurntable
             _tray.ContextMenuStrip = _menu;
             _tray.DoubleClick += delegate { OpenControlPanel("overview"); };
             _tray.Visible = true;
+            WheelExpansionRegistry.ResidentsChanged += QueueResidentSync;
+            QueueResidentSync();
 
             _tray.ShowBalloonTip(4000, "桌面转盘", "长按桌面文件夹 0.5 秒，拖动到图标上松开即可启动。", ToolTipIcon.Info);
             AppLog.Debug("Tray started, enabled=" + AppSettings.IsEnabled());
@@ -78,6 +108,12 @@ namespace DesktopTurntable
             _menu.Items.Add(_spaceItem);
             _menu.Items.Add(new ToolStripSeparator());
 
+            _menu.Items.Add("重启", null, delegate
+            {
+                if (_exiting || _restartPending) return;
+                RestartRequested = true;
+                ShutdownAndExit();
+            });
             ToolStripMenuItem exit = new ToolStripMenuItem("退出");
             exit.Click += OnExit;
             _menu.Items.Add(exit);
@@ -160,6 +196,8 @@ namespace DesktopTurntable
 
             protected override void WndProc(ref Message m)
             {
+                if (m.Msg == 0x0016 && m.WParam != IntPtr.Zero && _instance != null) // WM_ENDSESSION
+                    _instance.StopResidents();
                 if (m.Msg == Native.WM_COPYDATA)
                 {
                     string path = SpacePinCommand.DecodeCopyData(m.LParam);
@@ -287,6 +325,14 @@ namespace DesktopTurntable
         }
 
 
+        private void StopResidents()
+        {
+            WheelExpansionRegistry.ResidentsChanged -= QueueResidentSync;
+            foreach (var plugin in _running)
+                try { plugin.StopResident(); } catch (Exception ex) { AppLog.Error("Stop resident", ex); }
+            _running.Clear();
+        }
+
         private void OnExit(object sender, EventArgs e)
         {
             ShutdownAndExit();
@@ -297,6 +343,7 @@ namespace DesktopTurntable
         {
             if (_exiting) return;
             _exiting = true;
+            StopResidents();
             _instance = null;
             try
             {

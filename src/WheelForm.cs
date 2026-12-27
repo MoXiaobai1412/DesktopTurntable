@@ -1396,7 +1396,7 @@ namespace DesktopTurntable
                         string hoverLabel = item == null ? "" : item.Name;
                         if (expItem != null && expItem.WheelAdjustable && expItem.ArcProgress >= 0f)
                             hoverLabel += " " + (int)Math.Round(Math.Max(0f, Math.Min(1f, expItem.ArcProgress)) * 100f) + "%";
-                        DrawItemLabelColored(g, hoverLabel, x, y, L.IconPx, lc, hp > 0.6f);
+                        DrawItemLabelColored(g, hoverLabel, x, y, L.IconPx, lc, hp > 0.6f, expItem != null && expItem.AlwaysShowTitle);
                         if (i == _hoverIndex && item != null && item.SpaceKind == WheelItem.KindSpaceWindow)
                         {
                             DrawCloseBadge(g, x, y, L, hp, _closeHot);
@@ -1453,7 +1453,7 @@ namespace DesktopTurntable
                         DrawFallbackGlyph(g, item == null ? "?" : item.Name, new RectangleF(x - iconSize * 0.5f, y - iconSize * 0.5f, iconSize, iconSize));
                     }
                     if (!animating) DrawCommBadge(g, x, y, L, item, WheelLayout.TileRadius(L.IconPx), 1f);
-                    if (!animating) DrawItemLabel(g, item == null ? "" : item.Name, x, y, L.IconPx, false);
+                    if (!animating) DrawItemLabel(g, item == null ? "" : item.Name, x, y, L.IconPx, false, item != null && item.Entry.ExpansionItem != null && item.Entry.ExpansionItem.AlwaysShowTitle);
                 }
             }
 
@@ -1631,9 +1631,9 @@ namespace DesktopTurntable
         }
 
         /// <summary>Draws an item's name under its tile (used for the hovered item and as sprite fallback).</summary>
-        private void DrawItemLabel(Graphics g, string name, float itemX, float itemY, int iconPx, bool hover)
+        private void DrawItemLabel(Graphics g, string name, float itemX, float itemY, int iconPx, bool hover, bool required)
         {
-            if (WheelLayout.LabelMode != 0 || string.IsNullOrEmpty(name)) return;
+            if (!required && WheelLayout.LabelMode != 0 || string.IsNullOrEmpty(name)) return;
             EnsureLabelFonts();
             float dpi = _dpi;
             float tileR = WheelLayout.TileRadius(iconPx);
@@ -1719,9 +1719,9 @@ namespace DesktopTurntable
             }
         }
 
-        private void DrawItemLabelColored(Graphics g, string name, float itemX, float itemY, int iconPx, Color color, bool bold)
+        private void DrawItemLabelColored(Graphics g, string name, float itemX, float itemY, int iconPx, Color color, bool bold, bool required)
         {
-            if (WheelLayout.LabelMode == 2 || string.IsNullOrEmpty(name)) return;
+            if (!required && WheelLayout.LabelMode == 2 || string.IsNullOrEmpty(name)) return;
             EnsureLabelFonts();
             float dpi = _dpi;
             float tileR = WheelLayout.TileRadius(iconPx);

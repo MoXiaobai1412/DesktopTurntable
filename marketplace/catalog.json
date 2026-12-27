@@ -223,6 +223,18 @@
       "path": "effects/ButterflyEffect.dll",
       "sha256": "207153fcd40dfe88f97d8119af2bb4e34239e67081d5eeb1f9534dff90ac32b9",
       "size": 14336
+    },
+    {
+      "id": "clipboard-history",
+      "kind": "expansion",
+      "residency": "resident",
+      "name": "剪贴板 · 临时历史",
+      "version": "1.0.0",
+      "description": "保存最近 6～48 条文字、图片或文件路径。按时间从内向外排列，松开鼠标重新复制。停用或退出清空历史，需支持剪贴板常驻服务的新版主程序。",
+      "file": "ClipboardResidentPlugin.dll",
+      "path": "expansions/ClipboardResidentPlugin.dll",
+      "sha256": "c215f2d0f6e8c7d54d10acff0f826a53a9d5af6f1ba6af6304ccdfe8e891d590",
+      "size": 12800
     }
   ]
 }

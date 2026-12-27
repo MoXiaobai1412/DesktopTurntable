@@ -34,6 +34,8 @@ namespace DesktopTurntable
     {
         /// <summary>Text shown under the icon. Empty titles are skipped.</summary>
         public string Title { get; set; }
+        // For entries where the label (such as a timestamp) is essential to identification.
+        public bool AlwaysShowTitle { get; set; }
         /// <summary>
         /// Optional path of the icon (any path the shell can extract an icon from:
         /// an .exe/.dll/.ico/.lnk/...). Leave null to reuse the window's own icon.
@@ -158,6 +160,11 @@ namespace DesktopTurntable
     {
         /// <summary>SVG markup (viewBox 0 0 64 64) for the plugin's entry in the second ring.</summary>
         public abstract string IconSvg { get; }
+        // Called on the tray STA, only for enabled residents.
+        public virtual bool RetainOnReload { get { return false; } }
+        public virtual void StartResident() { }
+        public virtual void StopResident() { }
+        public virtual void ParametersChanged() { }
 
         /// <summary>Resident plugins never attach to an application window.</summary>
         public sealed override bool Matches(WheelExpansionContext context) { return false; }
@@ -191,6 +198,13 @@ namespace DesktopTurntable
     {
         /// <summary>Maximum number of entries kept from a single expansion.</summary>
         public const int MaxExpansionItems = 60;
+        private static readonly Dictionary<Type, WheelResidentPlugin> Retained = new Dictionary<Type, WheelResidentPlugin>();
+        internal static event Action ResidentsChanged;
+        private static void NotifyResidents()
+        {
+            Action changed = ResidentsChanged;
+            if (changed != null) changed();
+        }
 
         private static readonly object SyncRoot = new object();
         private static List<WheelExpansionEntry> _entries;
@@ -258,9 +272,15 @@ namespace DesktopTurntable
         {
             lock (SyncRoot)
             {
+                foreach (WheelExpansion plugin in _plugins)
+                {
+                    WheelResidentPlugin resident = plugin as WheelResidentPlugin;
+                    if (resident != null && resident.RetainOnReload) Retained[resident.GetType()] = resident;
+                }
                 _entries = null;
                 _plugins.Clear();
                 _pluginSources.Clear();
+                NotifyResidents();
             }
         }
 
@@ -315,6 +335,7 @@ namespace DesktopTurntable
                     item.Enabled = enabled;
                 }
                 SaveStateLocked();
+                NotifyResidents();
                 return true;
             }
         }
@@ -369,6 +390,7 @@ namespace DesktopTurntable
                     }
                 }
                 SaveStateLocked();
+                NotifyResidents();
                 return true;
             }
         }
@@ -412,7 +434,8 @@ namespace DesktopTurntable
             if (_entries != null) return;
             string dir = ExpansionsDirectory;
             LoadStateLocked(dir);
-            EnsureBundledResidentPluginLocked(dir);
+            EnsureBundledResidentPluginLocked(dir, "SettingsResidentPlugin.dll", ".bundled-settings-v1");
+            EnsureBundledResidentPluginLocked(dir, "ClipboardResidentPlugin.dll", ".bundled-clipboard-v1");
             CleanupPendingDeletesLocked(dir);
             List<WheelExpansionEntry> entries = new List<WheelExpansionEntry>();
             HashSet<string> ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -420,6 +443,7 @@ namespace DesktopTurntable
             for (int i = 0; i < TestExpansions.Count; i++) Add(entries, ids, TestExpansions[i], false, "<test>");
 #endif
             LoadPlugins(entries, ids);
+            Retained.Clear();
             _entries = entries;
         }
 
@@ -490,7 +514,9 @@ namespace DesktopTurntable
                         if (type.GetConstructor(Type.EmptyTypes) == null) continue;
                         try
                         {
-                            WheelExpansion expansion = (WheelExpansion)Activator.CreateInstance(type);
+                            WheelResidentPlugin retained;
+                            WheelExpansion expansion = Retained.TryGetValue(type, out retained)
+                                ? retained : (WheelExpansion)Activator.CreateInstance(type);
                             _plugins.Add(expansion);
                             _pluginSources[expansion] = file;
                         }
@@ -515,31 +541,31 @@ namespace DesktopTurntable
         /// survives deletion; a user who removes it must not get it silently recreated.
         /// Tests and callers using DirectoryOverride are never seeded.
         /// </summary>
-        private static void EnsureBundledResidentPluginLocked(string dir)
+        private static void EnsureBundledResidentPluginLocked(string dir, string file, string markerName)
         {
             if (!string.IsNullOrEmpty(DirectoryOverride)) return;
             try
             {
-                string marker = Path.Combine(dir, ".bundled-settings-v1");
+                string marker = Path.Combine(dir, markerName);
                 if (File.Exists(marker)) return;
                 Assembly self = Assembly.GetExecutingAssembly();
-                using (Stream resource = self.GetManifestResourceStream("DesktopTurntable.Bundled.SettingsResidentPlugin.dll"))
+                using (Stream resource = self.GetManifestResourceStream("DesktopTurntable.Bundled." + file))
                 {
                     if (resource == null) return;
                     Directory.CreateDirectory(dir);
-                    string target = Path.Combine(dir, "SettingsResidentPlugin.dll");
+                    string target = Path.Combine(dir, file);
                     if (!File.Exists(target))
                     {
                         string temp = target + ".seed";
                         using (FileStream fs = new FileStream(temp, FileMode.Create, FileAccess.Write))
                             resource.CopyTo(fs);
                         File.Move(temp, target);
-                        AppLog.Debug("Installed bundled Settings resident plugin: " + target);
+                        AppLog.Debug("Installed bundled resident plugin: " + target);
                     }
                     File.WriteAllText(marker, "桌面转盘内置常驻插件设迁移标记；删除插件后保留此文件可防止自动重装。", new UTF8Encoding(false));
                 }
             }
-            catch (Exception ex) { AppLog.Debug("Seed bundled Settings resident plugin failed: " + ex.Message); }
+            catch (Exception ex) { AppLog.Debug("Seed bundled resident plugin failed: " + ex.Message); }
         }
 
         private static WheelExpansionEntry FindAnyLocked(string id)

@@ -62,9 +62,15 @@ if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
 }
 
+$clipboardOut = Join-Path $pluginOutDir "ClipboardResidentPlugin.dll"
+$clipboardSource = Join-Path $root "examples/expansions/ClipboardResidentPlugin.cs"
+& $csc /nologo /target:library /platform:anycpu /optimize+ /debug- /codepage:65001 "/out:$clipboardOut" "/reference:$out" /reference:System.dll,System.Drawing.dll,System.Windows.Forms.dll $clipboardSource
+if ($LASTEXITCODE -ne 0) { throw "Clipboard plugin build failed." }
+
 $bundledArgs = @($cscOptions | Where-Object { $_ -notlike "/out:*" })
 $bundledArgs += ("/out:" + $out)
 $bundledArgs += ("/resource:" + $pluginOut + ",DesktopTurntable.Bundled.SettingsResidentPlugin.dll")
+$bundledArgs += ("/resource:" + $clipboardOut + ",DesktopTurntable.Bundled.ClipboardResidentPlugin.dll")
 $bundledArgs += $sources
 Write-Host "Embedding Settings resident plugin..."
 & $csc @bundledArgs

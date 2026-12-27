@@ -1,0 +1,62 @@
+using DesktopTurntable;
+using System;
+using System.Drawing;
+using System.IO;
+using System.Reflection;
+using System.Windows.Forms;
+
+class ClipboardTests
+{
+    static ClipboardResidentPlugin plugin = new ClipboardResidentPlugin();
+    static object Decode(DataObject data)
+    {
+        Type listener = plugin.GetType().GetNestedType("Listener", BindingFlags.NonPublic);
+        return listener.GetMethod("Decode", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, new object[]{data});
+    }
+    static void Remember(object clip)
+    {
+        plugin.GetType().GetMethod("Remember", BindingFlags.NonPublic | BindingFlags.Instance).Invoke(plugin, new object[]{clip});
+    }
+    static void Check(bool ok, string name)
+    {
+        if (!ok) throw new Exception(name);
+        Console.WriteLine("PASS " + name);
+    }
+    [STAThread] static int Main()
+    {
+        string config = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")+".xml");
+        WheelPluginSettings.StoragePathOverride = config;
+        try
+        {
+            var text = new DataObject(DataFormats.UnicodeText, "模拟文字");
+            for (int i=0;i<53;i++) Remember(Decode(text));
+            var items=plugin.Expand(null);
+            Check(items.Count==48, "48 record limit");
+            string error;
+            using (var icon=SvgRenderer.Render(items[0].IconSvg,64,out error)) Check(icon!=null,"text icon renders");
+            Check(System.Text.RegularExpressions.Regex.IsMatch(items[0].Title,@"^\d\d:\d\d:\d\d$"),"timestamp");
+            object old = items[18].Data;
+            Remember(old);
+            Check(plugin.Expand(null)[0].Data==old && plugin.Expand(null).Count==48,"reuse promotes without duplicate");
+            WheelPluginSettings.SetValue(plugin.Id,"limit","6");
+            Check(plugin.Expand(null).Count==6,"smaller limit");
+            string[] paths={"movie.mp4","slides.pptx","paper.pdf","book.xlsx","doc.docx"};
+            object file=Decode(new DataObject(DataFormats.FileDrop,paths));
+            Remember(file);
+            Check(plugin.Expand(null)[0].IconPath==paths[0] && ((string[])file.GetType().GetField("Paths").GetValue(file)).Length==5,"multi-file paths and icon");
+            using (Bitmap b=new Bitmap(16,16))
+            {
+                var image=Decode(new DataObject(DataFormats.Bitmap,b));
+                byte[] png=(byte[])image.GetType().GetField("Png").GetValue(image);
+                Check(png[0]==137 && png[1]==80,"bitmap to PNG");
+            }
+            text.SetData("CanIncludeInClipboardHistory",false,new MemoryStream(new byte[4]));
+            Check(Decode(text)==null,"history exclusion");
+            plugin.StopResident();
+            Check(plugin.Expand(null)[0].Data==null,"stop clears all records");
+            return 0;
+        }
+        catch(Exception ex){Console.WriteLine(ex);return 1;}
+        finally {File.Delete(config);}
+    }
+}

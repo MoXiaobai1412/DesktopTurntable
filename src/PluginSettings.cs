@@ -28,6 +28,8 @@ namespace DesktopTurntable
         public bool Required { get; set; }
         /// <summary>Maximum number of characters accepted by the editor; 0 means the editor default.</summary>
         public int MaxLength { get; set; }
+        public int? Minimum { get; set; }
+        public int? Maximum { get; set; }
     }
 
     /// <summary>The declared parameters of one expansion, ready for display in a dialog.</summary>
@@ -160,6 +162,8 @@ namespace DesktopTurntable
                 parameter.IsSecret = source.IsSecret;
                 parameter.Required = source.Required;
                 parameter.MaxLength = maxLength;
+                parameter.Minimum = source.Minimum;
+                parameter.Maximum = source.Maximum;
                 result.Add(parameter);
             }
             return result;

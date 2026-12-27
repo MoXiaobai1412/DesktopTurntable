@@ -30,6 +30,7 @@ namespace DesktopTurntable
 
             ShellIntegration.Register();
 
+            bool restart = false;
             bool createdNew;
             using (Mutex mutex = new Mutex(true, "Local\\DesktopTurntable.SingleInstance", out createdNew))
             {
@@ -71,11 +72,18 @@ namespace DesktopTurntable
                 try
                 {
                     Application.Run(tray);
+                    restart = tray.RestartRequested;
                 }
                 finally
                 {
                     controller.Dispose();
                 }
+            }
+            // Release the single-instance mutex before starting the replacement.
+            if (restart)
+            {
+                try { System.Diagnostics.Process.Start(Application.ExecutablePath); }
+                catch (Exception ex) { MessageBox.Show("重启失败：" + ex.Message, "桌面转盘"); }
             }
         }
     }

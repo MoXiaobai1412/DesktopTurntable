@@ -402,7 +402,7 @@ namespace DesktopTurntable
                                 g.DrawString(glyph, fallbackFont, fallbackBrush, new RectangleF(cx - drawIcon * 0.5f, cy - drawIcon * 0.5f, drawIcon, drawIcon), sf);
                             }
                             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-                            if (WheelLayout.LabelMode == 0)
+                            if (WheelLayout.LabelMode == 0 || (item.Entry.ExpansionItem != null && item.Entry.ExpansionItem.AlwaysShowTitle))
                                 g.DrawString(item.Name, labelFont, labelBrush, new RectangleF(labelX, labelY, labelMaxW, labelH), labelFmt);
                         }
                     }

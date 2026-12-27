@@ -325,6 +325,17 @@ namespace DesktopTurntable
             {
                 EditorRow row = _rows[i];
                 string value = row.Input.Text ?? "";
+                if (row.Parameter.Minimum.HasValue && row.Parameter.Maximum.HasValue)
+                {
+                    int n;
+                    if (!int.TryParse(value, out n) || n < row.Parameter.Minimum.Value || n > row.Parameter.Maximum.Value)
+                    {
+                        _message.Text = "请输入 " + row.Parameter.Minimum + " 到 " + row.Parameter.Maximum + " 之间的整数。";
+                        row.Input.Focus();
+                        row.Input.SelectAll();
+                        return false;
+                    }
+                }
                 if (row.Parameter.Required && value.Trim().Length == 0)
                 {
                     _message.Text = "请填写「" + row.Parameter.Label + "」，这是必填参数。";

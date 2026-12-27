@@ -454,3 +454,13 @@ $wpf = @(
 - 公开类型是 `WheelExpansion` 系列；`WheelExpansionRegistry` 是 static 类，插件**不需要**也不应该自行加载其它插件 DLL（交给宿主做）。
 - 本次改动：移除内置 `BrowserTabsExpansion`；新增 `WheelExpansionItem.IconPng` / `Expandable`、`WheelExpansion.ExpandItem`；新增 Chrome / Edge（标签页+收藏夹）与资源管理器（所有文件夹窗口）插件。
 - **v1.8.0**：新增 `WheelPluginParameter`、`WheelPluginSettings` 及 `WheelExpansion.GetParameters()` / `GetParameterValue(string key)`；控制面板为已安装插件自动生成参数表单，提供显隐遮蔽、必填与长度校验、默认值和恢复已保存值；参数保存到 `%LOCALAPPDATA%\DesktopTurntable\plugin-parameters.xml`（明文 XML，详见 3.6）。同时加入 `WheelResidentPlugin` 常驻插件基类和独立发布的「设置」常驻插件。
+
+## 剪贴板常驻插件
+
+在「转盘空间 → 插件拓展」里启用或停用「剪贴板」。打开插件参数，可以把记录上限设为 6～48，默认 48。缩小上限会立即移除最旧的记录。
+
+长按桌面空白处，悬停在剪贴板图标上，拖到记录后松开即可重新复制。时间使用本地 24 小时制，跨日不附日期。最近记录靠内，满页时三圈分别为 8、16、24 个位置。靠近屏幕边缘时可滚轮翻页。
+
+- 文字保留纯文本，标为 T。图片以 PNG 保存在内存。复制 Office 文档、PDF、视频等文件时保留路径，多项选择算一条，显示首个文件的图标。
+- 原文件移动或删除后不能通过旧路径恢复。选回剪切记录时按复制处理，不会再次移动文件。
+- 记录可能含敏感信息。插件跳过标记为禁止保存的内容，其他应用不一定会提供该标记。历史不写入文件，停用、退出、重启或关机即清空。系统剪贴板及 Windows 自带的历史由系统管理。

@@ -227,6 +227,12 @@ namespace DesktopTurntable
                 using (PluginParameterDialog dialog = new PluginParameterDialog(card.DisplayName, card.ParameterSections))
                 {
                     if (dialog.ShowDialog(FindForm()) != DialogResult.OK) return;
+                    foreach (var section in card.ParameterSections)
+                    {
+                        var entry = WheelExpansionRegistry.Find(section.PluginId);
+                        var resident = entry == null ? null : entry.Expansion as WheelResidentPlugin;
+                        if (resident != null) resident.ParametersChanged();
+                    }
                     if (_notify != null) _notify("已保存" + card.DisplayName + "的参数，重新展开或重启后仍会沿用。", true);
                     if (_refreshAll != null) _refreshAll();
                 }
