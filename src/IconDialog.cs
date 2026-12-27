@@ -24,13 +24,16 @@ namespace DesktopTurntable
         private readonly PillButton _restoreButton;
         private readonly PillButton _pickButton;
         private readonly PillButton _sampleButton;
+        private readonly PillButton _iconfontButton;
         private readonly PillButton _cancelButton;
         private readonly System.Windows.Forms.Timer _debounce;
+        private string _libraryName;
 
         public IconDialog(string targetPath, string sourcePath)
         {
             _targetPath = targetPath;
             _sourcePath = sourcePath;
+            _libraryName = Path.GetFileNameWithoutExtension(sourcePath);
 
             Text = "更改图标 · " + Path.GetFileName(targetPath.TrimEnd('\\', '/'));
             StartPosition = FormStartPosition.CenterScreen;
@@ -49,11 +52,11 @@ namespace DesktopTurntable
             {
                 using (Graphics g = CreateGraphics()) dpiScale = Math.Max(1f, g.DpiX / 96f);
                 Rectangle work = Screen.FromControl(this).WorkingArea;
-                float fit = Math.Min((work.Width - 24f) / 780f, (work.Height - 60f) / 620f);
+                float fit = Math.Min((work.Width - 24f) / 780f, (work.Height - 36f) / 664f);
                 PanelTheme.UiScale = Math.Min(dpiScale, Math.Max(0.7f, fit));
             }
             catch { dpiScale = Math.Max(1f, PanelTheme.UiScale); }
-            ClientSize = PanelTheme.P(780, 620);
+            ClientSize = PanelTheme.P(780, 664);
 
             _svgBox = new TextBox();
             _svgBox.Multiline = true;
@@ -90,6 +93,11 @@ namespace DesktopTurntable
             _sampleButton.Font = PanelTheme.GetFont(13.5f);
             _sampleButton.Click += OnSample;
             Controls.Add(_sampleButton);
+
+            _iconfontButton = new PillButton("从 Iconfont 选择…", PillButtonStyle.Secondary);
+            _iconfontButton.Font = PanelTheme.GetFont(13.5f);
+            _iconfontButton.Click += OnPickIconfont;
+            Controls.Add(_iconfontButton);
 
             _restoreButton = new PillButton("恢复默认图标", PillButtonStyle.Danger);
             _restoreButton.Font = PanelTheme.GetFont(13.5f);
@@ -131,9 +139,10 @@ namespace DesktopTurntable
             _status.SetBounds(PanelTheme.P(526), PanelTheme.P(374), PanelTheme.P(222), PanelTheme.P(72));
             _pickButton.SetBounds(PanelTheme.P(524), PanelTheme.P(450), PanelTheme.P(224), PanelTheme.P(36));
             _sampleButton.SetBounds(PanelTheme.P(524), PanelTheme.P(494), PanelTheme.P(224), PanelTheme.P(34));
-            _restoreButton.SetBounds(PanelTheme.P(32), PanelTheme.P(570), PanelTheme.P(150), PanelTheme.P(36));
-            _saveButton.SetBounds(w - PanelTheme.P(32) - PanelTheme.P(128), PanelTheme.P(570), PanelTheme.P(128), PanelTheme.P(36));
-            _cancelButton.SetBounds(_saveButton.Left - PanelTheme.P(10) - PanelTheme.P(92), PanelTheme.P(570), PanelTheme.P(92), PanelTheme.P(36));
+            _iconfontButton.SetBounds(PanelTheme.P(524), PanelTheme.P(534), PanelTheme.P(224), PanelTheme.P(36));
+            _restoreButton.SetBounds(PanelTheme.P(32), PanelTheme.P(604), PanelTheme.P(150), PanelTheme.P(36));
+            _saveButton.SetBounds(w - PanelTheme.P(32) - PanelTheme.P(128), PanelTheme.P(604), PanelTheme.P(128), PanelTheme.P(36));
+            _cancelButton.SetBounds(_saveButton.Left - PanelTheme.P(10) - PanelTheme.P(92), PanelTheme.P(604), PanelTheme.P(92), PanelTheme.P(36));
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -157,8 +166,8 @@ namespace DesktopTurntable
             PanelTheme.DrawRound(g, editor, 5f, PanelTheme.Border, 1f);
             using (Pen edge = new Pen(_svgBox.Focused ? PanelTheme.Accent : PanelTheme.BorderStrong, _svgBox.Focused ? 2 : 1))
                 g.DrawLine(edge, editor.Left + 3, editor.Bottom, editor.Right - 3, editor.Bottom);
-            PanelTheme.DrawText(g, "支持路径、圆形、渐变与常见 SVG 形状；上限约 800 KB。", PanelTheme.GetFont(11f), PanelTheme.TextSecondary, 34f, 516f, w - 70f, 18f, StringAlignment.Near, StringAlignment.Center);
-            using (Pen sep = new Pen(PanelTheme.Border, 1f)) g.DrawLine(sep, 32f, 550f, w - 32f, 550f);
+            PanelTheme.DrawText(g, "支持路径、圆形、渐变与常见 SVG 形状；上限约 800 KB。", PanelTheme.GetFont(11f), PanelTheme.TextSecondary, 34f, 518f, w - 70f, 18f, StringAlignment.Near, StringAlignment.Center);
+            using (Pen sep = new Pen(PanelTheme.Border, 1f)) g.DrawLine(sep, 32f, 590f, w - 32f, 590f);
         }
 
         protected override void OnShown(EventArgs e)
@@ -285,6 +294,7 @@ namespace DesktopTurntable
                     }
                     test.Dispose();
                     _svgBox.Text = text;
+                    _libraryName = Path.GetFileNameWithoutExtension(dlg.FileName);
                     UpdatePreview();
                     SetStatus("已载入「" + fi.Name + "」。确认预览后点击「保存并应用」。", false);
                 }
@@ -297,8 +307,28 @@ namespace DesktopTurntable
 
         private void OnSample(object sender, EventArgs e)
         {
+            _libraryName = Path.GetFileNameWithoutExtension(_sourcePath);
             _svgBox.Text = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 100\">\r\n  <defs><linearGradient id=\"g\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\"><stop offset=\"0\" stop-color=\"#ffd166\"/><stop offset=\"1\" stop-color=\"#ef476f\"/></linearGradient></defs>\r\n  <circle cx=\"50\" cy=\"50\" r=\"44\" fill=\"url(#g)\"/>\r\n  <path d=\"M30 50 L46 66 L72 36\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\r\n</svg>";
             UpdatePreview();
+        }
+
+        private void OnPickIconfont(object sender, EventArgs e)
+        {
+            using (IconfontSearchDialog picker = new IconfontSearchDialog(true))
+            {
+                if (picker.ShowDialog(this) != DialogResult.OK || picker.SelectedIcon == null) return;
+                ApplyIconfontIcon(picker.SelectedIcon);
+            }
+        }
+
+        private void ApplyIconfontIcon(IconfontIcon icon)
+        {
+            if (icon == null) return;
+            _libraryName = string.IsNullOrEmpty(icon.Name) ? "iconfont 图标" : icon.Name;
+            _svgBox.Text = icon.Svg;
+            _debounce.Stop();
+            UpdatePreview();
+            SetStatus("已选用 Iconfont 的「" + _libraryName + "」。确认预览后点击「保存并应用」。", false);
         }
 
         private void OnSave(object sender, EventArgs e)
@@ -327,7 +357,8 @@ namespace DesktopTurntable
             // Also collect the uploaded markup in the reusable icon library so it is
             // visible on the control panel's custom icon page.
             string libraryError;
-            CustomIconLibrary.ImportSvg(text, Path.GetFileNameWithoutExtension(_sourcePath), out libraryError);
+            string libraryName = string.IsNullOrEmpty(_libraryName) ? Path.GetFileNameWithoutExtension(_sourcePath) : _libraryName;
+            CustomIconLibrary.ImportSvg(text, libraryName, out libraryError);
             PromptExplorerRefresh();
             DialogResult = DialogResult.OK;
             Close();

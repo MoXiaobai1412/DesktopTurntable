@@ -267,7 +267,7 @@ namespace DesktopTurntable
 
     internal enum GlyphKind
     {
-        Wheel, Overview, Power, Startup, ShortcutArrow, Backdrop, Sparkle, Folder, Clock, Check, Help, Update, Download, Store
+        Wheel, Overview, Power, Startup, ShortcutArrow, Backdrop, Sparkle, Folder, Clock, Check, Help, Update, Download, Store, Search
     }
 
     internal static class UiGlyphs
@@ -431,6 +431,18 @@ namespace DesktopTurntable
                             RectangleF body = new RectangleF(x + w * 0.16f, y + h * 0.34f, w * 0.68f, h * 0.54f);
                             PanelTheme.DrawRound(g, body, w * 0.12f, color, penW);
                             g.DrawArc(pen, x + w * 0.32f, y + h * 0.10f, w * 0.36f, h * 0.42f, 180f, 180f);
+                            break;
+                        }
+                    case GlyphKind.Search:
+                        {
+                            // Magnifier: a clean ring with a rounded diagonal handle.
+                            g.DrawEllipse(pen, x + w * 0.13f, y + h * 0.10f, w * 0.58f, h * 0.58f);
+                            using (Pen handle = new Pen(color, penW))
+                            {
+                                handle.StartCap = LineCap.Round;
+                                handle.EndCap = LineCap.Round;
+                                g.DrawLine(handle, x + w * 0.63f, y + h * 0.60f, x + w * 0.88f, y + h * 0.86f);
+                            }
                             break;
                         }
                 }

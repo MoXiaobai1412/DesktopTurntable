@@ -834,6 +834,27 @@ namespace DesktopTurntable
         private RectangleF _versionRect;
         private int _footerHover;
         private readonly Bitmap _githubMark;
+        private bool _showFooter = true;
+        private string _brandSubtitle = "控制面板";
+
+        /// <summary>Allows a focused sub-page to reuse the shell without unrelated footer shortcuts.</summary>
+        public bool ShowFooter
+        {
+            get { return _showFooter; }
+            set
+            {
+                if (_showFooter == value) return;
+                _showFooter = value;
+                if (!_showFooter) _footerHover = 0;
+                Relayout();
+            }
+        }
+
+        public string BrandSubtitle
+        {
+            get { return _brandSubtitle; }
+            set { _brandSubtitle = string.IsNullOrEmpty(value) ? "控制面板" : value; Invalidate(); }
+        }
 
         protected override void Dispose(bool disposing)
         {
@@ -982,6 +1003,7 @@ namespace DesktopTurntable
             float wl = Width / PanelTheme.UiScale, hl = Height / PanelTheme.UiScale;
             _githubRect = new RectangleF(18f, hl - 92f, wl - 36f, 34f);
             _versionRect = new RectangleF(18f, hl - 50f, wl - 36f, 34f);
+            if (!_showFooter) { _githubRect = RectangleF.Empty; _versionRect = RectangleF.Empty; }
             Invalidate();
         }
 
@@ -1004,10 +1026,13 @@ namespace DesktopTurntable
             else UiGlyphs.Draw(g, GlyphKind.Wheel, new RectangleF(23, 25, 36, 36), PanelTheme.Accent);
             PanelTheme.DrawText(g, "桌面转盘", PanelTheme.GetFont(16f, FontStyle.Bold), PanelTheme.Classic ? Color.White : PanelTheme.TextPrimary,
                 72, 20, w - 80, 24, StringAlignment.Near, StringAlignment.Center);
-            PanelTheme.DrawText(g, "控制面板", PanelTheme.GetFont(12f), PanelTheme.Classic ? Color.LightGray : PanelTheme.TextSecondary,
+            PanelTheme.DrawText(g, _brandSubtitle, PanelTheme.GetFont(12f), PanelTheme.Classic ? Color.LightGray : PanelTheme.TextSecondary,
                 72, 44, w - 80, 20, StringAlignment.Near, StringAlignment.Center);
-            DrawFooter(g, _githubRect, "GitHub 开源仓库  ↗", GlyphKind.Folder, _footerHover == 1);
-            DrawFooter(g, _versionRect, "检查更新    v" + AppVersion.Current, GlyphKind.Update, _footerHover == 2);
+            if (_showFooter)
+            {
+                DrawFooter(g, _githubRect, "GitHub 开源仓库  ↗", GlyphKind.Folder, _footerHover == 1);
+                DrawFooter(g, _versionRect, "检查更新    v" + AppVersion.Current, GlyphKind.Update, _footerHover == 2);
+            }
         }
 
         private void DrawFooter(Graphics g, RectangleF row, string title, GlyphKind glyph, bool hover)
@@ -1028,7 +1053,7 @@ namespace DesktopTurntable
         {
             base.OnMouseMove(e);
             PointF lp = new PointF(e.X / PanelTheme.UiScale, e.Y / PanelTheme.UiScale);
-            int hover = _githubRect.Contains(lp) ? 1 : (_versionRect.Contains(lp) ? 2 : 0);
+            int hover = !_showFooter ? 0 : (_githubRect.Contains(lp) ? 1 : (_versionRect.Contains(lp) ? 2 : 0));
             Cursor = hover != 0 ? Cursors.Hand : Cursors.Default;
             if (hover != _footerHover) { _footerHover = hover; Invalidate(); }
         }
@@ -1036,6 +1061,7 @@ namespace DesktopTurntable
         protected override void OnMouseClick(MouseEventArgs e)
         {
             base.OnMouseClick(e);
+            if (!_showFooter) return;
             PointF lp = new PointF(e.X / PanelTheme.UiScale, e.Y / PanelTheme.UiScale);
             if (_githubRect.Contains(lp)) { if (GitHubRequested != null) GitHubRequested(); }
             else if (_versionRect.Contains(lp)) { if (VersionRequested != null) VersionRequested(); }

@@ -148,6 +148,41 @@ internal static class IconfontTests
                 Label status = (Label)Field(empty, "_status");
                 Check(empty.ImportedCount == 0 && status.Text.Contains("500"), "a failed search leaves the dialog usable and shows the API error");
             }
+            int beforePicks = CustomIconLibrary.ListEntries().Count;
+            using (IconfontSearchDialog picker = new IconfontSearchDialog(true))
+            {
+                Invoke(picker, "ApplyResult", "设置", parsed);
+                Invoke(picker, "OnIconClicked", parsed.Icons[0]);
+                Check(picker.SelectedIcon == parsed.Icons[0] && picker.DialogResult == DialogResult.OK,
+                    "pick mode returns the clicked Iconfont result instead of importing it immediately");
+                Check(picker.ImportedCount == 0 && CustomIconLibrary.ListEntries().Count == beforePicks,
+                    "choosing an Iconfont result in pick mode leaves the local library unchanged");
+            }
+            using (IconDialog editor = new IconDialog(Path.Combine(tempRoot, "学习资料"), Path.Combine(tempRoot, "sample.svg")))
+            {
+                PillButton entry = (PillButton)Field(editor, "_iconfontButton");
+                Check(entry != null && entry.Text.Contains("Iconfont"), "change-icon editor offers a direct Iconfont entry");
+                Invoke(editor, "ApplyIconfontIcon", parsed.Icons[0]);
+                TextBox code = (TextBox)Field(editor, "_svgBox");
+                Check(code.Text == parsed.Icons[0].Svg && (string)Field(editor, "_libraryName") == parsed.Icons[0].Name,
+                    "selected Iconfont markup and name populate the change-icon editor preview");
+                Label status = (Label)Field(editor, "_status");
+                Check(status.Text.Contains("已选用 Iconfont") && CustomIconLibrary.ListEntries().Count == beforePicks,
+                    "change-icon editor reports the selection and only saves it when the user confirms");
+            }
+            using (PinEditDialog pinEditor = new PinEditDialog(Path.Combine(tempRoot, "学习笔记")))
+            {
+                PillButton entry = (PillButton)Field(pinEditor, "_iconfontButton");
+                Check(entry != null && entry.Text.Contains("Iconfont"), "favorite-item editor offers a direct Iconfont entry");
+                Invoke(pinEditor, "ApplyIconfontIcon", parsed.Icons[0]);
+                Check((string)Field(pinEditor, "_pendingSvg") == parsed.Icons[0].Svg
+                    && (string)Field(pinEditor, "_suggestedName") == parsed.Icons[0].Name
+                    && (string)Field(pinEditor, "_pendingIconId") == "",
+                    "selected Iconfont becomes a pending favorite-item icon rather than an existing library id");
+                Label status = (Label)Field(pinEditor, "_status");
+                Check(status.Text.Contains("已从 Iconfont 选择") && CustomIconLibrary.ListEntries().Count == beforePicks,
+                    "favorite-item editor reports the selection and leaves the library unchanged until save");
+            }
             return _fail == 0 ? 0 : 1;
         }
         catch (Exception ex)

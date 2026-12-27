@@ -104,6 +104,7 @@ namespace DesktopTurntable
         private readonly IconPreviewPanel _preview;
         private readonly Label _status;
         private readonly PillButton _uploadButton;
+        private readonly PillButton _iconfontButton;
         private readonly PillButton _libraryButton;
         private readonly PillButton _pasteButton;
         private readonly PillButton _defaultButton;
@@ -133,7 +134,7 @@ namespace DesktopTurntable
             BackColor = PanelTheme.PageBg;
             Font = new Font("Microsoft YaHei UI", 9f);
             AutoScaleMode = AutoScaleMode.None;
-            ClientSize = PanelTheme.P(750, 464);
+            ClientSize = PanelTheme.P(750, 516);
             DoubleBuffered = true;
             KeyPreview = true;
 
@@ -155,6 +156,11 @@ namespace DesktopTurntable
             _uploadButton.Font = PanelTheme.GetFont(12.5f, FontStyle.Bold);
             _uploadButton.Click += delegate { OnUploadSvg(); };
             Controls.Add(_uploadButton);
+
+            _iconfontButton = new PillButton("从 Iconfont 选择…", PillButtonStyle.Secondary);
+            _iconfontButton.Font = PanelTheme.GetFont(12.5f, FontStyle.Bold);
+            _iconfontButton.Click += delegate { OnPickIconfont(); };
+            Controls.Add(_iconfontButton);
 
             _libraryButton = new PillButton("从图标库选择…", PillButtonStyle.Secondary);
             _libraryButton.Font = PanelTheme.GetFont(12.5f, FontStyle.Bold);
@@ -202,9 +208,9 @@ namespace DesktopTurntable
             }
             if (_preview.ImageMissing) SetDefaultPreview();
             if (_preview.IsCustom)
-                _status.Text = "当前使用自定义 SVG。可更换图标库中的其他图标、重新上传、粘贴代码，或恢复默认。";
+                _status.Text = "当前使用自定义 SVG。可直接从 Iconfont 选用，或更换图标库中的图标、重新上传、粘贴代码。";
             else
-                _status.Text = "当前使用默认图标。可上传 SVG、从图标库选择、粘贴代码，或恢复默认。";
+                _status.Text = "当前使用默认图标。可从 Iconfont、本地图标库选用，或上传、粘贴 SVG。";
 
             ApplyLayout();
         }
@@ -215,12 +221,13 @@ namespace DesktopTurntable
             _nameBox.SetBounds(PanelTheme.P(40), PanelTheme.P(176), PanelTheme.P(344), PanelTheme.P(34));
             _preview.SetBounds(PanelTheme.P(40), PanelTheme.P(272), PanelTheme.P(108), PanelTheme.P(108));
             _uploadButton.SetBounds(PanelTheme.P(164), PanelTheme.P(276), PanelTheme.P(128), PanelTheme.P(36));
-            _libraryButton.SetBounds(PanelTheme.P(300), PanelTheme.P(276), PanelTheme.P(142), PanelTheme.P(36));
-            _pasteButton.SetBounds(PanelTheme.P(450), PanelTheme.P(276), PanelTheme.P(128), PanelTheme.P(36));
-            _defaultButton.SetBounds(PanelTheme.P(586), PanelTheme.P(276), PanelTheme.P(124), PanelTheme.P(36));
-            _status.SetBounds(PanelTheme.P(165), PanelTheme.P(322), Math.Max(PanelTheme.P(120), w - PanelTheme.P(205)), PanelTheme.P(44));
-            _saveButton.SetBounds(w - PanelTheme.P(40) - PanelTheme.P(124), PanelTheme.P(406), PanelTheme.P(124), PanelTheme.P(36));
-            _cancelButton.SetBounds(_saveButton.Left - PanelTheme.P(8) - PanelTheme.P(96), PanelTheme.P(406), PanelTheme.P(96), PanelTheme.P(36));
+            _iconfontButton.SetBounds(PanelTheme.P(300), PanelTheme.P(276), PanelTheme.P(148), PanelTheme.P(36));
+            _libraryButton.SetBounds(PanelTheme.P(456), PanelTheme.P(276), PanelTheme.P(142), PanelTheme.P(36));
+            _pasteButton.SetBounds(PanelTheme.P(164), PanelTheme.P(320), PanelTheme.P(128), PanelTheme.P(36));
+            _defaultButton.SetBounds(PanelTheme.P(300), PanelTheme.P(320), PanelTheme.P(132), PanelTheme.P(36));
+            _status.SetBounds(PanelTheme.P(165), PanelTheme.P(364), Math.Max(PanelTheme.P(120), w - PanelTheme.P(205)), PanelTheme.P(44));
+            _saveButton.SetBounds(w - PanelTheme.P(40) - PanelTheme.P(124), PanelTheme.P(458), PanelTheme.P(124), PanelTheme.P(36));
+            _cancelButton.SetBounds(_saveButton.Left - PanelTheme.P(8) - PanelTheme.P(96), PanelTheme.P(458), PanelTheme.P(96), PanelTheme.P(36));
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -238,8 +245,8 @@ namespace DesktopTurntable
             PanelTheme.DrawText(g, "显示名称", PanelTheme.GetFont(12.5f, FontStyle.Bold), PanelTheme.TextPrimary, 40f, 151f, 200f, 20f, StringAlignment.Near, StringAlignment.Center);
             PanelTheme.DrawText(g, "留空恢复默认「" + _defaultName + "」 · 最多 " + SpacePinStore.MaxDisplayNameLength + " 个字符", PanelTheme.GetFont(11f), PanelTheme.TextSecondary, 40f, 216f, w - 80f, 20f, StringAlignment.Near, StringAlignment.Center, false, true);
             PanelTheme.DrawText(g, "图标", PanelTheme.GetFont(12.5f, FontStyle.Bold), PanelTheme.TextPrimary, 40f, 244f, 120f, 20f, StringAlignment.Near, StringAlignment.Center);
-            PanelTheme.DrawText(g, "图标库中已有的 SVG 可直接选用；未绑定时沿用默认图标。", PanelTheme.GetFont(11f), PanelTheme.TextSecondary, 40f, 384f, w - 80f, 18f, StringAlignment.Near, StringAlignment.Center);
-            using (Pen sep = new Pen(PanelTheme.Border, 1f)) g.DrawLine(sep, 40f, 398f, w - 40f, 398f);
+            PanelTheme.DrawText(g, "可直接搜索 Iconfont 选用；保存前不会写入图标库，未绑定时沿用默认图标。", PanelTheme.GetFont(11f), PanelTheme.TextSecondary, 40f, 424f, w - 80f, 18f, StringAlignment.Near, StringAlignment.Center, false, true);
+            using (Pen sep = new Pen(PanelTheme.Border, 1f)) g.DrawLine(sep, 40f, 446f, w - 40f, 446f);
         }
 
         protected override void OnShown(EventArgs e)
@@ -352,6 +359,32 @@ namespace DesktopTurntable
                 _preview.SetImage(test, true);
                 SetStatus("已选择粘贴的「" + _suggestedName + "」。保存后会加入图标仓库并作为该常用项的图标。", false);
             }
+        }
+
+        private void OnPickIconfont()
+        {
+            using (IconfontSearchDialog picker = new IconfontSearchDialog(true))
+            {
+                if (picker.ShowDialog(this) != DialogResult.OK || picker.SelectedIcon == null) return;
+                ApplyIconfontIcon(picker.SelectedIcon);
+            }
+        }
+
+        private void ApplyIconfontIcon(IconfontIcon icon)
+        {
+            if (icon == null) return;
+            string error;
+            Bitmap test = SvgRenderer.Render(icon.Svg, 128, out error);
+            if (test == null)
+            {
+                SetStatus("所选 Iconfont 图标无法解析：" + (error ?? "格式不受支持"), true);
+                return;
+            }
+            _pendingSvg = icon.Svg;
+            _suggestedName = string.IsNullOrEmpty(icon.Name) ? "iconfont 图标" : icon.Name;
+            _pendingIconId = "";
+            _preview.SetImage(test, true);
+            SetStatus("已从 Iconfont 选择「" + _suggestedName + "」。保存后会加入图标仓库并作为该常用项的图标。", false);
         }
 
         private void OnPickFromLibrary()
