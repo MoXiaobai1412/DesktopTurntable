@@ -67,6 +67,32 @@ internal static class IconfontTests
             Check(IconfontSearch.HomeUrl == "https://www.iconfont.cn/" && IconfontSearch.SearchEndpoint == "https://www.iconfont.cn/api/icon/search.json"
                 && IconfontSearch.DefaultPageSize == 12 && IconfontSearch.MaxPages == 100, "search constants match the public Iconfont API and UI page size");
 
+            // Native child controls do not inherit the custom Graphics scale transform. At 150% DPI
+            // the edit font must still be 15.5 logical pixels and its own preferred height must be
+            // centered inside the field (the old fixed-height box drew the text near its top edge).
+            float oldScale = PanelTheme.UiScale;
+            PanelTheme.UiScale = 1.5f;
+            try
+            {
+                using (IconfontSearchField field = new IconfontSearchField("搜索图标名称"))
+                {
+                    field.Size = new Size(PanelTheme.P(468), PanelTheme.P(44));
+                    field.CreateControl();
+                    field.PerformLayout();
+                    TextBox input = field.Input;
+                    Check(Math.Abs(input.Font.Size - 15.5f * PanelTheme.UiScale) < 0.01f,
+                        "search input font follows the high-DPI UI scale instead of rendering at its unscaled size");
+                    int topGap = input.Top;
+                    int bottomGap = field.ClientSize.Height - input.Bottom;
+                    Check(input.AutoSize && input.Height == input.PreferredHeight && topGap >= 0 && Math.Abs(topGap - bottomGap) <= 1,
+                        "search input uses its preferred native height and is vertically centered in the rounded field");
+                }
+            }
+            finally
+            {
+                PanelTheme.UiScale = oldScale;
+            }
+
             // Realistic iconfont markup: class/style/currentColor, numeric attributes and trailing newline.
             string iconfontSvg = "<svg class=\"icon\" style=\"width: 1em;height: 1em;vertical-align: middle;fill: currentColor;overflow: hidden;\" viewBox=\"0 0 1024 1024\" version=\"1.1\" xmlns=\"http://www.w3.org/2000/svg\">\r\n"
                 + "  <path d=\"M512 64a448 448 0 1 0 0 896 448 448 0 0 0 0-896zm0 128a320 320 0 1 1 0 640 320 320 0 0 1 0-640zm0 192a128 128 0 1 0 0 256 128 128 0 0 0 0-256z\" fill=\"currentColor\"/>\r\n"

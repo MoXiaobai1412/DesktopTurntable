@@ -288,6 +288,10 @@ namespace DesktopTurntable
     /// <summary>Rounded, borderless search field with a drawn magnifier and placeholder text.</summary>
     internal sealed class IconfontSearchField : Control
     {
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr SendMessage(IntPtr hWnd, int message, IntPtr wParam, string lParam);
+
+        private const int EmSetCueBanner = 0x1501;
         private readonly TextBox _input;
         private readonly string _placeholder;
         private bool _hover;
@@ -302,12 +306,20 @@ namespace DesktopTurntable
             TabStop = false;
 
             _input = new TextBox();
-            _input.AutoSize = false;
+            _input.AutoSize = true;
             _input.BorderStyle = BorderStyle.None;
-            _input.Font = PanelTheme.GetFont(14f);
+            // This native child is painted by Windows rather than by PanelTheme's scaled Graphics,
+            // so its font has to include UiScale explicitly or it looks undersized at high DPI.
+            _input.Font = PanelTheme.GetFont(15.5f * PanelTheme.UiScale);
             _input.BackColor = PanelTheme.Card;
             _input.ForeColor = PanelTheme.TextPrimary;
             _input.AccessibleName = "Iconfont 搜索关键词";
+            // Draw the placeholder inside the native edit control so it shares the input's
+            // high-DPI font, baseline and padding instead of sitting underneath the child window.
+            _input.HandleCreated += delegate
+            {
+                SendMessage(_input.Handle, EmSetCueBanner, new IntPtr(1), _placeholder);
+            };
             _input.GotFocus += delegate { Invalidate(); };
             _input.LostFocus += delegate { Invalidate(); };
             _input.TextChanged += delegate { Invalidate(); };
@@ -320,7 +332,7 @@ namespace DesktopTurntable
         protected override void OnLayout(LayoutEventArgs e)
         {
             base.OnLayout(e);
-            int h = PanelTheme.P(28);
+            int h = _input.PreferredHeight;
             _input.SetBounds(PanelTheme.P(42), Math.Max(0, (Height - h) / 2), Math.Max(10, Width - PanelTheme.P(42) - PanelTheme.P(14)), h);
         }
 
@@ -353,9 +365,6 @@ namespace DesktopTurntable
                 g.DrawEllipse(pen, 15f, cy - 7.5f, 12f, 12f);
                 g.DrawLine(pen, 24.5f, cy + 2.3f, 29.5f, cy + 7.3f);
             }
-            if (_input.TextLength == 0)
-                PanelTheme.DrawText(g, _placeholder, PanelTheme.GetFont(13.5f), PanelTheme.TextMuted,
-                    43f, 0f, w - 54f, h, StringAlignment.Near, StringAlignment.Center, false, true);
         }
     }
 
