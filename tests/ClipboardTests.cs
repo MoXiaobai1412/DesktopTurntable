@@ -31,19 +31,22 @@ class ClipboardTests
             var text = new DataObject(DataFormats.UnicodeText, "模拟文字");
             for (int i=0;i<53;i++) Remember(Decode(text));
             var items=plugin.Expand(null);
-            Check(items.Count==48, "48 record limit");
+            Check(items.Count==49, "48 record limit");
             string error;
-            using (var icon=SvgRenderer.Render(items[0].IconSvg,64,out error)) Check(icon!=null,"text icon renders");
-            Check(System.Text.RegularExpressions.Regex.IsMatch(items[0].Title,@"^\d\d:\d\d:\d\d$"),"timestamp");
+            Check(items[0].Title=="清空剪贴板" && items[0].AlwaysShowTitle,"clear action first");
+            using (var trash=SvgRenderer.Render(items[0].IconSvg,64,out error))
+                Check(trash!=null && trash.GetPixel(10,32).R>180 && trash.GetPixel(10,32).G<80,"red trash icon renders");
+            using (var icon=SvgRenderer.Render(items[1].IconSvg,64,out error)) Check(icon!=null,"text icon renders");
+            Check(System.Text.RegularExpressions.Regex.IsMatch(items[1].Title,@"^\d\d:\d\d:\d\d$"),"timestamp");
             object old = items[18].Data;
             Remember(old);
-            Check(plugin.Expand(null)[0].Data==old && plugin.Expand(null).Count==48,"reuse promotes without duplicate");
+            Check(plugin.Expand(null)[1].Data==old && plugin.Expand(null).Count==49,"reuse promotes without duplicate");
             WheelPluginSettings.SetValue(plugin.Id,"limit","6");
-            Check(plugin.Expand(null).Count==6,"smaller limit");
+            Check(plugin.Expand(null).Count==7,"smaller limit");
             string[] paths={"movie.mp4","slides.pptx","paper.pdf","book.xlsx","doc.docx"};
             object file=Decode(new DataObject(DataFormats.FileDrop,paths));
             Remember(file);
-            Check(plugin.Expand(null)[0].IconPath==paths[0] && ((string[])file.GetType().GetField("Paths").GetValue(file)).Length==5,"multi-file paths and icon");
+            Check(plugin.Expand(null)[1].IconPath==paths[0] && ((string[])file.GetType().GetField("Paths").GetValue(file)).Length==5,"multi-file paths and icon");
             using (Bitmap b=new Bitmap(16,16))
             {
                 var image=Decode(new DataObject(DataFormats.Bitmap,b));
@@ -53,7 +56,7 @@ class ClipboardTests
             text.SetData("CanIncludeInClipboardHistory",false,new MemoryStream(new byte[4]));
             Check(Decode(text)==null,"history exclusion");
             plugin.StopResident();
-            Check(plugin.Expand(null)[0].Data==null,"stop clears all records");
+            Check(plugin.Expand(null)[0].Title=="清空剪贴板" && plugin.Expand(null).Count==1,"stop clears all records");
             return 0;
         }
         catch(Exception ex){Console.WriteLine(ex);return 1;}

@@ -13,6 +13,8 @@ namespace DesktopTurntable
 {
     public sealed class ClipboardResidentPlugin : WheelResidentPlugin
     {
+        private static readonly object ClearAction = new object();
+        private const string TrashIcon = "<svg viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='#dc2626'/><path fill='#fff' d='M24 9H40V14H53V20H11V14H24ZM16 24H48L45 54H19Z'/><path fill='#dc2626' d='M24 29H28V48H24ZM36 29H40V48H36Z'/></svg>";
         private const string TextIcon = "<svg viewBox='0 0 64 64'><rect width='64' height='64' rx='13' fill='#2563eb'/><path fill='#fff' d='M12 13H52V22H37V52H27V22H12Z'/></svg>";
         private const string ImageIcon = "<svg viewBox='0 0 64 64'><rect width='64' height='64' rx='13' fill='#078567'/><circle cx='44' cy='19' r='6' fill='#ffe97a'/><path fill='#fff' d='M6 51L23 21L37 40L45 30L58 51Z'/></svg>";
         public override bool RetainOnReload { get { return true; } }
@@ -65,6 +67,7 @@ namespace DesktopTurntable
         public override IList<WheelExpansionItem> Expand(WheelExpansionContext context)
         {
             var list = new List<WheelExpansionItem>();
+            list.Add(new WheelExpansionItem { Title="清空剪贴板", IconSvg=TrashIcon, Data=ClearAction, AlwaysShowTitle=true });
             lock (history)
             {
                 Trim();
@@ -76,7 +79,6 @@ namespace DesktopTurntable
                     list.Add(item);
                 }
             }
-            if (list.Count == 0) list.Add(new WheelExpansionItem { Title="暂无记录", IconSvg=IconSvg });
             return list;
         }
 
@@ -84,8 +86,9 @@ namespace DesktopTurntable
         {
             Clip clip = item == null ? null : item.Data as Clip;
             Listener target = listener;
-            if (clip == null || target == null || stopped) return;
-            try { target.BeginInvoke(new Action(delegate { target.Restore(clip); })); }
+            bool clear = item != null && ReferenceEquals(item.Data, ClearAction);
+            if ((!clear && clip == null) || target == null || stopped) return;
+            try { target.BeginInvoke(new Action(delegate { if (clear) target.ClearClipboard(); else target.Restore(clip); })); }
             catch (InvalidOperationException) { }
         }
 
@@ -217,6 +220,22 @@ namespace DesktopTurntable
                     if (image == null) return null;
                     image.Save(buffer, ImageFormat.Png);
                     return new Clip { Png=buffer.ToArray() };
+                }
+            }
+
+            public void ClearClipboard()
+            {
+                if (Cancelled || owner.stopped) return;
+                retry.Stop();
+                lock (owner.history) owner.history.Clear();
+                try
+                {
+                    Clipboard.Clear();
+                    seen = GetClipboardSequenceNumber();
+                }
+                catch (ExternalException)
+                {
+                    MessageBox.Show("插件记录已清空。系统剪贴板正被占用，请稍后再试。", "剪贴板");
                 }
             }
 

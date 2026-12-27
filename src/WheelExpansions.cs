@@ -547,19 +547,24 @@ namespace DesktopTurntable
             try
             {
                 string marker = Path.Combine(dir, markerName);
-                if (File.Exists(marker)) return;
+                string target = Path.Combine(dir, file);
+                // Upgrade only the published clipboard 1.0.0 binary. Respect deletions and custom builds.
+                bool upgrade = file == "ClipboardResidentPlugin.dll" && File.Exists(target) &&
+                    string.Equals(UpdateService.ComputeSha256(target),
+                        "c215f2d0f6e8c7d54d10acff0f826a53a9d5af6f1ba6af6304ccdfe8e891d590", StringComparison.OrdinalIgnoreCase);
+                if (!upgrade && File.Exists(marker)) return;
                 Assembly self = Assembly.GetExecutingAssembly();
                 using (Stream resource = self.GetManifestResourceStream("DesktopTurntable.Bundled." + file))
                 {
                     if (resource == null) return;
                     Directory.CreateDirectory(dir);
-                    string target = Path.Combine(dir, file);
-                    if (!File.Exists(target))
+                    if (upgrade || !File.Exists(target))
                     {
                         string temp = target + ".seed";
                         using (FileStream fs = new FileStream(temp, FileMode.Create, FileAccess.Write))
                             resource.CopyTo(fs);
-                        File.Move(temp, target);
+                        if (upgrade) File.Replace(temp, target, null);
+                        else File.Move(temp, target);
                         AppLog.Debug("Installed bundled resident plugin: " + target);
                     }
                     File.WriteAllText(marker, "桌面转盘内置常驻插件设迁移标记；删除插件后保留此文件可防止自动重装。", new UTF8Encoding(false));

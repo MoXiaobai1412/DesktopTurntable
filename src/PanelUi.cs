@@ -2874,9 +2874,11 @@ namespace DesktopTurntable
 
                 if (_parameterSections.Count > 0)
                 {
-                    _settingsButton = new PillButton("参数设置", PillButtonStyle.Secondary);
+                    string settingsLabel = _parameterSections.Count == 1 && _parameterSections[0].PluginId == "clipboard-history"
+                        ? "记录上限" : "参数设置";
+                    _settingsButton = new PillButton(settingsLabel, PillButtonStyle.Secondary);
                     _settingsButton.Font = PanelTheme.GetFont(12f, FontStyle.Bold);
-                    _settingsButton.AccessibleName = "参数设置 " + _displayName;
+                    _settingsButton.AccessibleName = settingsLabel + " " + _displayName;
                     _settingsButton.Click += delegate
                     {
                         if (SettingsRequested != null) SettingsRequested(this);

@@ -229,12 +229,12 @@
       "kind": "expansion",
       "residency": "resident",
       "name": "剪贴板 · 临时历史",
-      "version": "1.0.0",
-      "description": "保存最近 6～48 条文字、图片或文件路径。按时间从内向外排列，松开鼠标重新复制。停用或退出清空历史，需支持剪贴板常驻服务的新版主程序。",
+      "version": "1.0.1",
+      "description": "保存最近 6～48 条文字、图片或文件路径。按时间从内向外排列，松开鼠标重新复制。拖到红色垃圾桶松开可清空记录与当前剪贴板。请使用主程序 v1.10.3 或更高版本设置记录上限。",
       "file": "ClipboardResidentPlugin.dll",
       "path": "expansions/ClipboardResidentPlugin.dll",
-      "sha256": "c215f2d0f6e8c7d54d10acff0f826a53a9d5af6f1ba6af6304ccdfe8e891d590",
-      "size": 12800
+      "sha256": "e5d01a9d2e189674dcaf94529a7687f61fa68ce367d9d940fbf271faba718bd3",
+      "size": 13824
     }
   ]
 }
