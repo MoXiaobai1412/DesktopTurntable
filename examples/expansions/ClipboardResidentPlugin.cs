@@ -54,6 +54,20 @@ namespace DesktopTurntable
 
         private void Remember(Clip clip)
         {
+            if (clip == null || stopped) return;
+            // A FileDrop clipboard payload can contain many files. Keep each file as its own
+            // history entry so its own icon, label, quick grab and restore action stay separate.
+            string[] batch = clip.Paths;
+            if (batch != null && batch.Length > 1)
+            {
+                string[] copy = (string[])batch.Clone();
+                for (int i = copy.Length - 1; i >= 0; i--)
+                {
+                    if (string.IsNullOrWhiteSpace(copy[i])) continue;
+                    Remember(new Clip { Paths = new string[] { copy[i] }, Time = clip.Time });
+                }
+                return;
+            }
             lock (history)
             {
                 if (stopped) return;
@@ -73,7 +87,13 @@ namespace DesktopTurntable
                 Trim();
                 foreach (Clip c in history)
                 {
-                    var item = new WheelExpansionItem { Title=c.Time.ToString("HH:mm:ss", CultureInfo.InvariantCulture), Data=c, AlwaysShowTitle=true };
+                    string title = c.Time.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+                    if (c.Paths != null && c.Paths.Length > 0)
+                    {
+                        string fileName = Path.GetFileName(c.Paths[0]);
+                        if (!string.IsNullOrWhiteSpace(fileName)) title = fileName;
+                    }
+                    var item = new WheelExpansionItem { Title=title, Data=c, AlwaysShowTitle=true };
                     if (c.Paths != null)
                     {
                         item.IconPath = c.Paths[0];

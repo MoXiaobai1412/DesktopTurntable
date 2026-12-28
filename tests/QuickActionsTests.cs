@@ -22,8 +22,10 @@ internal static class QuickActionsTests
             QuickPinStore.RootOverride = temp;
             TestPolicy();
             TestBindings();
+            TestGameStyleBindings();
             TestStore(temp);
             TestCleanup(temp);
+            TestLockedCleanup(temp);
             TestPlugin(temp);
             Console.WriteLine("QuickActionsTests: " + _passed + " passed, " + _failed + " failed");
             return _failed == 0 ? 0 : 1;
@@ -96,6 +98,49 @@ internal static class QuickActionsTests
         File.WriteAllText(QuickPinStore.StoreFile, sb.ToString(), new UTF8Encoding(false));
     }
 
+    private static void TestGameStyleBindings()
+    {
+        QuickBinding grab = QuickBinding.DefaultGrab;
+        Equal("右键", grab.DisplayText.Replace("鼠标", ""), "default grab is right mouse");
+        Equal("Ctrl + B", QuickBinding.DefaultPin.DisplayText, "default pin is Ctrl+B");
+
+        // These are examples, not a preset list: modifiers plus ordinary, function, navigation,
+        // numpad and punctuation keys all survive the same storage round trip.
+        Keys[] keys = { Keys.J, Keys.F6, Keys.F12, Keys.Home, Keys.Insert, Keys.Delete,
+                        Keys.NumPad3, Keys.OemPipe, Keys.Oemtilde, Keys.PageDown, Keys.Space };
+        for (int i = 0; i < keys.Length; i++)
+        {
+            QuickBinding made = QuickBinding.Key(keys[i], i % 2 == 0, i % 3 == 0, i % 2 == 1, i % 5 == 0);
+            string saved = made.ToStorageString();
+            QuickBinding restored;
+            Check(made.IsValid && restoredOK(saved, out restored) && restored.Equals(made), "arbitrary key roundtrip " + keys[i]);
+            Check(!string.IsNullOrEmpty(restoredOK(saved, out restored) ? restored.DisplayText : ""), "arbitrary key display " + keys[i]);
+        }
+        QuickBinding parsed;
+        Check(QuickBinding.TryParse("ctrl + shift + j", out parsed) &&
+              parsed.Equals(QuickBinding.Key(Keys.J, true, false, true, false)), "lowercase mixed chord imported");
+        Check(QuickBinding.TryParse("alt+oemplus", out parsed) && parsed.Alt && parsed.Code == (int)Keys.Oemplus, "punctuation key alias imported");
+        for (int b = 1; b <= 4; b++)
+        {
+            QuickBinding restored;
+            Check(QuickBinding.TryParse(QuickBinding.Mouse(b).ToStorageString(), out restored) && restored.Code == b && restored.IsMouse,
+                  "mouse slot roundtrip " + b);
+        }
+        Check(!QuickBinding.TryParse("Ctrl+Mouse1", out parsed), "mouse binding cannot carry hidden modifiers");
+        Check(!QuickBinding.Key(Keys.ControlKey, false, false, false, false).IsValid, "modifier alone is not a shortcut");
+        using (QuickBindingBox grabBox = new QuickBindingBox())
+        using (QuickBindingBox pinBox = new QuickBindingBox())
+        {
+            pinBox.AllowMouse = false;
+            Check(grabBox.AllowMouse && !pinBox.AllowMouse, "pin box is keyboard-only while grab accepts a mouse key");
+        }
+    }
+
+    private static bool restoredOK(string saved, out QuickBinding restored)
+    {
+        return QuickBinding.TryParse(saved, out restored);
+    }
+
     private static QuickPinStore.Entry Row(string path, bool pinned, long pinTicks, long openedTicks, bool locked)
     {
         QuickPinStore.Entry e = new QuickPinStore.Entry();
@@ -162,20 +207,20 @@ internal static class QuickActionsTests
 
         WriteRows(Row("a", true, 10, 5, false), Row("b", true, 20, 0, false), Row("c", true, 30, 8, false),
                   Row("d", true, 40, 0, true), Row("e", false, 50, 9, true), Row("f", false, 60, 4, false));
-        Equal(2, QuickPinStore.CleanUnopened(), "clean unopened count");
+        Equal(1, QuickPinStore.CleanUnopened(), "clean unopened count");
         List<QuickPinStore.Entry> rows = QuickPinStore.LoadAll();
         Check(!rows.Exists(delegate(QuickPinStore.Entry e) { return e.Path == "b"; }), "unopened unlocked removed");
-        Check(rows.Exists(delegate(QuickPinStore.Entry e) { return e.Path == "d" && !e.Pinned && e.Locked; }), "unopened locked kept unpinned");
+        Check(rows.Exists(delegate(QuickPinStore.Entry e) { return e.Path == "d" && e.Pinned && e.Locked; }), "unopened locked stays pinned");
         Check(rows.Exists(delegate(QuickPinStore.Entry e) { return e.Path == "e" && !e.Pinned && e.Locked; }), "pre-existing pinned lock tombstone kept");
         Check(rows.Exists(delegate(QuickPinStore.Entry e) { return e.Path == "a" && e.Pinned; }), "opened survives unopened cleanup");
         Equal(0, QuickPinStore.CleanUnopened(), "second clean unopened no-op");
 
         WriteRows(Row("a", true, 10, 5, false), Row("b", true, 20, 0, false), Row("c", true, 30, 8, false),
                   Row("d", true, 40, 7, true), Row("e", false, 50, 9, true));
-        Equal(4, QuickPinStore.CleanAll(), "clean all count");
-        Equal(0, QuickPinStore.Load().Count, "clean all unpins every pin");
-        Equal(2, QuickPinStore.LoadAll().Count, "clean all keeps exactly locked rows");
-        Check(QuickPinStore.LoadAll().TrueForAll(delegate(QuickPinStore.Entry e) { return !e.Pinned && e.Locked; }), "remaining rows are unpinned locks");
+        Equal(3, QuickPinStore.CleanAll(), "clean all count excludes locked pins");
+        Equal(1, QuickPinStore.Load().Count, "clean all keeps locked pin");
+        Check(QuickPinStore.IsPinned("d") && QuickPinStore.IsLocked("d"), "clean all leaves locked pin active");
+        Equal(2, QuickPinStore.LoadAll().Count, "clean all keeps locked pin and locked-only row");
         Equal(0, QuickPinStore.CleanAll(), "clean all again no-op");
 
         WriteRows(Row("a", true, 10, 5, false), Row("b", true, 20, 0, true), Row("c", false, 30, 0, true), Row("d", true, 40, 8, false));
@@ -193,16 +238,54 @@ internal static class QuickActionsTests
         Check(rows.Exists(delegate(QuickPinStore.Entry e) { return e.Path == "e" && e.Pinned; }), "most recently opened zero-tie survives first pass");
         Equal(1, QuickPinStore.CleanOldest(1), "clean one more oldest");
         Check(!QuickPinStore.Load().Exists(delegate(QuickPinStore.Entry e) { return e.Path == "e"; }), "earliest opened remaining cleaned");
-        Equal(1, QuickPinStore.CleanOldest(1), "locked item can be cleaned in oldest selection");
+        Equal(1, QuickPinStore.CleanOldest(1), "next oldest unlocked item is cleaned");
         rows = QuickPinStore.LoadAll();
-        Check(!QuickPinStore.IsPinned("d") && QuickPinStore.IsLocked("d"), "locked oldest becomes unpinned tombstone");
-        Equal(1, QuickPinStore.Load().Count, "only latest-opened remains pinned");
-        Check(QuickPinStore.IsPinned("c"), "latest-opened survives");
-        Equal(1, QuickPinStore.CleanOldest(999), "overlarge count clamps");
-        Equal(0, QuickPinStore.Load().Count, "all pins cleared");
+        Check(!rows.Exists(delegate(QuickPinStore.Entry e) { return e.Path == "c"; }), "locked item does not consume a cleanup slot");
+        Equal(1, QuickPinStore.Load().Count, "only locked pin remains");
+        Check(QuickPinStore.IsPinned("d") && QuickPinStore.IsLocked("d"), "locked pin survives every oldest selection");
+        Equal(0, QuickPinStore.CleanOldest(999), "overlarge count clamps to unlocked pins");
+        Equal(1, QuickPinStore.Load().Count, "locked pin still present after overlarge selection");
+        QuickPinStore.SetLocked("d", false);
+        Equal(1, QuickPinStore.CleanOldest(999), "unlocked pin can now be cleaned");
+        Equal(0, QuickPinStore.Load().Count, "all unlocked pins cleared");
         Equal(0, QuickPinStore.CleanOldest(0), "zero count no-op");
         Equal(0, QuickPinStore.CleanOldest(-5), "negative count no-op");
         QuickPinStore.RootOverride = root;
+    }
+
+    private static void TestLockedCleanup(string root)
+    {
+        QuickPinStore.RootOverride = root;
+        QuickPinStore.SetLocked("lock-only", true);
+        WriteRows(Row("a", true, 10, 0, false), Row("b", true, 20, 0, true),
+                  Row("c", true, 30, 0, false), Row("d", false, 40, 0, true));
+        QuickPinStore.SetLocked("lock-only", true);
+        Equal(2, QuickPinStore.CountClearable(), "locked pins excluded from clearable total");
+        QuickCleanupResidentPlugin plugin = new QuickCleanupResidentPlugin();
+        IList<WheelExpansionItem> items = plugin.Expand(new WheelExpansionContext());
+        WheelExpansionItem oldest = items[2];
+        Equal(1, ChoiceCount(oldest), "half of clearable pins selected");
+        Check(Math.Abs(oldest.ArcProgress - 0.5f) < 0.0001f, "progress denominator excludes locked pins");
+        plugin.Activate(new WheelExpansionContext(), oldest);
+        Equal(2, QuickPinStore.Load().Count, "oldest leaves locked pin and the other unlocked pin");
+        Check(QuickPinStore.IsPinned("b") && QuickPinStore.IsLocked("b"), "locked pin untouched by oldest");
+        items = plugin.Expand(new WheelExpansionContext());
+        plugin.Activate(new WheelExpansionContext(), Item(items, "清理未打开项"));
+        Equal(1, QuickPinStore.Load().Count, "unopened cleanup clears only remaining unlocked pin");
+        Check(QuickPinStore.IsPinned("b") && QuickPinStore.IsLocked("b"), "locked pin untouched by unopened cleanup");
+        plugin.Activate(new WheelExpansionContext(), Item(items, "全部清理"));
+        Equal(1, QuickPinStore.Load().Count, "all cleanup cannot remove locked pin");
+        plugin.Activate(new WheelExpansionContext(), Item(items, "仅保留锁定项"));
+        Equal(1, QuickPinStore.Load().Count, "keep-locked keeps locked pin");
+        Equal(0, QuickPinStore.CountClearable(), "nothing clearable while only locked pin remains");
+        Equal(0, QuickPinStore.CleanAll(), "all cleanup no-op with only locked pins");
+        Equal(0, QuickPinStore.CleanUnopened(), "unopened cleanup no-op with only locked pins");
+        Equal(0, QuickPinStore.CleanOldest(99), "oldest cleanup no-op with only locked pins");
+        QuickPinStore.SetLocked("b", false);
+        QuickPinStore.SetLocked("d", false);
+        QuickPinStore.SetLocked("lock-only", false);
+        Equal(1, QuickPinStore.CleanAll(), "unlocked pin can be cleared again");
+        Equal(0, QuickPinStore.LoadAll().Count, "cleanup leaves no rows after all locks removed");
     }
 
     private static WheelExpansionItem Item(IList<WheelExpansionItem> items, string titleStart)

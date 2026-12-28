@@ -269,11 +269,13 @@ namespace DesktopTurntable
         {
             WriteValue("QuickGrabButton", Math.Max(1, Math.Min(4, button)), RegistryValueKind.DWord);
             WriteValue("QuickGrabKey", 0, RegistryValueKind.DWord);
+            DeleteValue("QuickGrabBinding");
         }
         public static int GetQuickGrabKey() { return Math.Max(0, Math.Min(255, ReadInt("QuickGrabKey", 0))); }
         public static void SetQuickGrabKeyboard(int virtualKey)
         {
             WriteValue("QuickGrabKey", Math.Max(1, Math.Min(255, virtualKey)), RegistryValueKind.DWord);
+            DeleteValue("QuickGrabBinding");
         }
 
         public static bool IsQuickPinEnabled() { return ReadBool("QuickPinEnabled", true); }
@@ -298,6 +300,89 @@ namespace DesktopTurntable
             {
                 using (RegistryKey key = Registry.CurrentUser.CreateSubKey(SettingsKey))
                     if (key != null) key.SetValue("QuickPinShortcut", value, RegistryValueKind.String);
+            }
+            catch { }
+            DeleteValue("QuickPinBinding");
+        }
+
+        /// <summary>Complete game-style grab binding, including modifier keys.</summary>
+        public static QuickBinding GetQuickGrabBinding()
+        {
+            QuickBinding binding;
+            if (QuickBinding.TryParse(ReadString("QuickGrabBinding"), out binding)) return binding;
+            int vk = GetQuickGrabKey();
+            if (vk > 0 && QuickBinding.TryParse(((Keys)vk).ToString(), out binding)) return binding;
+            return QuickBinding.Mouse(GetQuickGrabButton());
+        }
+
+        public static void SetQuickGrabBinding(QuickBinding binding)
+        {
+            if (!binding.IsValid) return;
+            WriteValue("QuickGrabBinding", binding.ToStorageString(), RegistryValueKind.String);
+            // Keep the legacy values meaningful for older builds downgraded by the user.
+            if (binding.IsMouse)
+            {
+                WriteValue("QuickGrabButton", binding.Code, RegistryValueKind.DWord);
+                WriteValue("QuickGrabKey", 0, RegistryValueKind.DWord);
+            }
+            else if (!binding.HasModifiers)
+            {
+                WriteValue("QuickGrabButton", 1, RegistryValueKind.DWord);
+                WriteValue("QuickGrabKey", binding.Code, RegistryValueKind.DWord);
+            }
+            else
+            {
+                WriteValue("QuickGrabKey", 0, RegistryValueKind.DWord);
+                WriteValue("QuickGrabButton", 1, RegistryValueKind.DWord);
+            }
+        }
+
+        /// <summary>Complete game-style pin binding (mouse buttons or arbitrary keys).</summary>
+        public static QuickBinding GetQuickPinBinding()
+        {
+            QuickBinding binding;
+            if (QuickBinding.TryParse(ReadString("QuickPinBinding"), out binding)) return binding;
+            if (QuickBinding.TryParse(GetQuickPinShortcut(), out binding)) return binding;
+            return QuickBinding.DefaultPin;
+        }
+
+        public static void SetQuickPinBinding(QuickBinding binding)
+        {
+            if (!binding.IsValid) return;
+            WriteValue("QuickPinBinding", binding.ToStorageString(), RegistryValueKind.String);
+            // Mirror plain keyboard chords to the old string for backward compatibility.
+            if (!binding.IsMouse)
+            {
+                string legacy = QuickInputBinding.FormatShortcut((Keys)binding.Code, binding.Ctrl, binding.Alt, binding.Shift, binding.Win);
+                if (legacy.Length > 0)
+                {
+                    try
+                    {
+                        using (RegistryKey key = Registry.CurrentUser.CreateSubKey(SettingsKey))
+                            if (key != null) key.SetValue("QuickPinShortcut", legacy, RegistryValueKind.String);
+                    }
+                    catch { }
+                }
+            }
+        }
+
+        private static string ReadString(string name)
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(SettingsKey))
+                    if (key != null) return (key.GetValue(name) as string) ?? "";
+            }
+            catch { }
+            return "";
+        }
+
+        private static void DeleteValue(string name)
+        {
+            try
+            {
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(SettingsKey, true))
+                    if (key != null) key.DeleteValue(name, false);
             }
             catch { }
         }

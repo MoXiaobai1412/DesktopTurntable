@@ -8,6 +8,17 @@ using System.Windows.Forms;
 
 namespace DesktopTurntable
 {
+    /// <summary>Public bridge for resident plugins to show non-blocking tray feedback.</summary>
+    public static class QuickActionNotice
+    {
+        public static void Show(string message)
+        {
+            if (string.IsNullOrEmpty(message)) return;
+            try { TrayContext.ShowNotice(message); }
+            catch (Exception ex) { AppLog.Error("Quick action notice failed", ex); }
+        }
+    }
+
     /// <summary>Persistent quick pins, lock choices and launch history for the wheel-space outer ring.</summary>
     public static class QuickPinStore
     {
@@ -119,7 +130,7 @@ namespace DesktopTurntable
                 File.WriteAllText(tmp, sb.ToString(), new UTF8Encoding(false));
                 if (File.Exists(file)) File.Replace(tmp, file, null); else File.Move(tmp, file);
             }
-            catch { }
+            catch (Exception ex) { AppLog.Error("Quick pin store save failed", ex); }
         }
 
         public static bool IsPinned(string path)
@@ -225,7 +236,38 @@ namespace DesktopTurntable
             }
         }
 
-        /// <summary>Clears every quick pin, leaving resident plugins, ordinary pinned folders and open windows alone.</summary>
+        /// <summary>Applies the lock checkboxes from one dialog session in a single write.
+        /// Rows pinned or unlocked elsewhere while the dialog was open are left untouched.</summary>
+        public static void SaveLocks(IList<string> paths, IList<bool> lockedStates)
+        {
+            if (paths == null || lockedStates == null || paths.Count != lockedStates.Count) return;
+            lock (Gate)
+            {
+                List<Entry> entries = LoadRows();
+                bool changed = false;
+                for (int i = 0; i < paths.Count; i++)
+                {
+                    string path = paths[i];
+                    if (string.IsNullOrWhiteSpace(path)) continue;
+                    string key = NormalizePath(path);
+                    if (key.Length == 0) continue;
+                    Entry e = entries.Find(delegate(Entry x) { return string.Equals(NormalizePath(x.Path), key, StringComparison.Ordinal); });
+                    bool want = lockedStates[i];
+                    if (e == null)
+                    {
+                        if (!want) continue;
+                        e = new Entry(); e.Path = path; e.Pinned = false; entries.Add(e);
+                    }
+                    if (e.Locked == want) continue;
+                    e.Locked = want;
+                    changed = true;
+                    if (!e.Locked && !e.Pinned) entries.Remove(e);
+                }
+                if (changed) Save(entries);
+            }
+        }
+
+        /// <summary>Clears every unlocked quick pin. Locked pins are permanently kept by every cleanup action.</summary>
         public static int CleanAll()
         {
             lock (Gate)
@@ -235,17 +277,17 @@ namespace DesktopTurntable
                 for (int i = entries.Count - 1; i >= 0; i--)
                 {
                     Entry e = entries[i];
-                    if (!e.Pinned) continue;
+                    if (!e.Pinned || e.Locked) continue;
                     e.Pinned = false;
                     count++;
-                    if (!e.Locked) entries.RemoveAt(i);
+                    entries.RemoveAt(i);
                 }
                 if (count > 0) Save(entries);
                 return count;
             }
         }
 
-        /// <summary>Clears quick pins that have never been opened.</summary>
+        /// <summary>Clears unlocked quick pins that have never been opened.</summary>
         public static int CleanUnopened()
         {
             lock (Gate)
@@ -255,10 +297,10 @@ namespace DesktopTurntable
                 for (int i = entries.Count - 1; i >= 0; i--)
                 {
                     Entry e = entries[i];
-                    if (!e.Pinned || e.LastOpenedTicks > 0) continue;
+                    if (!e.Pinned || e.Locked || e.LastOpenedTicks > 0) continue;
                     e.Pinned = false;
                     count++;
-                    if (!e.Locked) entries.RemoveAt(i);
+                    entries.RemoveAt(i);
                 }
                 if (count > 0) Save(entries);
                 return count;
@@ -266,8 +308,9 @@ namespace DesktopTurntable
         }
 
         /// <summary>
-        /// Clears the earliest-opened <paramref name="count"/> quick pins. A pin that has never been
-        /// opened sorts before opened pins; ties are broken by pin time and then path for determinism.
+        /// Clears the earliest-opened <paramref name="count"/> unlocked quick pins. A pin that has
+        /// never been opened sorts before opened pins; ties are broken by pin time and then path.
+        /// Locked pins are not candidates and do not consume part of the requested count.
         /// </summary>
         public static int CleanOldest(int count)
         {
@@ -275,7 +318,7 @@ namespace DesktopTurntable
             lock (Gate)
             {
                 List<Entry> entries = LoadRows();
-                List<Entry> pinned = entries.FindAll(delegate(Entry e) { return e.Pinned; });
+                List<Entry> pinned = entries.FindAll(delegate(Entry e) { return e.Pinned && !e.Locked; });
                 pinned.Sort(delegate(Entry a, Entry b)
                 {
                     int c = a.LastOpenedTicks.CompareTo(b.LastOpenedTicks);
@@ -289,7 +332,7 @@ namespace DesktopTurntable
                 {
                     Entry e = pinned[i];
                     e.Pinned = false;
-                    if (!e.Locked) entries.Remove(e);
+                    entries.Remove(e);
                 }
                 if (count > 0) Save(entries);
                 return count;
@@ -323,6 +366,17 @@ namespace DesktopTurntable
                 List<string> result = new List<string>();
                 foreach (Entry e in LoadRows()) if (e.Locked) result.Add(e.Path);
                 return result;
+            }
+        }
+
+        /// <summary>Number of pins that a cleanup action is allowed to remove.</summary>
+        public static int CountClearable()
+        {
+            lock (Gate)
+            {
+                int count = 0;
+                foreach (Entry e in LoadRows()) if (e.Pinned && !e.Locked) count++;
+                return count;
             }
         }
 

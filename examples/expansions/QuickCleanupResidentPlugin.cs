@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
+using System.Threading;
 using System.Windows.Forms;
 
 namespace DesktopTurntable
@@ -38,7 +39,7 @@ namespace DesktopTurntable
 
         public override IList<WheelExpansionItem> Expand(WheelExpansionContext context)
         {
-            int total = QuickPinStore.Load().Count;
+            int total = QuickPinStore.CountClearable();
             int count = QuickCleanupPolicy.InitialCount(total);
             List<WheelExpansionItem> list = new List<WheelExpansionItem>();
             list.Add(Make("all", "全部清理", "#EF4444", TrashGlyph));
@@ -70,19 +71,28 @@ namespace DesktopTurntable
                 OldestChoice choice = item.Data as OldestChoice;
                 if (choice != null)
                 {
-                    QuickPinStore.CleanOldest(choice.Count);
+                    ReportCleanup(QuickPinStore.CleanOldest(choice.Count), "已按时间清理");
                     return;
                 }
                 string action = item.Data as string;
-                if (action == "all") QuickPinStore.CleanAll();
-                else if (action == "unopened") QuickPinStore.CleanUnopened();
-                else if (action == "except-locked") QuickPinStore.CleanExceptLocked();
-                else if (action == "select-locks") ShowLockDialog();
+                if (action == "all") ReportCleanup(QuickPinStore.CleanAll(), "已清理全部可清理项");
+                else if (action == "unopened") ReportCleanup(QuickPinStore.CleanUnopened(), "已清理未打开项");
+                else if (action == "except-locked") ReportCleanup(QuickPinStore.CleanExceptLocked(), "已清理未锁定项");
+                else if (action == "select-locks") ShowLockDialogOnStaThread();
             }
             catch (Exception ex)
             {
                 AppLog.Error("Quick cleanup plugin action failed", ex);
+                QuickActionNotice.Show("自助清理没有完成，请稍后重试。");
             }
+        }
+
+        private static void ReportCleanup(int cleared, string action)
+        {
+            if (cleared > 0)
+                QuickActionNotice.Show("自助清理：" + action + " " + cleared + " 项快捷固定。原文件没有被删除。");
+            else
+                QuickActionNotice.Show("自助清理：没有可清理的快捷固定项。已锁定的项目会保留。");
         }
 
         private static WheelExpansionItem MakeOldest(int total, int count)
@@ -135,8 +145,7 @@ namespace DesktopTurntable
             List<QuickPinStore.Entry> entries = QuickPinStore.Load();
             if (entries.Count == 0)
             {
-                MessageBox.Show("当前没有快捷固定项。右键转盘空间里的文件或文件夹，或悬停后按快捷固定键，即可先固定项目。",
-                    "自助清理", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                QuickActionNotice.Show("自助清理：当前还没有快捷固定项。先把文件或文件夹固定到转盘外圈，再来选择要锁定的项目。");
                 return;
             }
             using (Form form = new Form())
@@ -161,7 +170,7 @@ namespace DesktopTurntable
                 form.Controls.Add(title);
 
                 Label hint = new Label();
-                hint.Text = "勾选后点击「保存锁定」。以后使用「仅保留锁定项」时，被锁定的项目不会被清理。";
+                hint.Text = "勾选后点击「保存锁定」。被锁定的项目不会被任何清理操作移除。";
                 hint.ForeColor = Color.FromArgb(71, 85, 105);
                 hint.AutoSize = true;
                 hint.Location = new Point(24, 61);
@@ -212,10 +221,42 @@ namespace DesktopTurntable
 
                 if (form.ShowDialog() == DialogResult.OK)
                 {
+                    List<string> paths = new List<string>();
+                    List<bool> states = new List<bool>();
+                    List<string> lockedPaths = new List<string>();
                     for (int i = 0; i < entries.Count; i++)
-                        QuickPinStore.SetLocked(entries[i].Path, list.GetItemChecked(i));
+                    {
+                        bool locked = list.GetItemChecked(i);
+                        paths.Add(entries[i].Path);
+                        states.Add(locked);
+                        if (locked) lockedPaths.Add(entries[i].Path);
+                    }
+                    QuickPinStore.SaveLocks(paths, states);
+                    QuickActionNotice.Show("自助清理：已保存锁定设置，共锁定 " + lockedPaths.Count + " 项。");
                 }
             }
+        }
+
+        /// <summary>
+        /// Activate runs on the host's worker pool, but WinForms dialogs must be created
+        /// and pumped on an STA thread. Keep the dialog there so the wheel UI never joins
+        /// or blocks the worker while the user is choosing items to lock.
+        /// </summary>
+        private static void ShowLockDialogOnStaThread()
+        {
+            Thread thread = new Thread(delegate()
+            {
+                try { ShowLockDialog(); }
+                catch (Exception ex)
+                {
+                    AppLog.Error("Quick cleanup lock dialog failed", ex);
+                    QuickActionNotice.Show("无法打开锁定列表，请稍后重试。");
+                }
+            });
+            thread.IsBackground = true;
+            thread.Name = "Quick cleanup lock dialog";
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
         }
 
         private static Button MakeButton(string text, int x, int y, int width)

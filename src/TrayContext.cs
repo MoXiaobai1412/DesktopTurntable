@@ -232,6 +232,19 @@ namespace DesktopTurntable
             });
         }
 
+        /// <summary>Short non-blocking result feedback for quick actions and cleanup.</summary>
+        public static void ShowNotice(string message)
+        {
+            TrayContext tray = _instance;
+            if (tray == null || tray._exiting) { AppLog.Debug(message); return; }
+            tray.PostToUi(delegate
+            {
+                if (tray._exiting) return;
+                try { tray._tray.ShowBalloonTip(2600, "桌面转盘", message, ToolTipIcon.Info); }
+                catch { }
+            });
+        }
+
         private void PostToUi(Action action)
         {
             try

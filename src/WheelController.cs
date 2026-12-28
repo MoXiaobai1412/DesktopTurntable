@@ -60,6 +60,9 @@ namespace DesktopTurntable
         private int _quickPinVk;
         private int _swallowQuickGrabKey;
         private bool _quickGrabBusy;
+        private readonly bool[] _hookKeys = new bool[256];
+        private int _swallowPinMouseButton;
+        private bool _rightUpMustBeSwallowed;
         private int _pressDelayMs = LongPressMs;
         // Advanced wheel-space mode: left+right held together on a non-desktop window.
         private bool _advancedCandidate;
@@ -70,6 +73,8 @@ namespace DesktopTurntable
         private bool _advancedArmed;
         private bool _advancedRightOwned;
         private int _advancedHoldTick;
+        private int _advancedRightDownTick;
+        private bool _pressOnDesktop;
         private bool _advancedActive;
         private const int VkRButton = 0x02;
         private Rectangle _monitorRect;
@@ -194,6 +199,7 @@ namespace DesktopTurntable
         internal WheelForm TestForm { get { return _form; } }
         internal int TestLaunchCountValue { get { return TestLaunchCount; } }
         internal bool TestHookLeftDown { get { return _hookLeftDown; } }
+        internal bool TestHookRightDown { get { return _hookRightDown; } }
 
         internal WheelController(Action<string> onError, bool testMode)
             : this(onError)
@@ -572,27 +578,39 @@ namespace DesktopTurntable
                         AppLog.Debug("Deferred desktop lookup failed: " + ex.Message);
                         onDesktop = false;
                     }
-                    bool advancedCandidate = onDesktop == false && AppSettings.IsSpaceEnabled() && AppSettings.IsAdvancedSpaceEnabled() && !AppSettings.IsGameModeOn();
-                    if (!onDesktop && !advancedCandidate) { CancelPress(); return; }
+                    // The left+right chord belongs to the wheel on every surface, including the
+                    // desktop itself. Previously desktop presses took the ordinary long-press
+                    // path while the right button was already claimed, leaving Explorer with a
+                    // context menu that could not be dismissed with the next click.
+                    bool chordCapable = AppSettings.IsSpaceEnabled() && AppSettings.IsAdvancedSpaceEnabled() && !AppSettings.IsGameModeOn();
+                    bool advancedCandidate = chordCapable;
+                    if (!onDesktop && !chordCapable) { CancelPress(); return; }
                     _pressLv = lv;
+                    _pressOnDesktop = onDesktop;
                     _advancedCandidate = advancedCandidate;
                     _advancedArmed = advancedCandidate && _hookRightDown;
                     _advancedRightOwned = _advancedArmed;
                     // If the right button was already held when the left press began, the sensitivity
                     // delay counts from the original press; otherwise from the right-button press.
-                    _advancedHoldTick = _advancedArmed ? _downTick : 0;
+                    _advancedHoldTick = _advancedArmed
+                        ? (_advancedRightDownTick != 0 ? _advancedRightDownTick : _downTick) : 0;
                     _advancedActive = false;
                 }
 
                 if (_advancedCandidate)
                 {
                     // Advanced mode waits until both buttons have been held for the sensitivity delay.
-                    if (!_advancedArmed || !_hookRightDown) return;
-                    if (unchecked(now - _advancedHoldTick) < _pressDelayMs) return;
-                    if (!_enabled) { CancelPress(); return; }
-                    if (!AppSettings.IsAdvancedSpaceEnabled() || AppSettings.IsGameModeOn()) { CancelPress(); return; }
-                    TryEnterWheel(cur, true);
-                    return;
+                    if (_advancedArmed && _hookRightDown)
+                    {
+                        if (unchecked(now - _advancedHoldTick) < _pressDelayMs) return;
+                        if (!_enabled) { CancelPress(); return; }
+                        if (!AppSettings.IsAdvancedSpaceEnabled() || AppSettings.IsGameModeOn()) { CancelPress(); return; }
+                        TryEnterWheel(cur, true);
+                        return;
+                    }
+                    // A plain left long-press on the desktop still opens the desktop folder.
+                    // Only the chord goes to advanced space; non-desktop presses wait for right.
+                    if (!_pressOnDesktop) return;
                 }
                 if (unchecked(now - _downTick) >= _pressDelayMs)
                 {
@@ -622,10 +640,32 @@ namespace DesktopTurntable
                     int y = Marshal.ReadInt32(lParam, 4);
                     int mouseData = Marshal.ReadInt32(lParam, 8);
 
+                    // The game-style binding recorder owns input until it captures a chord.
+                    // Never let a click in the recorder arm a wheel press or a shortcut side
+                    // effect. Keep the button ledger honest for releases arriving meanwhile.
+                    if (QuickBindingCaptureState.IsCapturing)
+                    {
+                        if (msg == Native.WM_LBUTTONUP) _hookLeftDown = false;
+                        else if (msg == Native.WM_RBUTTONUP) _hookRightDown = false;
+                        return Native.CallNextHookEx(IntPtr.Zero, nCode, wParam, lParam);
+                    }
+
+                    bool rightWasDown = _hookRightDown;
                     if (msg == Native.WM_LBUTTONDOWN || msg == Native.WM_LBUTTONDBLCLK) _hookLeftDown = true;
                     else if (msg == Native.WM_LBUTTONUP) _hookLeftDown = false;
                     if (msg == Native.WM_RBUTTONDOWN) _hookRightDown = true;
                     else if (msg == Native.WM_RBUTTONUP) _hookRightDown = false;
+
+                    // Claim the release of a right press that belonged to an activation chord or
+                    // a pending long-press. Clear ownership here too: leaving it set made the
+                    // first right press after opening advanced space look like the chord release,
+                    // so quick grab/pin never fired and the next right click leaked through.
+                    if (msg == Native.WM_RBUTTONUP && (_rightUpMustBeSwallowed || (_active && _advancedRightOwned)))
+                    {
+                        _rightUpMustBeSwallowed = false;
+                        _advancedRightOwned = false;
+                        return new IntPtr(1);
+                    }
 
                     if (_active)
                     {
@@ -640,6 +680,23 @@ namespace DesktopTurntable
                         return new IntPtr(1);
                     }
 
+                    // Quick-pin by mouse while Explorer or any other app is in front.
+                    int pinDownButton = DownButton(msg, mouseData);
+                    QuickBinding pinBinding = AppSettings.GetQuickPinBinding();
+                    if (!_pressed && pinDownButton != 0 && AppSettings.IsQuickPinEnabled()
+                        && pinBinding.IsMouse && pinBinding.Code == pinDownButton)
+                    {
+                        _swallowPinMouseButton = pinDownButton;
+                        ThreadPool.QueueUserWorkItem(delegate { PinExplorerSelection(); });
+                        return new IntPtr(1);
+                    }
+                    int pinUpButton = UpButton(msg, mouseData);
+                    if (pinUpButton != 0 && pinUpButton == _swallowPinMouseButton)
+                    {
+                        _swallowPinMouseButton = 0;
+                        return new IntPtr(1);
+                    }
+
                     if (_pressed && _advancedCandidate)
                     {
                         if (msg == Native.WM_RBUTTONDOWN || msg == Native.WM_RBUTTONDBLCLK)
@@ -648,6 +705,7 @@ namespace DesktopTurntable
                             {
                                 _advancedArmed = true;
                                 _advancedRightOwned = true;
+                                _rightUpMustBeSwallowed = true;
                                 _advancedHoldTick = Environment.TickCount;
                             }
                             return new IntPtr(1);
@@ -660,6 +718,21 @@ namespace DesktopTurntable
                             CancelPress();
                             return new IntPtr(1);
                         }
+                    }
+                    // Holding right while a desktop/ordinary long press is in progress belongs
+                    // to that gesture. Swallow both edges instead of leaking a context menu.
+                    if (_pressed && msg == Native.WM_RBUTTONDOWN)
+                    {
+                        _rightUpMustBeSwallowed = true;
+                        _advancedRightOwned = true;
+                        _advancedRightDownTick = Environment.TickCount;
+                        return new IntPtr(1);
+                    }
+                    if (msg == Native.WM_RBUTTONUP && _rightUpMustBeSwallowed)
+                    {
+                        _rightUpMustBeSwallowed = false;
+                        _advancedRightOwned = false;
+                        return new IntPtr(1);
                     }
 
                     if (msg == Native.WM_LBUTTONDOWN || msg == Native.WM_LBUTTONDBLCLK)
@@ -687,6 +760,22 @@ namespace DesktopTurntable
             return Native.CallNextHookEx(IntPtr.Zero, nCode, wParam, lParam);
         }
 
+        private int DownButton(int msg, int mouseData)
+        {
+            if (msg == Native.WM_RBUTTONDOWN) return 1;
+            if (msg == 0x0207) return 2;
+            if (msg == Native.WM_XBUTTONDOWN) return ((mouseData >> 16) & 0xFFFF) == 2 ? 4 : 3;
+            return 0;
+        }
+
+        private static int UpButton(int msg, int mouseData)
+        {
+            if (msg == Native.WM_RBUTTONUP) return 1;
+            if (msg == 0x0208) return 2;
+            if (msg == Native.WM_XBUTTONUP) return ((mouseData >> 16) & 0xFFFF) == 2 ? 4 : 3;
+            return 0;
+        }
+
         private IntPtr KeyboardHookProc(int nCode, IntPtr wParam, IntPtr lParam)
         {
             if (nCode >= 0)
@@ -695,15 +784,27 @@ namespace DesktopTurntable
                 {
                     int msg = wParam.ToInt32();
                     int vk = Marshal.ReadInt32(lParam, 0);
+                    if (QuickBindingCaptureState.IsCapturing)
+                    {
+                        // The recorder swallows the chord itself. Do not retain a modifier
+                        // as held in the wheel's separate ledger.
+                        if ((msg == Native.WM_KEYUP || msg == Native.WM_SYSKEYUP) && vk >= 0 && vk < 256)
+                            _hookKeys[vk] = false;
+                        return Native.CallNextHookEx(IntPtr.Zero, nCode, wParam, lParam);
+                    }
                     bool down = msg == Native.WM_KEYDOWN || msg == Native.WM_SYSKEYDOWN;
                     bool up = msg == Native.WM_KEYUP || msg == Native.WM_SYSKEYUP;
+                    int keyIndex = vk & 0xFF;
+                    if (down) _hookKeys[keyIndex] = true;
+                    else if (up) _hookKeys[keyIndex] = false;
 
                     if (down)
                     {
                         if (_swallowQuickGrabKey != 0 && vk == _swallowQuickGrabKey)
                             return new IntPtr(1);
+                        QuickBinding pinBinding = AppSettings.GetQuickPinBinding();
                         if (AppSettings.IsQuickPinEnabled() && (_swallowQuickPin || (_active ? !_expansionMode : !_pressed))
-                            && QuickInputBinding.MatchesKeyDown(AppSettings.GetQuickPinShortcut(), vk))
+                            && !pinBinding.IsMouse && IsChordDown(pinBinding))
                         {
                             if (_swallowQuickPin && vk == _quickPinVk) return new IntPtr(1);
                             _swallowQuickPin = true;
@@ -781,6 +882,19 @@ namespace DesktopTurntable
             return Native.CallNextHookEx(IntPtr.Zero, nCode, wParam, lParam);
         }
 
+        /// <summary>Uses the hook's own key-down ledger. GetAsyncKeyState is updated after the
+        /// low-level callback and therefore misses freshly pressed modifiers (Ctrl+B, Shift+F8).</summary>
+        private bool IsChordDown(QuickBinding binding)
+        {
+            if (binding.IsMouse || binding.Code <= 0 || binding.Code > 255) return false;
+            if (!_hookKeys[binding.Code]) return false;
+            if (binding.Ctrl && !(_hookKeys[17] || _hookKeys[162] || _hookKeys[163])) return false;
+            if (binding.Alt && !(_hookKeys[18] || _hookKeys[164] || _hookKeys[165])) return false;
+            if (binding.Shift && !(_hookKeys[16] || _hookKeys[160] || _hookKeys[161])) return false;
+            if (binding.Win && !(_hookKeys[91] || _hookKeys[92])) return false;
+            return true;
+        }
+
         private void HandleActiveMouse(int msg, int x, int y, int mouseData)
         {
             if (msg == Native.WM_MOUSEMOVE)
@@ -793,18 +907,31 @@ namespace DesktopTurntable
             }
             else if (msg == Native.WM_RBUTTONDOWN)
             {
-                // A right-button quick grab is only armed while the wheel is already open.
-                // Let it win here; otherwise the ordinary right-click still cancels the wheel.
-                if (!TryBeginQuickGrab(1) && !_advancedActive) EndWheel(null);
+                // A fresh down is a new user action even if the synthetic/held chord state was
+                // not followed by its release in a test or input was lost. Its release is no
+                // longer the chord's release and must not be swallowed by the old ownership.
+                _advancedRightOwned = false;
+                // This down is swallowed below while the wheel is active. Its matching up must
+                // be swallowed too unless a real OLE drag takes over the physical button.
+                _rightUpMustBeSwallowed = true;
+                QuickBinding pin = AppSettings.GetQuickPinBinding();
+                if (pin.IsMouse && pin.Code == 1) ToggleQuickPinHovered();
+                else if (TryBeginQuickGrab(1)) _rightUpMustBeSwallowed = false;
+                else if (!_advancedActive) EndWheel(null);
             }
             else if (msg == 0x0207) // WM_MBUTTONDOWN
             {
-                TryBeginQuickGrab(2);
+                QuickBinding pin = AppSettings.GetQuickPinBinding();
+                if (!_advancedActive && pin.IsMouse && pin.Code == 2) ToggleQuickPinHovered();
+                else TryBeginQuickGrab(2);
             }
             else if (msg == 0x020B) // WM_XBUTTONDOWN
             {
                 int xButton = (mouseData >> 16) & 0xFFFF;
-                TryBeginQuickGrab(xButton == 2 ? 4 : 3);
+                int button = xButton == 2 ? 4 : 3;
+                QuickBinding pin = AppSettings.GetQuickPinBinding();
+                if (!_advancedActive && pin.IsMouse && pin.Code == button) ToggleQuickPinHovered();
+                else TryBeginQuickGrab(button);
             }
             else if (msg == Native.WM_MOUSEWHEEL)
             {
@@ -853,8 +980,10 @@ namespace DesktopTurntable
 
         private bool TryBeginQuickGrabKey(int vk)
         {
-            if (!_active || !AppSettings.IsQuickGrabEnabled() || AppSettings.GetQuickGrabKey() != vk) return false;
-            if (!TryBeginQuickGrab(0)) return false;
+            if (!_active || !AppSettings.IsQuickGrabEnabled()) return false;
+            QuickBinding binding = AppSettings.GetQuickGrabBinding();
+            if (binding.IsMouse || binding.Code != vk || !IsChordDown(binding)) return false;
+            if (!TryBeginQuickGrab(0, true)) return false;
             _swallowQuickGrabKey = vk;
             return true;
         }
@@ -865,8 +994,14 @@ namespace DesktopTurntable
         /// </summary>
         private bool TryBeginQuickGrab(int button)
         {
+            return TryBeginQuickGrab(button, false);
+        }
+
+        private bool TryBeginQuickGrab(int button, bool keyboardInvocation)
+        {
             if (!_active || (!_spaceMode && !_expansionMode) || _quickGrabBusy || !AppSettings.IsQuickGrabEnabled()) return false;
-            if (AppSettings.GetQuickGrabButton() != button) return false;
+            QuickBinding binding = AppSettings.GetQuickGrabBinding();
+            if (keyboardInvocation ? binding.IsMouse : (!binding.IsMouse || binding.Code != button)) return false;
             WheelItem item = GetHoveredItem();
             string[] paths;
             if (item == null) return false;
@@ -904,15 +1039,20 @@ namespace DesktopTurntable
                     return true;
                 }
 #endif
-                WheelForm dragForm = _form;
-                if (dragForm == null || dragForm.IsDisposed || !dragForm.IsHandleCreated)
-                {
-                    _quickGrabBusy = false;
-                    return false;
-                }
                 // A low-level hook must return promptly; otherwise Windows can remove it for
                 // exceeding LowLevelHooksTimeout. Run the modal OLE drag loop afterwards.
-                dragForm.BeginInvoke((MethodInvoker)delegate { RunQuickGrab(dragForm, paths); });
+                // DoDragDrop needs a visible, normal top-level window as its source. The wheel
+                // overlay is a hidden layered window here and cannot act as an OLE drag source.
+                ThreadPool.QueueUserWorkItem(delegate
+                {
+                    try
+                    {
+                        if (_form != null && _form.IsHandleCreated && !_form.IsDisposed)
+                            _form.BeginInvoke((MethodInvoker)delegate { RunQuickGrab(paths); });
+                        else _quickGrabBusy = false;
+                    }
+                    catch { _quickGrabBusy = false; }
+                });
                 return true;
             }
             catch (Exception ex)
@@ -930,17 +1070,54 @@ namespace DesktopTurntable
             catch { return false; }
         }
 
-        private void RunQuickGrab(WheelForm dragForm, string[] paths)
+        private sealed class QuickDragSourceForm : Form
         {
+            public QuickDragSourceForm()
+            {
+                FormBorderStyle = FormBorderStyle.None;
+                ShowInTaskbar = false;
+                StartPosition = FormStartPosition.Manual;
+                AutoScaleMode = AutoScaleMode.None;
+                // Keep the near-invisible OLE source clear of the hot spot. A window directly
+                // under the cursor can become the drop target itself and swallow the drop.
+                Size = new Size(24, 24);
+                Opacity = 0.01;
+                TopMost = true;
+                Cursor = Cursors.Default;
+            }
+
+            protected override bool ShowWithoutActivation { get { return true; } }
+            protected override CreateParams CreateParams
+            {
+                get { CreateParams cp = base.CreateParams; cp.ExStyle |= 0x80; return cp; }
+            }
+        }
+
+        private void RunQuickGrab(string[] paths)
+        {
+            QuickDragSourceForm source = null;
             try
             {
-                if (dragForm == null || dragForm.IsDisposed || !dragForm.IsHandleCreated) return;
+                // Obtain a fresh message loop before building the real visible drag source.
+                Native.POINT pt;
+                if (!Native.GetCursorPos(out pt)) pt = new Native.POINT();
+                source = new QuickDragSourceForm();
+                source.Location = new Point(pt.X + 18, pt.Y + 18);
+                source.Show();
+                source.Update();
                 DataObject data = new DataObject();
                 data.SetData(DataFormats.FileDrop, paths);
-                dragForm.DoDragDrop(data, DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link);
+                // Copy is the only effect valid in every drop target (chat boxes commonly reject Move).
+                // The Explorer context menu, not this drag, remains responsible for moving files.
+                DragDropEffects effect = source.DoDragDrop(data, DragDropEffects.Copy);
+                AppLog.Debug("Quick grab drag finished: " + effect + " (" + paths.Length + " file(s))");
             }
             catch (Exception ex) { AppLog.Error("Quick grab drag-drop failed", ex); }
-            finally { _quickGrabBusy = false; }
+            finally
+            {
+                if (source != null) { try { source.Close(); source.Dispose(); } catch { } }
+                _quickGrabBusy = false;
+            }
         }
 
         /// <summary>Mouse wheel on a percentage control (volume / brightness) adjusts it instead of flipping the wheel page.</summary>
@@ -992,7 +1169,7 @@ namespace DesktopTurntable
             bool advanced = false;
             if (!deferred)
             {
-                advanced = onDesktop == false && AppSettings.IsSpaceEnabled() && AppSettings.IsAdvancedSpaceEnabled() && !AppSettings.IsGameModeOn();
+                advanced = AppSettings.IsSpaceEnabled() && AppSettings.IsAdvancedSpaceEnabled() && !AppSettings.IsGameModeOn();
                 if (!onDesktop && !advanced) return;
             }
             _pressed = true;
@@ -1001,8 +1178,11 @@ namespace DesktopTurntable
             _downTick = Environment.TickCount;
             _pressLv = lv;
             _pressDelayMs = AppSettings.GetPressDelayMs();
+            _pressOnDesktop = onDesktop;
+            _advancedRightDownTick = 0;
             _advancedCandidate = advanced;
             _advancedArmed = advanced && _hookRightDown;
+            if (_hookRightDown) _rightUpMustBeSwallowed = true;
             // If the right button was already down before our left press, the target window saw that
             // initial button-down. Claim its matching button-up so releasing right cannot pop up a
             // context menu over the advanced wheel space.
@@ -1021,6 +1201,8 @@ namespace DesktopTurntable
             _advancedArmed = false;
             _advancedRightOwned = false;
             _advancedHoldTick = 0;
+            _advancedRightDownTick = 0;
+            _pressOnDesktop = false;
             // Keep the timer alive while the closing fade still needs animation ticks.
             if (!_active && (_form == null || !_form.IsFadingOut)) StopTimer();
         }
@@ -1093,6 +1275,8 @@ namespace DesktopTurntable
             _advancedCandidate = false;
             _needsDesktopCheck = false;
             _advancedArmed = false;
+            _advancedRightDownTick = 0;
+            _pressOnDesktop = false;
             // Keep ownership across the hand-off from "candidate" to "active": when the right
             // button went down after our left press (or before it), the matching button-up
             // must still be swallowed so the app below never opens a context menu.
@@ -2085,12 +2269,17 @@ namespace DesktopTurntable
         private void EndWheel(string launchPath, IntPtr switchHwnd)
         {
             bool wasActive = _active;
+            // The chord swallows the right-button down. If left is released first, keep
+            // ownership of the still-held right button until its up arrives; passing that
+            // orphan up to Explorer opens a context menu that cannot be dismissed.
+            bool keepRightUp = _hookRightDown && _advancedRightOwned;
             _active = false;
             _pressed = false;
             _advancedCandidate = false;
             _needsDesktopCheck = false;
             _advancedArmed = false;
             _advancedRightOwned = false;
+            if (keepRightUp) _rightUpMustBeSwallowed = true;
             _advancedActive = false;
             _advancedHoldTick = 0;
             _dragArmed = false;

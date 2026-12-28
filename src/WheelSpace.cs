@@ -684,11 +684,10 @@ namespace DesktopTurntable
                         if (!string.IsNullOrEmpty(exe) && exe.EndsWith("\\DesktopTurntable.exe", StringComparison.OrdinalIgnoreCase)) return true;
                         string title = GetWindowTitle(hwnd);
                         if (string.IsNullOrEmpty(title)) return true;
-                        string key;
-                        if (!string.IsNullOrEmpty(exe) && !exe.EndsWith("\\ApplicationFrameHost.exe", StringComparison.OrdinalIgnoreCase))
-                            key = exe;
-                        else
-                            key = "hwnd:" + hwnd.ToInt64();
+                        // One wheel item per top-level window. Office, WPS and PDF readers often
+                        // open several documents in the same process; keying by executable merged
+                        // those documents into one item.
+                        string key = "hwnd:" + hwnd.ToInt64();
                         if (!seen.Add(key)) return true;
                         OpenWindowInfo info = new OpenWindowInfo();
                         info.Hwnd = hwnd;

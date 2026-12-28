@@ -181,6 +181,87 @@ internal static class QuickActionsGestureTests
             Check(OnWheel(delegate { return _c.TestLaunchCount == launchesBeforeOpen + 1 && SamePath(_c.TestLaunchedPath, fileB); }),
                 "directly launching the quick pinned file targets that file");
             Check(QuickPinStore.LastOpenedTicks(fileB) > 0, "direct launch records the file open time");
+
+            // A chord can end in two orders while the other button is still physically held.
+            // In both cases the release of the chord's right button belongs to the gesture,
+            // including when left is released first and the wheel has already closed. Letting
+            // that late right-up reach Explorer opens a context menu over the desktop.
+            TryCleanup();
+            Check(StartAdvancedSpace(), "right-first chord opens advanced space for held-release check");
+            OnWheel(delegate
+            {
+                _c.TestSetButton(false);
+                _c.TestMouse(Native.WM_LBUTTONUP, 300, 300, 0);
+            });
+            Check(WaitForIdle(), "releasing left first closes the right-first chord wheel");
+            Check(OnWheel(delegate { return _c.TestHookRightDown; }), "right button remains physically held after left release");
+            Check(OnWheel(delegate { return _c.TestMouse(Native.WM_RBUTTONUP, 300, 300, 0) == new IntPtr(1); }),
+                "late right release after left-first chord exit is swallowed");
+            Check(OnWheel(delegate { return !_c.TestHookRightDown && !_c.TestActive; }),
+                "held-release ownership is cleared after the swallowed right release");
+
+            TryCleanup();
+            OnWheel(delegate
+            {
+                _c.TestNonDesktopPress = true;
+                _c.TestSetCursor(300, 300);
+                _c.TestSetButton(true);
+                _c.TestMouse(Native.WM_LBUTTONDOWN, 300, 300, 0);
+                _c.TestMouse(Native.WM_RBUTTONDOWN, 300, 300, 0);
+            });
+            Check(WaitFor(delegate { return OnWheel(delegate { return _c.TestActive && _c.TestAdvancedMode && _c.TestSpaceMode; }); }, 3000),
+                "left-first chord still opens advanced space");
+            int grabsBeforeHeldRelease = OnWheel(delegate { return _c.TestGrabCount; });
+            OnWheel(delegate
+            {
+                _c.TestSetButton(false);
+                _c.TestMouse(Native.WM_LBUTTONUP, 300, 300, 0);
+            });
+            Check(WaitForIdle(), "releasing left first closes the left-first chord wheel");
+            Check(OnWheel(delegate { return _c.TestGrabCount == grabsBeforeHeldRelease; }),
+                "left-first chord neither grabs nor launches while the right button is held");
+            Check(OnWheel(delegate { return _c.TestMouse(Native.WM_RBUTTONUP, 300, 300, 0) == new IntPtr(1); }),
+                "late right release after left-first chord exit is swallowed for left-first order");
+            Check(OnWheel(delegate { return !_c.TestHookRightDown && !_c.TestActive; }),
+                "left-first held-release ownership is cleared cleanly");
+
+            // While a settings box records a binding, neither recording mouse clicks nor
+            // pressing the current wheel shortcuts may arm the wheel. Otherwise recording
+            // right mouse or Ctrl+B could open a menu, grab a file, or pin something.
+            TryCleanup();
+            int grabsBeforeRecording = OnWheel(delegate { return _c.TestGrabCount; });
+            QuickBindingCaptureState.TestSetCapturing(true);
+            try
+            {
+                OnWheel(delegate
+                {
+                    _c.TestNonDesktopPress = true;
+                    _c.TestSetCursor(300, 300);
+                    _c.TestSetButton(true);
+                    _c.TestMouse(Native.WM_LBUTTONDOWN, 300, 300, 0);
+                    _c.TestMouse(Native.WM_RBUTTONDOWN, 300, 300, 0);
+                    _c.TestKey(Native.WM_KEYDOWN, (int)Keys.ControlKey);
+                    _c.TestKey(Native.WM_KEYDOWN, (int)Keys.B);
+                });
+                Thread.Sleep(180);
+                Check(OnWheel(delegate { return !_c.TestActive && !_c.TestHookLeftDown && !_c.TestHookRightDown; }),
+                    "binding capture suppresses wheel activation and mouse gestures");
+                Check(OnWheel(delegate { return _c.TestGrabCount == grabsBeforeRecording; }) && QuickPinStore.Load().Count == 3,
+                    "recording right mouse or Ctrl+B does not grab or change quick pins");
+            }
+            finally
+            {
+                QuickBindingCaptureState.TestSetCapturing(false);
+                OnWheel(delegate
+                {
+                    _c.TestSetButton(false);
+                    _c.TestMouse(Native.WM_LBUTTONUP, 300, 300, 0);
+                    _c.TestMouse(Native.WM_RBUTTONUP, 300, 300, 0);
+                    _c.TestKey(Native.WM_KEYUP, (int)Keys.B);
+                    _c.TestKey(Native.WM_KEYUP, (int)Keys.ControlKey);
+                });
+            }
+
             Check(StartAdvancedSpace(), "advanced space reopens after recording an open");
             QuickSnapshot afterOpen = Snapshot();
             Check(afterOpen.Paths.Length == 3

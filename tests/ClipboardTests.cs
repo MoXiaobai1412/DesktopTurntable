@@ -43,10 +43,19 @@ class ClipboardTests
             Check(plugin.Expand(null)[1].Data==old && plugin.Expand(null).Count==49,"reuse promotes without duplicate");
             WheelPluginSettings.SetValue(plugin.Id,"limit","6");
             Check(plugin.Expand(null).Count==7,"smaller limit");
-            string[] paths={"movie.mp4","slides.pptx","paper.pdf","book.xlsx","doc.docx"};
+            string[] paths={"report.wps","slides.pptx","paper.pdf","book.xlsx","doc.docx"};
             object file=Decode(new DataObject(DataFormats.FileDrop,paths));
             Remember(file);
-            Check(plugin.Expand(null)[1].IconPath==paths[0] && ((string[])file.GetType().GetField("Paths").GetValue(file)).Length==5,"multi-file paths and icon");
+            var split=plugin.Expand(null);
+            Check(split.Count==7,"five copied files become five entries");
+            for(int k=0;k<paths.Length;k++)
+            {
+                var entry=split[k+1];
+                var entryPaths=(string[])entry.FilePaths;
+                Check(entry.IconPath==paths[k] && entryPaths.Length==1 && entryPaths[0]==paths[k],"each copied file has its own icon and path "+k);
+                Check(entry.Title==paths[k],"each copied file shows its own name "+k);
+            }
+            Check(split[1].Data!=split[2].Data && split[2].Data!=split[3].Data,"each copied file has an independent record");
             using (Bitmap b=new Bitmap(16,16))
             {
                 var image=Decode(new DataObject(DataFormats.Bitmap,b));

@@ -561,10 +561,23 @@ namespace DesktopTurntable
             {
                 string marker = Path.Combine(dir, markerName);
                 string target = Path.Combine(dir, file);
-                // Upgrade only the published clipboard 1.0.0 binary. Respect deletions and custom builds.
-                bool upgrade = file == "ClipboardResidentPlugin.dll" && File.Exists(target) &&
-                    string.Equals(UpdateService.ComputeSha256(target),
-                        "c215f2d0f6e8c7d54d10acff0f826a53a9d5af6f1ba6af6304ccdfe8e891d590", StringComparison.OrdinalIgnoreCase);
+                // Upgrade only binaries we published. A deletion, a locally rebuilt copy or
+                // another custom replacement stays untouched.
+                string installedHash = File.Exists(target) ? UpdateService.ComputeSha256(target) : "";
+                // csc emits a fresh MVID, so the same published source can have more than
+                // one binary hash (store, installer, earlier release). Upgrade every build
+                // we shipped; locally built or replaced binaries are deliberately not listed.
+                bool upgrade = false;
+                if (file == "ClipboardResidentPlugin.dll")
+                    upgrade = IsPublishedPluginHash(installedHash,
+                        "c215f2d0f6e8c7d54d10acff0f826a53a9d5af6f1ba6af6304ccdfe8e891d590", // first bundled build
+                        "7c06359472c62c7854d6c3713aa4625beee1769b2c4fce2e3d6295746a89b78a", // v1.13.0 installed
+                        "f2ff106b6bf1c53eca142ec011ce298f101060a9cae8e9f3fe3ba88bf5a44e6d", // store package
+                        BundledPluginHashes.ClipboardResidentPlugin);
+                if (file == "QuickCleanupResidentPlugin.dll")
+                    upgrade = IsPublishedPluginHash(installedHash,
+                        "2d79b49e139362b948952912b162d8cc75b277b0aac4388506885b9b187edf2a", // v1.13.0
+                        BundledPluginHashes.QuickCleanupResidentPlugin);
                 if (!upgrade && File.Exists(marker)) return;
                 Assembly self = Assembly.GetExecutingAssembly();
                 using (Stream resource = self.GetManifestResourceStream("DesktopTurntable.Bundled." + file))
@@ -584,6 +597,13 @@ namespace DesktopTurntable
                 }
             }
             catch (Exception ex) { AppLog.Debug("Seed bundled resident plugin failed: " + ex.Message); }
+        }
+
+        private static bool IsPublishedPluginHash(string installedHash, params string[] published)
+        {
+            for (int i = 0; i < published.Length; i++)
+                if (string.Equals(installedHash, published[i], StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
         }
 
         private static WheelExpansionEntry FindAnyLocked(string id)
